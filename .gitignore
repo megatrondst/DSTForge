@@ -1,0 +1,15 @@
+# Build
+src-tauri/target/
+
+# Datos de runtime
+*.tmp
+
+# Residuos y artefactos locales
+*.bak
+*.log
+Thumbs.db
+.DS_Store
+.vscode/
+
+src-tauri/.repro/
+src-tauri/gen/schemas/

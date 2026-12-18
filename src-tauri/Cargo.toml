@@ -1,0 +1,60 @@
+[package]
+name = "dstforge"
+version = "2.0.0"
+description = "DSTForge v2.0.0 — optimización del sistema con Acrylic real de Windows 11 (Rust + Tauri v2)"
+authors = ["megatrondst"]
+edition = "2021"
+# MSRV explícita eliminada: tauri 2.13 y crates recientes del lockfile
+# (icu_*, time, etc.) exigen toolchains más nuevos que 1.77.2; el proyecto
+# se compila con el toolchain estable instalado (>= 1.100).
+
+# El binario es 100% autocontenido: el frontend (assets/) se embebe con
+# include_str!/include_bytes! y se sirve desde el micro-servidor axum local.
+# No hay frontendDist: la ventana apunta a http://127.0.0.1:{puerto}.
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+rayon = "1"
+# Parser de la tabla de salida de winget (espinitas \r, ANSI, encabezados
+# es/en con límites de palabra). Ya está en el lockfile como dependencia
+# transitiva; declararla evita recompilar nada nuevo.
+regex = "1"
+
+# jwalk solo se usa en la fase 1 de plataformas no Windows (en Windows la
+# fase 1 es el recolector nativo FindFirstFileExW de scan.rs); declararlo
+# por objetivo evita el aviso `unused_dependencies` al compilar en Windows.
+[target.'cfg(not(windows))'.dependencies]
+jwalk = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    # v2.0.x: detección LOCAL de apps instaladas (Uninstall\… sin depender de
+    # winget) con RegOpenKeyExW/RegEnumKeyExW/RegQueryValueExW.
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

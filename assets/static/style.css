@@ -1,0 +1,711 @@
+*{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:dark}
+/* v2.0.2 (Acrylic azul oscuro real vía SetWindowCompositionAttribute): el
+   desenfoque y el tinte azul los pinta el DWM detrás de la ventana
+   (ACCENT_ENABLE_ACRYLICBLURBEHIND, tinte 0x9B30180B), así que html y body
+   deben ser 100% transparentes para no duplicar opacidad sobre el tinte de
+   Windows. La paleta azul vive en .topbar/.tabs/.tarjeta/etc. */
+html{min-height:100vh;background:transparent!important;background-color:transparent!important;background-image:none!important}
+body{min-height:100vh;background:transparent!important;background-color:transparent!important;background-image:none!important;color:#e8eaed;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45}
+.topbar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 22px;background:rgba(10,22,44,.86);border-bottom:1px solid rgba(130,180,255,.14);backdrop-filter:blur(14px) saturate(135%);box-shadow:0 6px 24px rgba(0,0,0,.30)}
+.brand{font-size:17px;font-weight:600;display:flex;align-items:center;gap:9px}
+.logo{width:27px;height:27px;border-radius:7px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+.acciones{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid rgba(130,180,255,.18);background:rgba(11,23,44,.72);color:#e8eaed;padding:8px 14px;border-radius:9px;font-size:13.5px;cursor:pointer;transition:.15s}
+.btn:hover{background:rgba(23,44,82,.85)}
+.btn.primario{background:#0a84ff;border-color:#0a84ff;color:#fff;font-weight:600}
+.btn.primario:hover{background:#339dff}
+.btn:disabled{opacity:.5;cursor:default}
+#rutaCarpeta{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.18);color:#e8eaed;padding:8px 12px;border-radius:9px;min-width:340px;font-size:13.5px}
+#rutaCarpeta::placeholder{color:#8b93a1}
+.tabs{position:sticky;top:63px;z-index:19;display:flex;gap:6px;padding:10px 22px;background:rgba(10,22,44,.86);border-bottom:1px solid rgba(130,180,255,.14);backdrop-filter:blur(14px) saturate(135%);flex-wrap:wrap}
+.tab{appearance:none;border:1px solid transparent;background:rgba(255,255,255,.05);color:#9fb3c8;padding:7px 15px;border-radius:9px;font-size:13.5px;cursor:pointer;transition:.15s}
+.tab:hover{background:rgba(255,255,255,.1);color:#e8eaed}
+.tab.activo{background:#0a84ff;border-color:#0a84ff;color:#fff;font-weight:600}
+.progreso{display:flex;align-items:center;gap:14px;padding:10px 22px;background:rgba(10,132,255,.08);border-bottom:1px solid rgba(255,255,255,.06)}
+.barra{flex:0 0 220px;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+#barraRelleno{height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,#0a84ff,#5e5ce6);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-40%}100%{margin-left:100%}}
+#estadoTxt{color:#9fb3c8;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oculto{display:none!important}
+main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:column;gap:18px}
+.tarjeta{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:14px;padding:18px 20px;box-shadow:0 8px 28px rgba(0,0,0,.30)}
+.tarjeta h2{font-size:15px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+.subtitulo{color:#8b93a1;font-size:12.5px;margin-bottom:14px}
+.vacio{color:#8b93a1;text-align:center;padding:70px 20px;border-style:dashed}
+.error-tarjeta{border-color:#ff453a;color:#ff6961}
+.metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.metrica{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:11px;padding:14px 16px;box-shadow:0 4px 16px rgba(0,0,0,.22)}
+.metrica .valor{font-size:21px;font-weight:700;color:#e8eaed;font-variant-numeric:tabular-nums;line-height:1.2}
+.metrica .etiqueta{color:#8b93a1;font-size:12px;margin-top:5px}
+.buscador{margin-bottom:12px;max-width:460px}
+.buscador input{width:100%;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#e8eaed;padding:8px 12px;border-radius:9px;font-size:13.5px;outline:none}
+.buscador input:focus{border-color:#0a84ff}
+.buscador input::placeholder{color:#8b93a1}
+.discos-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.disco{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:11px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.22)}
+.disco-cab{display:flex;justify-content:space-between;font-weight:600;margin-bottom:9px}
+.disco-barra{height:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden;display:flex}
+.disco-relleno{height:100%}
+.disco-txt{margin-top:9px;color:#9fb3c8;font-size:12.5px}
+.apilada{display:flex;height:16px;border-radius:8px;overflow:hidden;margin-bottom:14px;background:rgba(255,255,255,.06)}
+.seg{height:100%;transition:.2s}
+.seg:hover{filter:brightness(1.3)}
+.tabla-leyenda{display:grid;grid-template-columns:minmax(180px,1fr) 95px 95px 70px;gap:6px 14px;align-items:center}
+.ley-cab{color:#8b93a1;font-size:12px;border-bottom:1px solid rgba(255,255,255,.1);padding-bottom:6px}
+.ley-nom{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.05)}
+.muestra{width:11px;height:11px;border-radius:3px;flex:none}
+.num{text-align:right;font-variant-numeric:tabular-nums;color:#c7ced9;padding-top:7px;border-top:1px solid rgba(255,255,255,.05)}
+.pct{color:#8b93a1}
+.fila{border-top:1px solid rgba(255,255,255,.06)}
+.fila-cab{display:flex;align-items:center;gap:10px;padding:9px 4px}
+.fila-info{flex:1;min-width:0}
+.fila-nombre{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fila-sub{color:#8b93a1;font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fila-tam{font-variant-numeric:tabular-nums;color:#e8eaed;font-weight:600;flex:none}
+.chk-contenedor{flex:none;width:15px;display:flex;align-items:center;justify-content:center;line-height:1}
+.chk-seguro{width:15px;height:15px;accent-color:#30d158;cursor:pointer}
+.barra-seleccion{display:flex;align-items:center;gap:12px;padding:9px 4px;flex-wrap:wrap;border-top:1px solid rgba(255,255,255,.06)}
+.barra-seleccion .subtitulo{margin-bottom:0}
+.sel-todo{display:flex;align-items:center;gap:7px;font-size:13px;color:#c7ced9;cursor:pointer;user-select:none}
+.btn-mostrar{align-self:center;margin-top:10px}
+.btn-expand{flex:none;width:27px;height:27px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#9fb3c8;cursor:pointer;font-size:12px;line-height:1}
+.btn-expand:hover{background:rgba(255,255,255,.14)}
+.panel{padding:4px 4px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ruta-input{flex:1;min-width:300px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:8px 10px;border-radius:8px;font-size:12.5px;font-family:Consolas,Menlo,monospace}
+.btn-mini{padding:6px 12px;font-size:12.5px;border-radius:8px}
+.copiado{background:#30d158!important;border-color:#30d158!important;color:#fff!important}
+.comps-lista{width:100%;color:#9fb3c8;font-size:12px;padding:4px 2px;line-height:1.7;word-break:break-all}
+.rec-titulo{font-size:13px;font-weight:600;padding:10px 4px 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{font-size:11px;padding:2px 9px;border-radius:20px;font-weight:600}
+.badge.vaciar{background:rgba(48,209,88,.18);color:#30d158}
+.badge.revisar{background:rgba(255,159,10,.18);color:#ff9f0a}
+.badge.admin{background:rgba(142,142,147,.22);color:#aeaeb2;margin-left:6px}
+/* Insignia discreta de versión (v1.0) junto a «Modo administrador» en el encabezado. */
+.badge.version{background:rgba(10,132,255,.16);color:#64d2ff;margin-left:6px;font-variant-numeric:tabular-nums}
+.badge.error{background:rgba(255,69,58,.18);color:#ff6961;margin-left:6px}
+.badge.sistema{background:rgba(10,132,255,.18);color:#64d2ff;margin-left:6px}
+/* v2.0.x: estado de administrador en la topbar (lo pinta app.js desde
+   GET /api/info): insignia verde de solo lectura cuando es_admin===true o
+   botón clicable «Modo administrador» cuando es_admin===false. */
+.topbar-admin{display:flex;align-items:center;gap:8px}
+.badge-admin-on{background:rgba(48,209,88,.18);color:#30d158;border:1px solid rgba(48,209,88,.35);margin-left:0;white-space:nowrap}
+.badge-admin-off{background:rgba(10,132,255,.14);border:1px solid rgba(10,132,255,.40);color:#64d2ff;margin-left:0;cursor:pointer;font-weight:600;white-space:nowrap}
+.badge-admin-off:hover{background:rgba(10,132,255,.26)}
+.aviso-proceso{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:2px 9px;border-radius:20px;background:rgba(255,159,10,.14);border:1px solid rgba(255,159,10,.4);color:#ffbf47;font-size:11.5px;font-weight:600;white-space:nowrap}
+.aviso-limpieza{margin:0 4px 10px;padding:9px 12px;border-radius:9px;background:rgba(48,209,88,.12);border:1px solid rgba(48,209,88,.35);color:#7fe3a0;font-size:12.5px}
+.modal-fondo{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.66);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{background:#1a2030;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:22px 24px;max-width:520px;width:100%;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.modal h2{font-size:16px;font-weight:700;margin-bottom:10px}
+.modal-resumen{color:#c7ced9;font-size:13.5px;line-height:1.55;word-break:break-word}
+.modal-aviso{margin-top:10px;padding:9px 12px;border-radius:9px;background:rgba(255,159,10,.14);border:1px solid rgba(255,159,10,.35);color:#ffbf47;font-size:12.5px}
+.modal-botones{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.comparativa-linea{font-size:13.5px;color:#c7ced9;padding:2px 0}
+.comparativa-det{margin-top:6px;font-size:12.5px;color:#8b93a1}
+
+/* ---- Pestaña Red ---------------------------------------------------------- */
+/* Cabecera de tarjeta con botón «Actualizar» alineado a la derecha. */
+.red-cab-tarjeta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
+.red-cab-tarjeta h2{margin:0}
+/* Controles (selects/inputs) de benchmark y estabilidad: misma línea, compactos. */
+.red-ctrl{gap:8px;width:fit-content;max-width:100%}
+.red-ctrl>*{flex:none}
+.red-ctrl-lbl{font-size:12.5px;color:#9fb3c8;white-space:nowrap}
+.red-ctrl-sel{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:6px 8px;border-radius:8px;font-size:12.5px}
+.red-ctrl-num{width:72px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:6px 8px;border-radius:8px;font-size:12.5px;font-variant-numeric:tabular-nums}
+/* Tabla real del benchmark de DNS. */
+.tabla-dns{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+.tabla-dns th{color:#8b93a1;font-size:11.5px;font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.tabla-dns th.num{text-align:right}
+/* Encabezado «Acción» alineado a la derecha, igual que los botones «Aplicar»
+   y el guion «—» de la columna. */
+.tabla-dns th.th-accion{text-align:right}
+.tabla-dns td{padding:8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle}
+.tabla-dns td.num{text-align:right;font-variant-numeric:tabular-nums;color:#e8eaed}
+.tabla-dns td.td-dns{font-family:Consolas,Menlo,monospace;color:#9fb3c8}
+/* DNS secundario mostrado junto al primario en la columna DNS: texto tenue
+   para que destaque solo el servidor que responde el benchmark. */
+.tabla-dns .dns-sec{color:#6b7480;font-size:11.5px}
+.tabla-dns td.td-nombre{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-weight:500;color:#e8eaed}
+.tabla-dns td.td-accion{text-align:right;white-space:nowrap}
+.tabla-dns tbody tr:hover{background:rgba(255,255,255,.03)}
+/* Insignias «Más rápido» / «Actual» junto al nombre del servidor. */
+.dns-badge{font-size:10.5px;padding:1px 8px;border-radius:20px;font-weight:600;white-space:nowrap}
+.dns-badge.rapido{background:rgba(48,209,88,.18);color:#30d158}
+.dns-badge.actual{background:rgba(10,132,255,.18);color:#64d2ff}
+/* Pie de la tarjeta de benchmark: botón de restaurar DHCP. */
+.red-dns-pie{margin-top:10px;justify-content:flex-end}
+/* Mensaje de estado (resultados de acciones) dentro de cada tarjeta. */
+.red-estado{margin:10px 4px 0;padding:9px 12px;border-radius:9px;background:rgba(10,132,255,.1);border:1px solid rgba(10,132,255,.3);color:#9fd0ff;font-size:12.5px}
+.red-estado.oculto{display:none}
+/* Tarjetas de acciones rápidas (flushdns / renovar IP / winsock): una columna
+   por tarjeta; dentro, título, comando monoespaciado y botón «Ejecutar»
+   apilados verticalmente con el botón anclado abajo. Las tres tarjetas
+   comparten la misma altura (grid stretch + min-height). */
+.red-acciones-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
+.red-accion{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-height:118px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:11px;padding:12px 14px}
+.red-accion-titulo{font-weight:600;color:#e8eaed}
+.red-accion-cmd{flex:1;color:#8b93a1;font-size:12px;font-family:Consolas,Menlo,monospace;word-break:break-all}
+.red-accion-btn{align-self:flex-end;margin-top:auto;flex:none}
+@media (max-width:640px){
+  .red-acciones-grid{grid-template-columns:1fr}
+}
+/* ---- Red v1.3.1: puertos TCP, DNS personalizado, IP pública y tracert ---- */
+/* Campo de texto compacto de la pestaña Red (DNS personalizado del benchmark
+   y host de la traza rápida): misma estética que .red-ctrl-num. */
+.red-ctrl-text{width:190px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:6px 8px;border-radius:8px;font-size:12.5px;outline:none}
+.red-ctrl-text:focus{border-color:#0a84ff}
+.red-ctrl-text::placeholder{color:#6b7480}
+/* Tabla de puertos TCP: misma estética que .tabla-dns; seis columnas
+   (Puerto | Dirección local | Remoto | Estado | PID | Proceso) con cifras
+   tabulares y las direcciones en monoespaciada tenue. */
+.tabla-puertos{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tabla-puertos th{color:#8b93a1;font-size:11.5px;font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.tabla-puertos td{padding:7px 8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle}
+.tabla-puertos td.td-puerto{font-weight:600;color:#e8eaed}
+.tabla-puertos td.td-ip{font-family:Consolas,Menlo,monospace;color:#9fb3c8}
+.tabla-puertos td.td-proceso{font-weight:500;color:#e8eaed}
+.tabla-puertos td.td-vacio{color:#8b93a1;text-align:center;padding:18px 8px;font-style:italic}
+.tabla-puertos tbody tr:hover{background:rgba(255,255,255,.03)}
+/* Resultado de la consulta de IP pública: la IP en monoespaciada azul; el
+   aviso «sin conexión» es texto tenue discreto (no es un error). */
+.red-ip-valor{font-family:Consolas,Menlo,monospace;font-weight:600;color:#64d2ff;font-size:13.5px}
+.red-ip-aviso{color:#8b93a1;font-size:12.5px;word-break:break-word}
+
+/* ---- Pestaña Sistema -------------------------------------------------------- */
+/* Cabecera de tarjeta con título (+ contador opcional) a la izquierda y
+   controles (buscador / botón «Actualizar») a la derecha. */
+.sistema-cab{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:4px}
+.sistema-cab-izq{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.sistema-cab-izq h2{margin:0}
+.sistema-contador{color:#8b93a1;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sistema-cab-der{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+/* Solo los inputs de TEXTO de la barra heredan el estilo de campo (anchos
+   fijos, padding, borde). Los checkbox dentro de <label> (.sel-todo /
+   .act-toggle) deben conservar su tamaño natural y quedar pegados a la
+   izquierda de su texto: ver la regla de reset más abajo. */
+.sistema-cab-der input[type="text"]{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#e8eaed;padding:7px 11px;border-radius:9px;font-size:13px;outline:none;width:260px;max-width:60vw}
+.sistema-cab-der input[type="text"]:focus{border-color:#0a84ff}
+.sistema-cab-der input[type="text"]::placeholder{color:#8b93a1}
+/* Reset explícito de checkbox en barras/etiquetas: ancho natural, sin
+   heredar width:100%/260px ni padding de los campos de texto; el gap del
+   <label> (.sel-todo) los pega justo a la izquierda del texto. */
+.sel-todo input[type="checkbox"],.sistema-cab-der input[type="checkbox"],.act-toggle input[type="checkbox"]{width:auto;flex:none;margin:0}
+/* Aviso ámbar (falta de administrador, condiciones especiales). */
+.sistema-aviso{margin:0 4px 10px;padding:9px 12px;border-radius:9px;background:rgba(255,159,10,.14);border:1px solid rgba(255,159,10,.35);color:#ffbf47;font-size:12.5px}
+/* v2.0.x: aviso de AMDNR guardado en la raíz de Descargas (resumen inferior
+   de «Instalar apps recomendadas») con botón compacto «Abrir carpeta». */
+.rec-amdnr-aviso{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rec-amdnr-aviso b{font-weight:600;word-break:break-all}
+/* Mensaje de estado (resultados de toggle / errores de lanzamiento). */
+.sistema-estado{margin:10px 4px 0;padding:9px 12px;border-radius:9px;background:rgba(48,209,88,.12);border:1px solid rgba(48,209,88,.35);color:#7fe3a0;font-size:12.5px}
+.sistema-estado.error{background:rgba(255,69,58,.1);border-color:rgba(255,69,58,.3);color:#ff9d97}
+/* Badges semánticos (ámbito, estado, salud de discos, resultado de tarea). */
+.badge-ok{background:rgba(48,209,88,.18);color:#30d158}
+.badge-warn{background:rgba(255,159,10,.18);color:#ff9f0a}
+.badge-err{background:rgba(255,69,58,.18);color:#ff6961}
+.badge-muted{background:rgba(142,142,147,.22);color:#aeaeb2}
+.badge-info{background:rgba(10,132,255,.18);color:#64d2ff}
+/* Badges de ORIGEN de la entrada de inicio: una tinta distinta por fuente
+   (Registro = azul, Carpeta = verde, Tarea = violeta). */
+.badge-origen-registro{background:rgba(10,132,255,.16);color:#64d2ff}
+.badge-origen-carpeta{background:rgba(48,209,88,.16);color:#30d158}
+.badge-origen-tarea{background:rgba(191,90,242,.16);color:#bf5af2}
+/* Filtro rápido por origen (Todos | Registro | Carpetas | Tareas): chips
+   junto al buscador; el chip activo se ilumina en azul. Al pulsar uno solo
+   se repinta el <tbody>, así que el buscador conserva el foco. */
+.sistema-filtros{display:flex;gap:5px;flex-wrap:wrap}
+.filtro-chip{appearance:none;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#9fb3c8;padding:5px 11px;border-radius:20px;font-size:12px;cursor:pointer;transition:.15s;white-space:nowrap}
+.filtro-chip:hover{background:rgba(255,255,255,.1);color:#e8eaed}
+.filtro-chip.activo{background:rgba(10,132,255,.18);border-color:rgba(10,132,255,.5);color:#64d2ff;font-weight:600}
+/* Tabla del gestor de inicio: layout fijo para que el comando se trunque con
+   elipsis; columna «Acción» alineada a la derecha como en .tabla-dns. Seis
+   columnas: Programa | Ámbito | Origen | Comando | Estado | Acción. */
+.tabla-sistema{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:10px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tabla-sistema th{color:#8b93a1;font-size:11.5px;font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.tabla-sistema th:nth-child(1){width:17%}
+.tabla-sistema th:nth-child(2){width:9%}
+.tabla-sistema th:nth-child(3){width:9%}
+.tabla-sistema th:nth-child(5){width:11%}
+.tabla-sistema th:nth-child(6){width:13%}
+.tabla-sistema th.th-accion{text-align:right}
+.tabla-sistema td{padding:8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle;overflow:hidden}
+.tabla-sistema td.td-programa{font-weight:500;color:#e8eaed}
+.tabla-sistema td.td-comando{font-family:Consolas,Menlo,monospace;color:#9fb3c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabla-sistema td.td-accion{text-align:right;white-space:nowrap}
+.tabla-sistema td.td-vacio{color:#8b93a1;text-align:center;padding:18px 8px;font-style:italic}
+.tabla-sistema tbody tr:hover{background:rgba(255,255,255,.03)}
+/* Tarjetas de salud de discos físicos (reutilizan la grilla .discos-grid). */
+.disco-card{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:11px;padding:14px;display:flex;flex-direction:column;gap:7px;box-shadow:0 4px 16px rgba(0,0,0,.22)}
+.disco-card-vacio{color:#8b93a1;font-style:italic;grid-column:1/-1}
+/* Nota tenue (solo sin admin y sin métricas SMART): lectura de sensores que
+   requiere ejecutar DSTForge elevado. */
+.disco-nota{color:#6b7480;font-size:12px;margin:2px 2px 10px}
+.disco-card-modelo{font-weight:600;color:#e8eaed;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.disco-card-meta{color:#8b93a1;font-size:12px}
+.disco-card-salud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.disco-card-ops{color:#9fb3c8;font-size:12px}
+/* Etiqueta tenue con la fuente de las métricas SMART (NVMe IOCTL / Mixto /
+   Windows CIM): discreta, sin fondo llamativo, junto al badge de salud. */
+.disco-fuente{color:#6b7480;font-size:11px;font-weight:500;border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:1px 9px;white-space:nowrap}
+/* Sub-métricas SMART en formato tabular (etiqueta a la izquierda, valor a la
+   derecha con cifras tabulares). */
+.disco-smart{margin-top:2px}
+.disco-smart-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,.05);font-size:12.5px}
+.disco-smart-lbl{color:#8b93a1}
+.disco-smart-val{color:#e8eaed;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+/* Grilla 2x2 de tareas de mantenimiento (misma estética que .red-acciones-grid:
+   título, comando monoespaciado, descripción y botón anclado abajo). */
+.mant-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:6px}
+.mant-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-height:132px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:11px;padding:12px 14px}
+.mant-card-titulo{font-weight:600;color:#e8eaed}
+.mant-card-cmd{color:#8b93a1;font-size:12px;font-family:Consolas,Menlo,monospace;word-break:break-all}
+.mant-card-desc{flex:1;color:#9fb3c8;font-size:12px}
+.mant-card-btn{align-self:flex-end;margin-top:auto;flex:none}
+/* Indicador de tarea activa con tiempo transcurrido (mm:ss). */
+.mant-activo{margin-top:10px;display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:9px;background:rgba(10,132,255,.1);border:1px solid rgba(10,132,255,.3);color:#9fd0ff;font-size:12.5px;flex-wrap:wrap}
+.mant-pulso{width:9px;height:9px;border-radius:50%;background:#0a84ff;flex:none;animation:mantPulso 1.2s ease-in-out infinite}
+@keyframes mantPulso{0%,100%{opacity:1}50%{opacity:.35}}
+.mant-tiempo{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
+/* Resumen del último resultado (código de salida y duración). */
+.mant-resultado{margin-top:10px;display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 12px;border-radius:9px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);color:#c7ced9;font-size:12.5px}
+/* Salida de SFC/DISM en modo oscuro, desplazable y con salto de línea suave. */
+.salida-sistema{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;font-size:12px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.14);border-radius:9px;padding:10px 12px;color:#c7ced9;margin-top:10px}
+.mant-salida-pie{display:flex;justify-content:flex-end;margin-top:8px}
+/* ---- Evaluación de rendimiento de Windows (WinSAT) ---- */
+/* Medidor circular abierto (velocímetro): arco de 270° centrado. */
+.winsat-cuerpo{display:flex;flex-direction:column;align-items:center;margin:6px 0 2px}
+.winsat-medidor{width:170px;height:170px;display:block}
+.winsat-progreso{transition:stroke-dasharray .5s ease}
+.winsat-valor{font-size:26px;font-weight:700;fill:#e8eaed;font-family:inherit}
+.winsat-max{font-size:10px;fill:#8b93a1}
+.winsat-spr{margin-top:2px;color:#8b93a1;font-size:12px}
+.winsat-nota{margin:10px 4px 0;padding:9px 12px;border-radius:9px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);color:#9fb3c8;font-size:12.5px}
+/* Desplegable «Ver más detalles»: botón discreto centrado. */
+.winsat-detalles-cab{display:flex;justify-content:center;margin-top:10px}
+.winsat-toggle{color:#9fb3c8}
+/* Lista vertical: nombre | barra horizontal discreta | calificación. */
+.winsat-detalles{margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.winsat-fila{display:grid;grid-template-columns:minmax(120px,180px) 1fr auto;align-items:center;gap:12px;padding:4px 6px}
+.winsat-fila-nombre{color:#c7ced9;font-size:12.5px}
+.winsat-fila-barra{height:7px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+.winsat-fila-progreso{height:100%;border-radius:4px;transition:width .4s ease}
+.winsat-fila-num{color:#e8eaed;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:640px){
+  .winsat-fila{grid-template-columns:1fr auto}
+  .winsat-fila-barra{grid-column:1/-1;grid-row:2}
+}
+@media (max-width:640px){
+  .mant-grid{grid-template-columns:1fr}
+  .sistema-cab-der{margin-left:0;width:100%}
+  .sistema-cab-der input[type="text"]{flex:1;width:auto;max-width:none}
+}
+
+/* ---- Gestión de almacenamiento (pesados / duplicados / restos) ------------- */
+/* Barra de controles de las tarjetas «Archivos pesados» y «Buscar duplicados»
+   (misma estética que .red-ctrl: etiqueta + control compacto en una línea). */
+.alm-ctrl{gap:8px;width:fit-content;max-width:100%;flex-wrap:wrap}
+.alm-ctrl>*{flex:none}
+.alm-lbl{font-size:12.5px;color:#9fb3c8;white-space:nowrap}
+.alm-input{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#e8eaed;padding:7px 11px;border-radius:9px;font-size:13px;outline:none;min-width:280px;max-width:46vw}
+.alm-input:focus{border-color:#0a84ff}
+.alm-input::placeholder{color:#8b93a1}
+.alm-sel{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:6px 8px;border-radius:8px;font-size:12.5px}
+.alm-num{width:86px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);color:#c7ced9;padding:6px 8px;border-radius:8px;font-size:12.5px;font-variant-numeric:tabular-nums}
+/* Progreso, resumen y error dentro de las tarjetas de herramientas. */
+.alm-progreso{margin:10px 4px;padding:9px 12px;border-radius:9px;background:rgba(10,132,255,.1);border:1px solid rgba(10,132,255,.3);color:#9fd0ff;font-size:12.5px;word-break:break-all}
+.alm-resumen{margin:10px 4px 4px;color:#8b93a1;font-size:12.5px}
+.alm-error{margin:10px 4px;padding:9px 12px;border-radius:9px;background:rgba(255,69,58,.1);border:1px solid rgba(255,69,58,.3);color:#ff9d97;font-size:12.5px}
+/* Grupo de duplicados: cabecera con título/recuperable y botón de envío por
+   grupo (deshabilitado si la selección incluye todas las copias). */
+.dups-grupo{border:1px solid rgba(255,255,255,.08);border-radius:11px;margin:10px 2px;overflow:hidden}
+.dups-cab{display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(255,255,255,.03);flex-wrap:wrap}
+.dups-info{flex:1;min-width:0}
+.dups-titulo{font-weight:600;color:#e8eaed;font-size:13px}
+.dups-sub{color:#8b93a1;font-size:12px;margin-top:2px}
+.dups-archivo{display:flex;align-items:center;gap:9px;padding:7px 12px;border-top:1px solid rgba(255,255,255,.05)}
+.dups-archivo:hover{background:rgba(255,255,255,.03)}
+.dups-arch-info{flex:1;min-width:0}
+.dups-arch-nom{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dups-arch-sub{color:#8b93a1;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dups-arch-tam{font-variant-numeric:tabular-nums;color:#c7ced9;flex:none;font-size:12.5px}
+/* Fila de resto tras desinstalar (pestaña «Aplicaciones y juegos»). */
+.restos-fila{display:flex;align-items:center;gap:9px;padding:8px 4px;border-top:1px solid rgba(255,255,255,.05)}
+.restos-fila:hover{background:rgba(255,255,255,.03)}
+.restos-info{flex:1;min-width:0}
+.restos-nom{font-weight:500}
+.restos-sub{color:#8b93a1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.restos-tam{font-variant-numeric:tabular-nums;color:#c7ced9;flex:none}
+/* Nota azul de la tarjeta WinSxS (pestaña «Limpieza») y comando en línea. */
+.winsxs-nota{margin:0 4px 10px;padding:9px 12px;border-radius:9px;background:rgba(10,132,255,.08);border:1px solid rgba(10,132,255,.25);color:#9fd0ff;font-size:12.5px}
+.cmd-inline{font-family:Consolas,Menlo,monospace;font-size:12px;color:#c7ced9;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.14);border-radius:6px;padding:1px 6px}
+
+/* ---- Pestaña Actualizaciones (winget) -------------------------------------- */
+/* Tabla de programas desactualizados: misma estética oscura que .tabla-dns y
+   .tabla-sistema. Siete columnas: [checkbox] | Programa | ID | Actual |
+   Disponible | Origen | Acción. El ID va monoespaciado y parte líneas; la
+   columna «Acción» se alinea a la derecha como en las demás tablas. */
+.tabla-act{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+.tabla-act th{color:#8b93a1;font-size:11.5px;font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.tabla-act th.th-act-check{width:32px}
+.tabla-act th.th-accion{text-align:right}
+.tabla-act td{padding:8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle}
+.tabla-act td.td-act-check{width:32px;text-align:center}
+.tabla-act td.td-programa{font-weight:500;color:#e8eaed}
+.tabla-act td.td-act-id{font-family:Consolas,Menlo,monospace;color:#9fb3c8;word-break:break-all}
+.tabla-act td.td-accion{text-align:right;white-space:nowrap}
+.tabla-act td.td-vacio{color:#8b93a1;text-align:center;padding:18px 8px;font-style:italic}
+.tabla-act tbody tr:hover{background:rgba(255,255,255,.03)}
+/* Toggle «Mostrar versiones desconocidas» de la cabecera de la tarjeta. */
+.act-toggle{font-size:12.5px;color:#9fb3c8;white-space:nowrap}
+/* Barra de progreso de la cola (completados / total). El degradado pasa a
+   ámbar-rojo mientras se solicita la cancelación cooperativa. */
+.act-barra{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:8px}
+.act-barra-relleno{height:100%;border-radius:4px;background:linear-gradient(90deg,#0a84ff,#5e5ce6);transition:width .4s}
+.act-barra-relleno.cancelling{background:linear-gradient(90deg,#ff9f0a,#ff453a)}
+.act-progreso-txt{color:#9fb3c8;font-size:12.5px;margin-top:6px;font-variant-numeric:tabular-nums}
+.act-detener-pie{display:flex;justify-content:flex-end;margin-top:8px}
+/* Fila de resultado por paquete tras terminar la cola (OK / FALLO + id +
+   mensaje). El mensaje se trunca con elipsis para no alargar la tarjeta. */
+.act-result{display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid rgba(255,255,255,.05);font-size:12.5px}
+.act-result-id{font-family:Consolas,Menlo,monospace;color:#9fb3c8;white-space:nowrap}
+.act-result-msg{color:#8b93a1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act-result-msg.fallo{color:#ff9d97}
+/* Detalle de fallo por ámbito de usuario (user scope): aviso claro de que el
+   paquete no pudo actualizarse desde el modo administrador + comando winget
+   exacto con botón rápido «Copiar comando». */
+.act-ambito-fallo{margin:2px 4px 8px;padding:8px 10px;border-radius:9px;background:rgba(255,159,10,.1);border:1px solid rgba(255,159,10,.3)}
+.act-ambito-aviso{color:#ffbf47;font-size:12.5px;line-height:1.45}
+.act-comando-fila{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.act-comando{flex:1;min-width:220px;font-family:Consolas,Menlo,monospace;font-size:12px;color:#c7ced9;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.14);border-radius:7px;padding:6px 9px;word-break:break-all}
+
+/* ---- Pestaña Ajustes (energía, restauración y tweaks) ---------------------- */
+/* Fila de ajuste (pestaña «Ajustes»): título + badges a la izquierda, estado
+   y botón de conmutación a la derecha. Reutiliza .barra-seleccion/.alm-ctrl
+   para los controles (sin anchos fijos indebidos en inputs/checkboxes). */
+.ajuste-fila{display:flex;align-items:center;gap:12px;padding:10px 4px;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
+.ajuste-info{flex:1;min-width:240px}
+.ajuste-titulo{font-weight:600;color:#e8eaed;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ajuste-desc{color:#8b93a1;font-size:12px;margin-top:3px}
+.ajuste-ctrl{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}
+/* v1.7.0: cabecera de categoría dentro de la tarjeta de tweaks (Rendimiento,
+   Privacidad, Windows AI, Interfaz). Sin borde: las filas .ajuste-fila ya
+   llevan su propia separación superior. */
+.ajuste-categoria{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9aa2b1;margin:16px 4px 0;padding:8px 0 2px}
+/* Tabla de puntos de restauración: misma estética oscura que .tabla-act.
+   Tres columnas: Nº | Fecha | Descripción. */
+.tabla-rest{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+.tabla-rest th{color:#8b93a1;font-size:11.5px;font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.tabla-rest td{padding:8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle}
+.tabla-rest td.td-fecha{white-space:nowrap;font-variant-numeric:tabular-nums;color:#9fb3c8}
+.tabla-rest td.td-vacio{color:#8b93a1;text-align:center;padding:18px 8px;font-style:italic}
+.tabla-rest tbody tr:hover{background:rgba(255,255,255,.03)}
+
+/* ---- v1.1: aviso de caché, gráfica histórica y tarjeta «Datos y respaldos» --- */
+/* main() ahora envuelve #contenido (tarjetas) y el aviso de caché del último
+   escaneo: #contenido pasa a ser el contenedor flex de tarjetas. */
+#contenido{display:flex;flex-direction:column;gap:18px;min-width:0}
+/* Aviso discreto de datos en caché (hidratación del arranque instantáneo). */
+.aviso-cache{padding:9px 12px;border-radius:9px;background:rgba(10,132,255,.10);border:1px solid rgba(10,132,255,.30);color:#9fd0ff;font-size:12.5px}
+/* Gráfica histórica del almacenamiento (SVG puro con viewBox responsivo). */
+.hist-svg{width:100%;height:auto;display:block}
+.hist-leyenda{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px}
+.hist-ley-item{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#c7ced9}
+.hist-svg circle{cursor:default}
+/* Badges del modo de la carpeta de datos (tarjeta «Datos y respaldos»). */
+.badge.portable{background:rgba(48,209,88,.18);color:#30d158;margin-left:6px}
+.badge.appdata{background:rgba(10,132,255,.18);color:#64d2ff;margin-left:6px}
+/* v1.6.0: visor compacto del registro de cambios (últimas 200 líneas de
+   dstforge_log.txt) y botón de deshacer global de la tarjeta «Datos y respaldos». */
+.datos-log-visor{margin-top:12px;padding:10px 12px;border:1px solid rgba(255,255,255,.09);border-radius:10px;background:rgba(255,255,255,.03)}
+.datos-log-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.datos-log-titulo{font-size:12.5px;font-weight:600;color:#9fb3c8}
+.datos-log-ruta{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.datos-log-ruta .ruta-input{flex:1;min-width:0}
+.datos-log-lineas{margin:0;padding:10px;max-height:260px;overflow:auto;border-radius:8px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.06);color:#c7ced9;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.btn.peligro{border-color:rgba(255,69,58,.45);color:#ff6961}
+.btn.peligro:hover{background:rgba(255,69,58,.14)}
+
+/* ---- v1.2: Limpieza inteligente (subcategorías y auditor de modelos IA) ---- */
+/* Subtítulo compacto de grupo (Sistema / Navegadores / Shaders GPU /
+   Desarrollo) con conteo y tamaño total del grupo. */
+.subcat-titulo{display:flex;align-items:center;gap:8px;margin:12px 4px 2px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8}
+/* Auditor de modelos IA: secciones de hallazgos y filas con los dos botones
+   seguros («Abrir ubicación» y «Enviar a Papelera»). */
+.ia-seccion{margin-top:10px}
+.ia-fila{display:flex;align-items:center;gap:10px;padding:8px 4px;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
+.ia-fila:hover{background:rgba(255,255,255,.03)}
+.ia-fila-info{flex:1;min-width:220px}
+.ia-fila-nom{font-weight:500;word-break:break-all}
+.ia-fila-sub{color:#8b93a1;font-size:12px;margin-top:2px;word-break:break-all}
+.ia-fila-tam{font-variant-numeric:tabular-nums;color:#e8eaed;font-weight:600;flex:none}
+
+/* ---- v1.3: Diagnóstico y Centro de Rescate (pestaña «Sistema») ---- */
+/* Estado rápido del sistema: barra de RAM (más ancha que la de progreso de
+   escaneo, con degradado verde→azul y % visible). */
+.diag-ram{margin:6px 4px 2px}
+.diag-ram-cab{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.diag-ram-pct{font-weight:700;font-variant-numeric:tabular-nums;color:#e8eaed}
+.diag-barra{flex:1;width:auto;max-width:420px;height:8px}
+.diag-relleno{height:100%;border-radius:3px;background:linear-gradient(90deg,#30d158,#0a84ff)}
+.diag-ram-det{margin-top:6px;color:#8b93a1;font-size:12.5px}
+/* Rejilla de campos (Encendido / Sistema / Build / Pagefile). */
+.diag-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 16px;margin:12px 4px 2px}
+.diag-campo{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:10px;padding:9px 12px;min-width:0;box-shadow:0 3px 12px rgba(0,0,0,.20)}
+.diag-campo-etiq{display:block;color:#8b93a1;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase}
+.diag-campo-valor{margin-top:3px;font-weight:600;font-variant-numeric:tabular-nums;word-break:break-word}
+/* Visor de errores críticos: filas con badge de severidad, fecha legible,
+   categoría, explicación y mensaje truncado. */
+.diag-evento{padding:10px 4px;border-top:1px solid rgba(255,255,255,.06)}
+.diag-evento-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.diag-evento-fecha{color:#c7ced9;font-size:12.5px;font-variant-numeric:tabular-nums}
+.diag-evento-cat{font-weight:600}
+.diag-evento-exp{margin-top:5px;color:#e8eaed;font-size:13px}
+.diag-evento-msg{margin-top:3px;color:#8b93a1;font-size:12px;word-break:break-word}
+.diag-evento-vacio{margin:12px 4px 2px;padding:14px;border-radius:10px;background:rgba(48,209,88,.08);border:1px solid rgba(48,209,88,.25);color:#7fe3a0;font-size:13px;text-align:center}
+/* Acciones rápidas de rescate: filas título+descripción con su botón. */
+.rescate-fila{display:flex;align-items:center;gap:12px;padding:10px 4px;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
+.rescate-info{flex:1;min-width:220px}
+.rescate-titulo{font-weight:600}
+.rescate-desc{margin-top:2px;color:#8b93a1;font-size:12.5px}
+
+/* ---- v1.4.0: Auditor de drivers y firmware (pestaña «Actualizaciones») ---- */
+/* Tarjeta informativa bajo el bloque de winget: aviso discreto, secciones
+   compactas por componente (GPU / placa+BIOS / red y audio / almacenamiento)
+   con versión, fecha, badge de antigüedad y botones de enlace oficial /
+   «Copiar modelo». Sin descargas: solo enlaces https:// a portales del
+   fabricante (rel="noopener noreferrer" en la propia marca <a>). */
+.drv-aviso{margin:2px 4px 8px;padding:8px 11px;border-radius:9px;background:rgba(10,132,255,.08);border:1px solid rgba(10,132,255,.25);color:#9fd0ff;font-size:12px;line-height:1.45}
+.drv-contenido{margin-top:4px}
+.drv-seccion{margin-top:8px}
+.drv-seccion-titulo{padding:6px 4px 4px;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8}
+.drv-fila{display:flex;align-items:center;gap:10px;padding:8px 4px;border-top:1px solid rgba(255,255,255,.05);flex-wrap:wrap}
+.drv-fila:hover{background:rgba(255,255,255,.03)}
+.drv-fila-info{flex:1;min-width:220px}
+.drv-fila-nom{font-weight:600;color:#e8eaed;word-break:break-word}
+/* Etiqueta discreta de la conexión de Windows (NetConnectionID: «Ethernet»,
+   «Wi-Fi») junto al nombre real del hardware de red. */
+.drv-conexion{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;background:rgba(142,142,147,.18);color:#aeaeb2;font-size:11px;font-weight:600;vertical-align:middle}
+.drv-fila-meta{display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap}
+.drv-version{color:#c7ced9;font-size:12.5px;font-variant-numeric:tabular-nums}
+.drv-version-comercial{color:#30d158;font-weight:700;font-size:12.5px}
+.drv-fecha{color:#8b93a1;font-size:12px;font-variant-numeric:tabular-nums}
+.drv-nota{margin-top:5px;color:#ffbf47;font-size:12px;line-height:1.4}
+.drv-fila-acciones{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.drv-fila-acciones a.btn{text-decoration:none}
+.drv-vacio{margin:10px 4px 4px;padding:14px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#8b93a1;font-size:13px;text-align:center}
+.drv-resumen{margin:10px 4px 2px;color:#8b93a1;font-size:12px}
+
+/* ---- v1.5.0: Salud SMART en Resumen, Reporte, Procesos/RAM y Servicios ---- */
+/* Fila SMART del Resumen: SIEMPRE una sola línea (píldora + metadatos con
+   recorte «…») para que las tarjetas de discos queden a la misma altura y
+   alineadas, aunque el modelo del disco sea largo. El texto completo queda
+   disponible en el atributo title (hover). */
+.smart-resumen-fila{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-top:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,.06);font-size:12px;min-width:0}
+.smart-resumen-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;font-weight:600;font-size:11.5px;flex:none;white-space:nowrap}
+.smart-resumen-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.smart-resumen-ok{background:rgba(48,209,88,.14);color:#56d364;border:1px solid rgba(48,209,88,.32)}
+.smart-resumen-ok .smart-resumen-dot{background:#30d158}
+.smart-resumen-warn{background:rgba(255,159,10,.15);color:#ffbf47;border:1px solid rgba(255,159,10,.35)}
+.smart-resumen-warn .smart-resumen-dot{background:#ff9f0a}
+.smart-resumen-err{background:rgba(255,69,58,.16);color:#ff6961;border:1px solid rgba(255,69,58,.38)}
+.smart-resumen-err .smart-resumen-dot{background:#ff453a}
+.smart-resumen-meta{color:#9fb3c8;font-variant-numeric:tabular-nums;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist-smart-tbw{margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.06);color:#9fb3c8;font-size:12px;font-variant-numeric:tabular-nums}
+.disco-alerta-crit{margin:8px 0;padding:7px 10px;border-radius:8px;background:rgba(255,69,58,.14);border:1px solid rgba(255,69,58,.36);color:#ff7b72;font-size:12px;font-weight:600}
+
+.reporte-controles{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06)}
+.reporte-priv-label{display:inline-flex;align-items:center;gap:8px;color:#c7ced9;font-size:12.5px;cursor:pointer}
+.reporte-botones{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.proc-controles{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.proc-chk-label{display:inline-flex;align-items:center;gap:6px;color:#c7ced9;font-size:12px;cursor:pointer}
+.asistente-ram{margin:10px 0 12px;padding:11px 13px;border-radius:10px;background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);box-shadow:0 4px 16px rgba(0,0,0,.22),inset 0 0 0 1px rgba(10,132,255,.10)}
+.asistente-ram-cab{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.asistente-ram-titulo{font-weight:700;color:#9fd0ff;font-size:13px}
+.asistente-ram-resumen{color:#c7ced9;font-size:12px;font-variant-numeric:tabular-nums}
+.asistente-ram-vacio{margin-top:6px;color:#8b93a1;font-size:12px}
+.asistente-ram-lista{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.asistente-ram-item{display:inline-flex;align-items:center;gap:8px;padding:5px 9px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);font-size:12px}
+.asistente-ram-app{color:#e8eaed;font-variant-numeric:tabular-nums}
+/* v1.6.0: perfil reversible «Modo Juego / IA» */
+.asistente-ram-modo{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.asistente-ram-nota{margin-top:7px;color:#ffd866;font-size:12px}
+.asistente-ram-item.modo-juego-destacado{background:rgba(255,214,102,.10);border-color:rgba(255,214,102,.45);box-shadow:0 0 0 1px rgba(255,214,102,.15)}
+.tabla-procesos th.num,.tabla-procesos td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.srv-lista{margin-top:8px}
+.srv-fila{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 4px;border-top:1px solid rgba(255,255,255,.06);flex-wrap:wrap}
+.srv-fila:hover{background:rgba(255,255,255,.03)}
+.srv-info{flex:1;min-width:220px}
+.srv-fila-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.srv-titulo{font-weight:600;color:#e8eaed}
+.srv-codigo{color:#8b93a1;font-size:12px;font-family:Consolas,monospace}
+.srv-desc{margin-top:3px;color:#8b93a1;font-size:12px}
+
+/* ---- v1.6.0: batería de laptop, elevación UAC y banner de bienvenida -------- */
+/* Línea de batería en «Estado rápido del sistema» (solo laptops con batería). */
+.diag-bateria{display:flex;align-items:baseline;gap:10px;margin:10px 4px 2px;padding:8px 12px;background:rgba(48,209,88,.08);border:1px solid rgba(48,209,88,.22);border-radius:10px}
+.diag-bateria-valor{font-weight:600;font-variant-numeric:tabular-nums;color:#e8eaed}
+/* Tarjeta discreta de elevación UAC: solo se renderiza si /api/info indica
+   que el proceso no es administrador (static/app.js → renderElevacionCard). */
+.elevacion-tarjeta .sistema-cab{margin-bottom:2px}
+/* Banner de bienvenida: primera visita (localStorage), tono informativo azul
+   similar al aviso de caché, con botón «Entendido» a la derecha. */
+.banner-bienvenida{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 14px;padding:11px 14px;border-radius:10px;background:rgba(10,132,255,.10);border:1px solid rgba(10,132,255,.30);color:#c7e4ff;font-size:13px}
+.banner-bienvenida-texto{flex:1;min-width:0}
+.banner-bienvenida .btn-mini{flex:none}
+
+/* ---- Modo de interfaz Normal | Avanzado ------------------------------------ */
+/* Interruptor tipo «píldora» en la barra superior. En modo Normal se ocultan
+   las pestañas y tarjetas marcadas con .solo-avanzado (sin tocar el DOM, para
+   no romper pruebas). El modo se persiste en localStorage (dstforge_modo_ui). */
+.modo-ui-switch{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
+.modo-ui-op{appearance:none;border:0;background:transparent;color:#aeb6c2;font-size:12.5px;font-weight:600;line-height:1;padding:6px 14px;border-radius:999px;cursor:pointer;transition:background .15s,color .15s}
+.modo-ui-op:hover{color:#e8eaed}
+.modo-ui-op.activo{background:#0a84ff;color:#fff;box-shadow:0 2px 10px rgba(10,132,255,.40)}
+.modo-ui-op.activo:hover{background:#339dff;color:#fff}
+body.modo-normal .solo-avanzado{display:none!important}
+
+/* ---- v1.6.0/v1.7.x: «Instalar apps recomendadas» (catálogo cerrado winget) -- */
+/* Tarjeta de la pestaña «Actualizaciones»: secciones por categoría con una
+   cuadrícula de mosaicos estilo Menú Inicio de Windows 11 (emblema SVG en
+   color característico + nombre centrado; al seleccionar se pinta borde azul
+   #0a84ff y badge «✓»). El estado en vivo reutiliza .act-barra/.mant-*/
+   .act-result de la cola compartida. */
+.rec-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px;margin-top:10px}
+.rec-cat{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03);padding:10px 12px}
+.rec-cat-titulo{font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8;margin-bottom:8px}
+.rec-cat-desc{color:#8b93a1;font-size:11px;line-height:1.4;margin:-4px 0 8px}
+/* Cuadrícula de mosaicos (Menú Inicio): mínimo 120 px por tile. */
+.rec-grid{display:grid;grid-template-columns:repeat(auto-fill, minmax(120px, 1fr));gap:8px}
+/* v2.0.x: geometría uniforme de teselas — padding-top 26px (la pastilla
+   «Instalada» absoluta vive en la franja superior y NUNCA tapa el ícono),
+   contenedor de ícono de altura fija y nombre de 1–2 líneas con clamp. */
+.rec-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:26px 10px 12px;min-height:118px;border:1px solid rgba(255,255,255,.10);border-radius:10px;background:rgba(255,255,255,.04);color:#e8eaed;font:inherit;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s}
+.rec-tile:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
+/* Selección: borde azul #0a84ff + badge «✓» (como el Menú Inicio). */
+.rec-tile.seleccionada{border-color:#0a84ff;box-shadow:0 0 0 1px #0a84ff,0 4px 14px rgba(10,132,255,.25);background:rgba(10,132,255,.10)}
+.rec-tile-marca{display:none;position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:50%;background:#0a84ff;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.rec-tile.seleccionada .rec-tile-marca{display:block}
+/* El monograma inline y el logo oficial local se apilan en la misma celda de
+   la grilla: si el <img> falla (onerror se quita del DOM) queda el monograma.
+   v2.0.x: contenedor de altura fija → todas las tarjetas comparten la misma
+   geometría sin importar la longitud del nombre. */
+.rec-tile-ico{display:grid;place-items:center;height:44px;width:44px;flex:none}
+.mos-ico,.rec-tile-img{grid-area:1/1}
+.mos-ico{display:block;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+.rec-tile-img{width:36px;height:36px;object-fit:contain;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+/* v2.0.x: nombre compacto (line-height 1.2) con clamp de 2 líneas: nombres
+   largos («NVIDIA Profile Inspector», «AMDNR Launcher») no desalinean la fila. */
+.rec-tile-nom{font-size:12px;font-weight:600;text-align:center;line-height:1.2;word-break:break-word;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* App ya instalada (detectada en el equipo): mosaico atenuado y badge
+   verde «Instalada»; no es seleccionable. v2.0.x: la pastilla va en la
+   esquina superior derecha (top:6px;right:6px), compacta y con z-index:2 —
+   el padding-top de 26px de la tarjeta garantiza que NUNCA tape el ícono. */
+.rec-tile:disabled{cursor:default}
+.rec-tile.instalada{opacity:.62;cursor:default}
+.rec-tile.instalada:hover{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.10)}
+.rec-tile.instalada .rec-tile-inst{position:absolute;top:6px;right:6px;font-size:10px;padding:2px 6px;z-index:2}
+/* Bloatware opcional (tarjeta de Ajustes): los mismos mosaicos visuales con
+   badge «Instalada» / «No instalada» y botón «Quitar» en las instaladas. */
+.bloat-grid{margin-top:10px}
+.bloat-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:26px 10px 12px;min-height:118px;border:1px solid rgba(255,255,255,.10);border-radius:10px;background:rgba(255,255,255,.04);text-align:center}
+.bloat-tile .badge{font-size:10.5px;padding:2px 8px}
+.bloat-tile.no-instalada{opacity:.62}
+.bloat-quitar{margin-top:2px}
+#recEstado{margin-top:4px}
+#recEstado:empty{display:none}
+.logo-img{width:26px;height:26px;object-fit:contain;vertical-align:middle;flex:none;filter:drop-shadow(0 2px 6px rgba(10,132,255,.35))}
+
+/* ===========================================================================
+   v2.0.x — reglas de los 8 puntos nuevos (SOLO añadido; el tema azul
+   translúcido Acrylic/SWCA existente no se toca: sin desenfoque nuevo).
+   =========================================================================== */
+
+/* Punto 1 — «Espacio disponible» en Secciones (solo escaneos de unidad):
+   segmento rayado en diagonal en la barra apilada + muestra con borde
+   discontinuo en la tabla de leyenda. */
+.seg.seg-libre{border:1px solid rgba(255,255,255,.28);box-sizing:border-box;background:repeating-linear-gradient(45deg,rgba(148,163,184,.55) 0,rgba(148,163,184,.55) 5px,rgba(148,163,184,.16) 5px,rgba(148,163,184,.16) 10px)!important}
+.muestra.muestra-libre{background:transparent!important;border:1.5px dashed rgba(226,232,240,.55);box-sizing:border-box}
+
+/* Punto 6 — tarjeta compacta del punto «DSTForge Respaldo» de 1 clic. */
+.tarjeta-rapida{padding:12px 16px}
+.tarjeta-rapida h2{font-size:14px}
+.tarjeta-rapida .subtitulo{font-size:11.5px}
+#btnPuntoRapido{margin-top:2px}
+
+/* Punto 7 — estado gaming (badges de solo lectura). */
+.gaming-grid{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.gaming-campo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border:1px solid rgba(255,255,255,.10);border-radius:10px;background:rgba(255,255,255,.04);min-width:210px;flex:1}
+.gaming-etiq{font-size:12px;font-weight:600;color:#c7d2de}
+.gaming-det{font-size:10.5px;color:#8b93a1;width:100%}
+
+/* Punto 3 — botón «Reinstalar» en mosaicos de bloatware «No instalada». */
+.bloat-reinstalar{margin-top:2px}
+
+/* ===========================================================================
+   v2.0.x — Opciones (botón tuerca), popover flotante, pestañas en barra
+   lateral y tema sólido. OJO: no usar aquí filtros de trasfondo (el humo
+   del servidor verifica exactamente 2 ocurrencias de la propiedad en todo
+   el archivo: .topbar y .tabs).
+   =========================================================================== */
+/* ---- Botón tuerca (esquina inferior izquierda) --------------------------- */
+.btn-opciones{position:fixed;left:16px;bottom:16px;z-index:900;width:42px;height:42px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(130,180,255,.22);border-radius:50%;background:rgba(10,22,44,.92);color:#c7ced9;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35);transition:.15s}
+.btn-opciones:hover{background:rgba(17,32,58,.96);color:#fff;border-color:rgba(130,180,255,.4)}
+.btn-opciones.activo{color:#0a84ff;border-color:rgba(10,132,255,.55)}
+/* ---- Popover flotante (anclado sobre el botón, crece hacia arriba) ------- */
+.popover-opciones{position:fixed;left:16px;bottom:66px;z-index:901;width:320px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;gap:14px;padding:16px;background:rgba(10,22,44,.97);border:1px solid rgba(130,180,255,.2);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.popover-grupo{display:flex;flex-direction:column;gap:7px}
+.popover-fila{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:12px}
+.popover-textos{display:flex;flex-direction:column;gap:2px;min-width:0}
+.popover-etiqueta{font-size:12.5px;font-weight:600;color:#c7ced9}
+/* Sutil «(Recomendado)» junto a «Escanear al iniciar»: tamaño/color apagados
+   e inline para no alterar el ancho de 320px del popover (envuelve solo si
+   hace falta; la fila tiene min-width:0). */
+.popover-recomendado{font-size:10.5px;font-weight:500;color:#7f8ea6}
+.popover-nota{font-size:11.5px;color:#8b93a1;line-height:1.35}
+.popover-seg{display:inline-flex;gap:4px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);border-radius:9px;padding:3px}
+.popover-op{appearance:none;border:1px solid transparent;background:transparent;color:#9fb3c8;padding:5px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;transition:.15s}
+.popover-op:hover{color:#e8eaed}
+.popover-op.activo{background:#0a84ff;border-color:#0a84ff;color:#fff;font-weight:600}
+/* ---- Interruptor (toggle) de las filas del popover ----------------------- */
+.interruptor{position:relative;display:inline-flex;flex-shrink:0;margin-top:2px}
+.interruptor input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.interruptor-pista{display:block;width:40px;height:22px;border-radius:11px;background:rgba(11,23,44,.9);border:1px solid rgba(130,180,255,.25);transition:.15s;position:relative}
+.interruptor-pista::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#8b93a1;transition:.15s}
+.interruptor input:checked+.interruptor-pista{background:#0a84ff;border-color:#0a84ff}
+.interruptor input:checked+.interruptor-pista::after{left:20px;background:#fff}
+.interruptor input:focus-visible+.interruptor-pista{outline:2px solid #0a84ff;outline-offset:2px}
+/* ---- Pestañas como barra lateral izquierda (body.nav-izquierda) ---------- */
+body.nav-izquierda .tabs{position:fixed;left:0;top:63px;bottom:0;width:210px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:12px;border-bottom:none;border-right:1px solid rgba(130,180,255,.14);overflow-y:auto}
+body.nav-izquierda .tab{width:100%;text-align:left}
+body.nav-izquierda main{margin-left:210px;max-width:none}
+/* El botón tuerca sigue anclado abajo a la izquierda (pie de la barra lateral
+   cuando las pestañas están a la izquierda). */
+body.nav-izquierda .btn-opciones{left:14px;bottom:14px}
+body.nav-izquierda .popover-opciones{left:14px;bottom:64px}
+/* El contenido nunca queda tapado por la tuerca (siempre abajo-izquierda). */
+main{padding-bottom:76px}
+/* ---- Tema sólido (body.sin-transparencia) --------------------------------
+   Con transparencia desactivada el DWM quita el acento (ventana sin efecto)
+   y la UI pinta paleta SÓLIDA: fondo #0b1220, tarjetas #111b2e, controles
+   #162238, bordes #243452. Los !important son necesarios para ganar a las
+   reglas base `html/body{...transparent!important}`. */
+body.sin-transparencia{background:#0b1220!important;background-color:#0b1220!important;background-image:none!important}
+body.sin-transparencia .topbar,
+body.sin-transparencia .tabs{background:#0e1729;border-bottom-color:#243452}
+body.sin-transparencia .tarjeta,
+body.sin-transparencia .metrica,
+body.sin-transparencia .disco{background:#111b2e;border-color:#243452;box-shadow:none}
+body.sin-transparencia .btn,
+body.sin-transparencia #rutaCarpeta,
+body.sin-transparencia .buscador input,
+body.sin-transparencia .ruta-input,
+body.sin-transparencia .popover-seg{background:#162238;border-color:#243452;color:#e8eaed}
+body.sin-transparencia .tab{background:#162238;border-color:transparent;color:#9fb3c8}
+body.sin-transparencia .tab.activo{background:#0a84ff;border-color:#0a84ff;color:#fff}
+body.sin-transparencia .btn-opciones{background:#111b2e;border-color:#243452}
+body.sin-transparencia .popover-opciones{background:#0e1729;border-color:#243452;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+body.sin-transparencia .interruptor-pista{background:#162238;border-color:#243452}
+body.sin-transparencia .progreso{background:#0e1729;border-bottom-color:#243452}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DSTForge",
+  "version": "2.0.0",
+  "identifier": "io.github.megatrondst.dstforge",
+  "build": {
+    "frontendDist": null
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "DSTForge v2.0.0",
+        "width": 1220,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "transparent": true,
+        "decorations": true,
+        "theme": "Dark",
+        "resizable": true,
+        "center": true,
+        "visible": false,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/dstforge.ico"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    }
+  }
+}

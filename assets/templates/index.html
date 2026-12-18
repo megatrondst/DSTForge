@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSTForge</title>
+<meta name="session-token" content="__SESSION_TOKEN__">
+<link rel="icon" href="/static/dstforge.ico">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img class="logo-img" src="/static/dstforge_logo.png" alt="DSTForge" width="26" height="26"> DSTForge</div>
+  <div class="modo-ui-switch" id="modoUiSwitch" role="group" aria-label="Modo de interfaz" data-i18n-aria="modo_aria">
+    <button type="button" class="modo-ui-op" data-modo="normal" title="Interfaz simplificada" data-i18n-title="modo_normal_tip" data-i18n="modo_normal">Normal</button>
+    <button type="button" class="modo-ui-op" data-modo="avanzado" title="Todas las herramientas" data-i18n-title="modo_avanzado_tip" data-i18n="modo_avanzado">Avanzado</button>
+  </div>
+  <!-- v2.0.x: estado de administrador; lo pinta app.js desde GET /api/info.
+       Posición FIJA justo después del selector Normal|Avanzado en todas las
+       pestañas (antes estaba tras la barra de escaneo, que se oculta/muestra
+       según la pestaña y desplazaba el indicador). -->
+  <div class="topbar-admin" id="topbarAdmin"></div>
+  <div class="acciones" id="accionesEscaneo">
+    <button id="btnDiscos" class="btn primario" data-i18n="escanear_discos">Escanear todos los discos</button>
+    <input id="rutaCarpeta" type="text" placeholder="Ruta de carpeta, p. ej. C:\Users\Usuario\Downloads" data-i18n-placeholder="ruta_carpeta_placeholder">
+    <button id="btnCarpeta" class="btn" data-i18n="escanear_carpeta">Escanear carpeta</button>
+  </div>
+</header>
+<nav id="tabs" class="tabs oculto">
+  <button class="tab activo" data-tab="resumen" data-i18n="tab_resumen">Resumen</button>
+  <button class="tab" data-tab="limpieza" data-i18n="tab_limpieza">Limpieza</button>
+  <button class="tab" data-tab="sistema" data-i18n="tab_sistema">Sistema</button>
+  <button class="tab" data-tab="actualizaciones" data-i18n="tab_actualizaciones">Actualizaciones</button>
+  <button class="tab" data-tab="apps" data-i18n="tab_apps">Aplicaciones y juegos</button>
+  <button class="tab solo-avanzado" data-tab="carpetas" data-i18n="tab_carpetas">Carpetas y archivos</button>
+  <button class="tab solo-avanzado" data-tab="red" data-i18n="tab_red">Red</button>
+  <button class="tab" data-tab="ajustes" data-i18n="tab_ajustes">Ajustes</button>
+</nav>
+<div id="progreso" class="progreso oculto">
+  <div class="barra"><div id="barraRelleno"></div></div>
+  <span id="estadoTxt" data-i18n="escaneo_iniciando">Iniciando escaneo...</span>
+</div>
+<main>
+  <div id="avisoCache" class="aviso-cache oculto" role="status"></div>
+  <div id="contenido">
+    <div id="vacio" class="tarjeta vacio" data-i18n="banner_vacio">Pulsa &laquo;Escanear todos los discos&raquo; o escanea una carpeta para empezar.</div>
+  </div>
+</main>
+<div id="modalFondo" class="modal-fondo oculto">
+  <div class="modal">
+    <h2 data-i18n="modal_titulo">Vaciar seleccionados</h2>
+    <p id="modalResumen" class="modal-resumen"></p>
+    <p id="modalAviso" class="modal-aviso oculto" data-i18n="modal_aviso_papelera">&#9888; Vaciar la Papelera de reciclaje afecta a todos los discos conectados.</p>
+    <div class="modal-botones">
+      <button id="modalCancelar" class="btn" data-i18n="modal_cancelar">Cancelar</button>
+      <button id="modalConfirmar" class="btn primario" data-i18n="modal_confirmar">Vaciar seleccionados</button>
+    </div>
+  </div>
+</div>
+<!-- v2.0.x: botón de opciones (tuerca) en la esquina inferior izquierda +
+     popover flotante con las 4 preferencias de interfaz (idioma, posición de
+     pestañas, transparencia Acrylic y auto-escaneo al iniciar). Todo se
+     persiste en el servidor (GET/POST /api/ui/preferencias). -->
+<button id="btnOpciones" class="btn-opciones" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Opciones" title="Opciones" data-i18n-aria="opciones" data-i18n-title="opciones">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+</button>
+<div id="popoverOpciones" class="popover-opciones oculto" role="dialog" aria-label="Opciones" data-i18n-aria="opciones">
+  <div class="popover-grupo">
+    <div class="popover-etiqueta" data-i18n="opt_idioma">Idioma</div>
+    <div class="popover-seg" id="segIdioma" role="group" aria-label="Idioma" data-i18n-aria="opt_idioma">
+      <button type="button" class="popover-op" data-idioma="es">ES</button>
+      <button type="button" class="popover-op" data-idioma="en">EN</button>
+    </div>
+  </div>
+  <div class="popover-grupo">
+    <div class="popover-etiqueta" data-i18n="opt_posicion">Posición de las pestañas</div>
+    <div class="popover-seg" id="segPosicion" role="group" aria-label="Posición de las pestañas">
+      <button type="button" class="popover-op" data-posicion="arriba" data-i18n="opt_arriba">Arriba</button>
+      <button type="button" class="popover-op" data-posicion="izquierda" data-i18n="opt_izquierda">Izquierda</button>
+    </div>
+  </div>
+  <div class="popover-grupo popover-fila">
+    <div class="popover-textos">
+      <div class="popover-etiqueta" data-i18n="opt_transparencia">Transparencia (Acrylic)</div>
+      <div class="popover-nota" data-i18n="opt_transparencia_nota">Efecto Acrylic nativo de Windows. Desactívalo para usar el tema sólido.</div>
+    </div>
+    <label class="interruptor">
+      <input type="checkbox" id="chkTransparencia" aria-label="Transparencia (Acrylic)" data-i18n-aria="opt_transparencia">
+      <span class="interruptor-pista" aria-hidden="true"></span>
+    </label>
+  </div>
+  <div class="popover-grupo popover-fila">
+    <div class="popover-textos">
+      <div class="popover-etiqueta"><span data-i18n="opt_auto_escanear">Escanear al iniciar</span> <span class="popover-recomendado" data-i18n="opt_auto_escanear_rec">(Recomendado)</span></div>
+      <div class="popover-nota" data-i18n="opt_auto_escanear_nota">Lanza «Escanear todos los discos» automáticamente al abrir la app.</div>
+    </div>
+    <label class="interruptor">
+      <input type="checkbox" id="chkAutoEscanear" aria-label="Escanear al iniciar" data-i18n-aria="opt_auto_escanear">
+      <span class="interruptor-pista" aria-hidden="true"></span>
+    </label>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
