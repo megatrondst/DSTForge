@@ -48,7 +48,7 @@ function aplicarModoUi(modo){
 // instancia elevada (webview_admin con data_directory separado) no comparten
 // localStorage, así que el servidor es la única fuente de verdad. `auto_escanear`
 // se lee EXCLUSIVAMENTE de GET /api/ui/preferencias (nunca de localStorage).
-const PREFS={idioma:"es",posicion_pestanas:"arriba",transparencia:true,modo_ui:"normal",auto_escanear:true};
+const PREFS={idioma:"es",posicion_pestanas:"arriba",transparencia:true,modo_ui:"normal",auto_escanear:true,bienvenida_vista:false};
 // Flag en memoria (único por instancia): el auto-escaneo se lanza como máximo
 // una vez por arranque, aunque exista caché reciente (dstforge_last_scan.json).
 let autoScanLanzado=false;
@@ -2037,6 +2037,7 @@ async function cargarPreferencias(){
       if(typeof r.transparencia==="boolean")PREFS.transparencia=r.transparencia;
       if(r.modo_ui==="normal"||r.modo_ui==="avanzado")PREFS.modo_ui=r.modo_ui;
       if(typeof r.auto_escanear==="boolean")PREFS.auto_escanear=r.auto_escanear;
+      if(typeof r.bienvenida_vista==="boolean")PREFS.bienvenida_vista=r.bienvenida_vista;
     }
   }catch(e){ /* sin servidor accesible: defaults */ }
 }
@@ -2047,7 +2048,7 @@ async function guardarPreferencias(parcial){
   try{
     const r=await api("/api/ui/preferencias",parcial||{});
     if(r&&typeof r==="object"){
-      for(const k of ["idioma","posicion_pestanas","transparencia","modo_ui","auto_escanear"]){
+      for(const k of ["idioma","posicion_pestanas","transparencia","modo_ui","auto_escanear","bienvenida_vista"]){
         if(r[k]!==undefined)PREFS[k]=r[k];
       }
     }
@@ -5736,7 +5737,11 @@ function renderActProgreso(){
   const esInstal=!!(est&&est.modo==="install");
   const unidad=esInstal?"apps":TR("unidad_paquetes");
   let h='<div class="sistema-cab"><div class="sistema-cab-izq"><h2>'+(esInstal?TR("progreso_de_instalacion"):TR("progreso_actualizaciones"))+"</h2></div></div>";
-  if(!est){
+  // v2.1 (M4): estado previo persistido SIN ninguna ejecución (sin cola, sin
+  // resultados y sin total) se muestra como «sin ejecuciones», no como
+  // «0 / 0 paquetes procesados».
+  const sinEjecuciones=!!(est&&!est.activo&&!(est.resultados&&est.resultados.length)&&!(Number(est.total)||0));
+  if(!est||sinEjecuciones){
     h+='<div class="subtitulo" style="margin:6px 4px 2px">' + TR("act_no_runs_note") + '</div>';
   }else{
     const total=Number(est.total)||0;
@@ -7873,6 +7878,9 @@ async function hidratarUltimoEscaneo(){
   // modo UI ya pintan correctos en el primer render.
   await cargarPreferencias();
   aplicarPreferenciasUI();
+  // v2.1 (I12): el banner de bienvenida se decide con la marca del servidor
+  // (PREFS.bienvenida_vista), no con localStorage.
+  crearBannerBienvenida();
   const s=await apiGet("/api/status");
   if(s.running){ iniciarSondeo(); return; }
   const r=await apiGet("/api/results");
@@ -7897,38 +7905,36 @@ async function hidratarUltimoEscaneo(){
   setInterval(latido, 5000);
 })();
 
-// ---- Banner de bienvenida (v1.6.0) ------------------------------------------
-// Se muestra SOLO la primera vez que se abre la app (marca en localStorage).
-// Todo el bloque va protegido: si localStorage/DOM no están disponibles (p.
-// ej. entornos de prueba sin ventana), el banner simplemente no se crea.
-(function(){
+// ---- Banner de bienvenida (v1.6.0, v2.1 I12) --------------------------------
+// Se muestra SOLO la primera vez que se abre la app. v2.1 (I12): la marca vive
+// en el servidor (ui_prefs.json, campo `bienvenida_vista`), NO en
+// localStorage: así no se repite al elevar, porque la instancia elevada tiene
+// data_directory propio. Se llama desde el arranque DESPUÉS de
+// cargarPreferencias() (PREFS.bienvenida_vista ya leído del servidor). Todo el
+// bloque va protegido: sin DOM real (tests) el banner simplemente no se crea.
+function crearBannerBienvenida(){
   try{
-    const CLAVE="dstforge_bienvenida_vista";
-    let visto=false;
-    if(typeof localStorage!=="undefined"){
-      try{ visto=!!localStorage.getItem(CLAVE); }catch(e){ visto=false; }
-    }
-    if(visto)return;
+    if(PREFS.bienvenida_vista)return;
     const main=document.querySelector("main");
     if(!main||typeof main.insertBefore!=="function")return;
+    if(document.querySelector(".banner-bienvenida"))return; // ya pintado
     const b=document.createElement("div");
     b.className="banner-bienvenida";
     b.setAttribute("role","status");
     b.innerHTML='<div class="banner-bienvenida-texto"><strong data-i18n="banner_titulo">'+esc(TR("banner_titulo"))+'</strong> '+
       '<span data-i18n="banner_texto">'+esc(TR("banner_texto"))+'</span></div>';
     const cierre=document.createElement("button");
-    cierre.className="btn btn-mini"; cierre.type="button"; cierre.textContent="Entendido";
+    cierre.className="btn btn-mini"; cierre.type="button"; cierre.textContent=TR("banner_entendido");
     cierre.setAttribute("data-i18n","banner_entendido");
     cierre.addEventListener("click",function(){
-      if(typeof localStorage!=="undefined"){
-        try{ localStorage.setItem(CLAVE,"1"); }catch(e){ /* sin persistencia: se volverá a mostrar */ }
-      }
+      PREFS.bienvenida_vista=true;
+      guardarPreferencias({bienvenida_vista:true}); // fire-and-forget
       if(b.parentNode)b.parentNode.removeChild(b);
     });
     b.appendChild(cierre);
     main.insertBefore(b,main.firstChild);
   }catch(e){ /* el banner es cosmético: cualquier fallo se ignora */ }
-})();
+}
 
 // ---- Arranque del modo de interfaz Normal | Avanzado -------------------------
 // v2.1 (I6): el arranque lee el modo SOLO de PREFS.modo_ui (cargado del
