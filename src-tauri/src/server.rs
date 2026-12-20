@@ -1534,12 +1534,13 @@ mod pruebas {
             "auto_escanear presente → se actualiza"
         );
 
-        // GET refleja el estado persistido en disco (mismas 5 claves).
+        // GET refleja el estado persistido en disco (mismas 6 claves, v2.1
+        // incluye `bienvenida_vista`).
         let (codigo, cuerpo) = get(puerto, "/api/ui/preferencias").await;
         assert_eq!(codigo, 200, "GET debe dar 200");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         let obj = valor.as_object().unwrap();
-        assert_eq!(obj.len(), 5, "el GET devuelve exactamente las 5 claves");
+        assert_eq!(obj.len(), 6, "el GET devuelve exactamente las 6 claves");
         assert_eq!(valor["idioma"], "en");
         assert_eq!(valor["modo_ui"], "normal");
         assert_eq!(valor["auto_escanear"], true);

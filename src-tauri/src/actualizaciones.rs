@@ -970,7 +970,7 @@ fn apps_instaladas_recomendadas() -> (Option<Vec<String>>, bool) {
         return decidir_instaladas(&locales, None);
     };
     let argv = vec![
-        ruta,
+        ruta.clone(),
         "list".to_string(),
         "--accept-source-agreements".to_string(),
         "--disable-interactivity".to_string(),

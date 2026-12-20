@@ -252,11 +252,12 @@ mod pruebas {
             transparencia: false,
             modo_ui: ModoUi::Avanzado,
             auto_escanear: false,
+            bienvenida_vista: true,
         };
         guardar_en(&ruta, &prefs).unwrap();
         let leido = cargar_desde(&ruta);
         assert_eq!(leido, prefs);
-        // El archivo contiene exactamente las 5 claves snake_case.
+        // El archivo contiene exactamente las 6 claves snake_case.
         let texto = std::fs::read_to_string(&ruta).unwrap();
         let valor: serde_json::Value = serde_json::from_str(&texto).unwrap();
         let obj = valor.as_object().unwrap();
@@ -265,7 +266,8 @@ mod pruebas {
         assert!(obj.contains_key("transparencia"));
         assert!(obj.contains_key("modo_ui"));
         assert!(obj.contains_key("auto_escanear"));
-        assert_eq!(obj.len(), 5);
+        assert!(obj.contains_key("bienvenida_vista"));
+        assert_eq!(obj.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
