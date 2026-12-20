@@ -3,6 +3,9 @@ const TOKEN=(document.querySelector('meta[name="session-token"]')||{content:""})
 const COLORES={"Juegos":"#22c55e","Otros":"#38bdf8","Modelos IA":"#a855f7","Sistema":"#f97316","Instaladores":"#a3e635","C\u00f3digo":"#3b82f6","V\u00eddeos":"#ef4444","Temp":"#eab308","Comprimidos":"#b45309","Im\u00e1genes":"#ec4899","Documentos":"#e2e8f0","M\u00fasica":"#14b8a6"};
 const STOR_CAT_KEYS={"Juegos":"juegos","Otros":"otros","Modelos IA":"modelos_ia","Sistema":"sistema","Instaladores":"instaladores","Código":"codigo","Vídeos":"videos","Temp":"temp","Comprimidos":"comprimidos","Imágenes":"imagenes","Documentos":"documentos","Música":"musica"};
 function STOR_CAT_TXT(nom){const k=STOR_CAT_KEYS[nom];return k?TR(k):nom;}
+// v2.1 (I4): el backend envía la etiqueta ES «Todos los discos» como sentinel
+// de escaneo completo; se traduce en el frontend sin tocar la lógica del backend.
+function RAIZ_TXT(r){const x=String(r==null?"":r);return x==="Todos los discos"?TR("todos_los_discos"):x;}
 const $=(id)=>document.getElementById(id);
 let RES=null,TAB="resumen",AVISO=null,AVISO_RESULTADO=null,RES_CACHE=false;
 const VISTO={apps:15,carpetas:15,grandes:15};
@@ -10,29 +13,14 @@ const FILTRO={apps:"",carpetas:"",grandes:""};
 const SEL=new Set();
 const LIMPIADO=new Set();
 // ---- Modo de interfaz: Normal | Avanzado ------------------------------------
-// MODO_UI arranca en "avanzado" a propósito: los tests de render cargan app.js
-// en un vm sin localStorage, así que ven la interfaz completa como siempre. En
-// la UI real (con localStorage disponible) el modo por defecto es "normal"
-// hasta que el usuario guarde su elección. El cambio es instantáneo: solo se
-// conmutan clases de <body> y los elementos .solo-avanzado se ocultan por CSS
-// (el DOM permanece intacto).
-const MODO_UI_CLAVE="dstforge_modo_ui";
-let MODO_UI="avanzado";
-function _modoUiStorageDisponible(){
-  try{ return typeof localStorage!=="undefined"&&!!localStorage; }catch(e){ return false; }
-}
-function leerModoUi(){
-  if(!_modoUiStorageDisponible())return "avanzado"; // sin storage: UI completa
-  let v=null;
-  try{ v=localStorage.getItem(MODO_UI_CLAVE); }catch(e){ v=null; }
-  if(v==="normal"||v==="avanzado")return v;
-  return "normal"; // primera visita real: modo simplificado
-}
-function guardarModoUi(modo){
-  if(!_modoUiStorageDisponible())return;
-  try{ localStorage.setItem(MODO_UI_CLAVE,modo); }catch(e){ /* sin persistencia */ }
-}
-function aplicarModoUi(modo,persistir){
+// v2.1 (I6): fuente única del modo UI = PREFS.modo_ui del servidor
+// (ui_prefs.json vía GET /api/ui/preferencias). Ya NO se lee ni se escribe
+// localStorage: así la instancia normal y la elevada (webview_admin con
+// data_directory propio) comparten exactamente el mismo modo. El cambio es
+// instantáneo: solo se conmutan clases de <body> y los elementos .solo-avanzado
+// se ocultan por CSS (el DOM permanece intacto).
+let MODO_UI="normal";
+function aplicarModoUi(modo){
   const m=(modo==="normal")?"normal":"avanzado";
   MODO_UI=m;
   try{
@@ -53,7 +41,6 @@ function aplicarModoUi(modo,persistir){
     TAB="resumen";
     try{ renderTabs(); }catch(e){ /* tolerante a stubs */ }
   }
-  if(persistir)guardarModoUi(m);
 }
 // ---- v2.0.x: preferencias de interfaz (persistidas en el servidor) + i18n --
 // Las 5 preferencias viven SOLO en el backend (`%LOCALAPPDATA%\DSTForge\
@@ -1010,6 +997,32 @@ const I18N={
     instalando_prefix:"Instalando: ",
     inicio_contador:"{activo} activo(s) \u00b7 {des} deshabilitado(s)",
     restaurar_valores_originales:"Restaurar valores originales",
+    // v2.1 quick wins (I3/I4): claves nuevas de i18n
+    red_banda:"Banda",
+    red_canal:"Canal",
+    red_dns_personalizado_lbl:"DNS personalizado (IPv4, ej. 94.140.14.14):",
+    red_medir_dns:"Medir DNS",
+    red_midiendo:"Midiendo\u2026",
+    prog_generando:"Generando\u2026",
+    prog_activando:"Activando\u2026",
+    prog_revirtiendo:"Revirtiendo\u2026",
+    procesos_activos_suf:" activos",
+    asist_ram_resumen:"Disponible: {disp} \u00b7 Recuperable estimado: {rec} (\u2192 {libres} libres)",
+    drv_unidades_pref:"Unidades: ",
+    prog_abriendo:"Abriendo\u2026",
+    prog_desbloqueando:"Desbloqueando\u2026",
+    prog_creando:"Creando\u2026",
+    prog_quitando:"Quitando\u2026",
+    prog_exportando:"Exportando\u2026",
+    prog_respaldando:"Respaldando\u2026",
+    ia_respaldar_config_btn:"Respaldar config IA (Strata + OpenCode)",
+    store_ficha_pref:"Ficha oficial de Microsoft Store: ",
+    store_desinstala_pref:"Desinstala ",
+    store_consultando_appx:"Consultando Get-AppxPackage\u2026",
+    todos_los_discos:"Todos los discos",
+    salud_healthy:"Saludable",
+    salud_warning:"Advertencia",
+    salud_unhealthy:"Crítico",
   },
   en:{
     // Topbar / scan
@@ -1954,6 +1967,32 @@ const I18N={
     instalando_prefix:"Installing: ",
     inicio_contador:"{activo} active \u00b7 {des} disabled",
     restaurar_valores_originales:"Restore original values",
+    // v2.1 quick wins (I3/I4): new i18n keys
+    red_banda:"Band",
+    red_canal:"Channel",
+    red_dns_personalizado_lbl:"Custom DNS (IPv4, e.g. 94.140.14.14):",
+    red_medir_dns:"Measure DNS",
+    red_midiendo:"Measuring\u2026",
+    prog_generando:"Generating\u2026",
+    prog_activando:"Enabling\u2026",
+    prog_revirtiendo:"Reverting\u2026",
+    procesos_activos_suf:" running",
+    asist_ram_resumen:"Available: {disp} \u00b7 Estimated recoverable: {rec} (\u2192 {libres} free)",
+    drv_unidades_pref:"Drives: ",
+    prog_abriendo:"Opening\u2026",
+    prog_desbloqueando:"Unlocking\u2026",
+    prog_creando:"Creating\u2026",
+    prog_quitando:"Removing\u2026",
+    prog_exportando:"Exporting\u2026",
+    prog_respaldando:"Backing up\u2026",
+    ia_respaldar_config_btn:"Back up AI config (Strata + OpenCode)",
+    store_ficha_pref:"Official Microsoft Store page: ",
+    store_desinstala_pref:"Uninstall ",
+    store_consultando_appx:"Querying Get-AppxPackage\u2026",
+    todos_los_discos:"All drives",
+    salud_healthy:"Healthy",
+    salud_warning:"Warning",
+    salud_unhealthy:"Unhealthy",
   },
 };
 /// Traducción de `clave` al idioma activo con fallback a ES y a la propia
@@ -2024,7 +2063,7 @@ function aplicarPreferenciasUI(){
       document.body.classList.toggle("sin-transparencia",!PREFS.transparencia);
     }
   }catch(e){ /* cosmético */ }
-  try{ aplicarModoUi(PREFS.modo_ui,false); }catch(e){ /* cosmético */ }
+  try{ aplicarModoUi(PREFS.modo_ui); }catch(e){ /* cosmético */ }
   sincronizarControlesOpciones();
 }
 /// Refleja el estado actual de PREFS en los controles del popover.
@@ -2053,7 +2092,9 @@ const RESTOS={nombre:null,cargando:false,items:null,sel:new Set(),msg:null};
 function fmtBytes(n){ n=Number(n)||0; const u=["B","KB","MB","GB","TB","PB"]; let i=0; while(i<u.length-1&&Math.abs(n)>=1024){n/=1024;i++;} return (i===0?Math.round(n):n.toFixed(1))+" "+u[i]; }
 // Separador de miles SIEMPRE activo (v1.1): 1.531, 5.556 y 1.234.567 se
 // formatean igual que los números de 5+ dígitos (useGrouping:"always").
-function fmtNum(n){ return Number(n||0).toLocaleString("es-ES",{useGrouping:"always"}); }
+// v2.1 (I5): el locale sigue al idioma activo (en-US en inglés, es-ES en español).
+function LOC_IDIOMA(){ return IDIOMA==="en"?"en-US":"es-ES"; }
+function fmtNum(n){ return Number(n||0).toLocaleString(LOC_IDIOMA(),{useGrouping:"always"}); }
 function fmtRuta(r){ r=String(r==null?"":r); if(/^[A-Za-z]:$/.test(r))return r+"\\"; return r; }
 // Escapa valores dinámicos antes de interpolarlos en cadenas HTML (pestaña
 // Sistema): evita inyección de markup cuando se pintan rutas, comandos o
@@ -2185,7 +2226,7 @@ function renderComparativa(res){
   if(cat&&cat.nom&&mayor>0){
     const sub=cat.d>=0;
     const det=document.createElement("div"); det.className="comparativa-det";
-    det.textContent=(sub?TR("la_categoria_que_mas_subio_fue"):TR("la_categoria_que_mas_bajo_fue"))+cat.nom+" ("+(sub?"+":"\u2212")+fmtBytes(Math.abs(cat.d))+").";
+    det.textContent=(sub?TR("la_categoria_que_mas_subio_fue"):TR("la_categoria_que_mas_bajo_fue"))+STOR_CAT_TXT(cat.nom)+" ("+(sub?"+":"\u2212")+fmtBytes(Math.abs(cat.d))+").";
     t.appendChild(det);
   }
   $("contenido").appendChild(t);
@@ -2237,7 +2278,7 @@ function estadoSemaforoSmart(sd){
   if(salud==="warning"||(temp!==null&&temp>=65)||(desg!==null&&desg>=80)){
     return {cls:"warn",etiqueta:TR("smart_alerta")};
   }
-  return {cls:"ok",etiqueta:salud==="healthy"?"Healthy":(sd&&sd.salud?String(sd.salud):"OK")};
+  return {cls:"ok",etiqueta:salud==="healthy"?TR("salud_healthy"):(sd&&sd.salud?String(sd.salud):"OK")};
 }
 function construirPildoraSmartResumen(sd){
   const fila=document.createElement("div"); fila.className="smart-resumen-fila";
@@ -2263,7 +2304,7 @@ function construirPildoraSmartResumen(sd){
   return fila;
 }
 function renderDiscos(res){
-  const t=tarjeta(TR("discos"),TR("uso_actual_de_cada_unidad_fija_escaneo")+fmtRuta(res.raiz||""));
+  const t=tarjeta(TR("discos"),TR("uso_actual_de_cada_unidad_fija_escaneo")+fmtRuta(RAIZ_TXT(res.raiz)));
   const g=document.createElement("div"); g.className="discos-grid";
   for(const d of res.discos){
     const pct=d.total?d.usado/d.total*100:0;
@@ -2595,7 +2636,7 @@ function renderCarpetas(res){
 // ===========================================================================
 function almFmtFecha(ms){
   if(!ms||!isFinite(Number(ms)))return TR("fecha_desconocida");
-  try{ return new Date(Number(ms)*1000).toLocaleDateString("es-ES",{year:"numeric",month:"short",day:"numeric"}); }
+  try{ return new Date(Number(ms)*1000).toLocaleDateString(LOC_IDIOMA(),{year:"numeric",month:"short",day:"numeric"}); }
   catch(e){ return TR("fecha_desconocida"); }
 }
 function almNombreCarpeta(ruta){
@@ -2718,7 +2759,7 @@ function renderPesadosResultado(){
   }
   if(est.running){
     const p=document.createElement("div"); p.className="alm-progreso";
-    p.textContent="Buscando\u2026 "+fmtNum(est.archivos||0)+TR("archivos_analizados")+fmtBytes(est.bytes||0)+(est.actual?" \u2014 "+est.actual:"");
+    p.textContent=TR("buscando")+" "+fmtNum(est.archivos||0)+TR("archivos_analizados")+fmtBytes(est.bytes||0)+(est.actual?" \u2014 "+est.actual:"");
     cont.appendChild(p); return;
   }
   if(est.error){
@@ -2728,7 +2769,7 @@ function renderPesadosResultado(){
   const res=est.resultado||[];
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
   const minTxt=est.min_bytes?fmtBytes(est.min_bytes):"";
-  resumen.textContent=(res.length?fmtNum(res.length)+TR("archivo_s")+minTxt+" en "+fmtRuta(est.raiz||""):TR("no_se_encontraron_archivos_con_esos_filtros_en")+fmtRuta(est.raiz||""))+(est.transcurrida_s!=null?TR("analisis_en")+est.transcurrida_s+" s":"");
+  resumen.textContent=(res.length?fmtNum(res.length)+TR("archivo_s")+minTxt+" en "+fmtRuta(RAIZ_TXT(est.raiz)):TR("no_se_encontraron_archivos_con_esos_filtros_en")+fmtRuta(RAIZ_TXT(est.raiz)))+(est.transcurrida_s!=null?TR("analisis_en")+est.transcurrida_s+" s":"");
   cont.appendChild(resumen);
   const MAX_FILAS=100;
   for(const f of res.slice(0,MAX_FILAS)){
@@ -2824,7 +2865,7 @@ function renderDupsResultado(){
   }
   if(est.running){
     const p=document.createElement("div"); p.className="alm-progreso";
-    p.textContent="Analizando\u2026 "+fmtNum(est.archivos||0)+TR("archivos_2")+fmtBytes(est.bytes||0)+(est.actual?" \u2014 "+est.actual:"");
+    p.textContent=TR("analizando")+" "+fmtNum(est.archivos||0)+TR("archivos_2")+fmtBytes(est.bytes||0)+(est.actual?" \u2014 "+est.actual:"");
     cont.appendChild(p); return;
   }
   if(est.error){
@@ -3506,8 +3547,8 @@ function renderRedWifi(cont){
   const filas=[
     ["Red (SSID)",w.ssid||"—"],
     [TR("senal"),(w.senal_pct!=null?w.senal_pct+"%":"—")],
-    ["Banda",w.banda||"—"],
-    ["Canal",(w.canal!=null?String(w.canal):"—")],
+    [TR("red_banda"),w.banda||"—"],
+    [TR("red_canal"),(w.canal!=null?String(w.canal):"—")],
     [TR("recepcion"),(w.velocidad_rx_mbps!=null?w.velocidad_rx_mbps+" Mbit/s":"—")],
     [TR("transmision"),(w.velocidad_tx_mbps!=null?w.velocidad_tx_mbps+" Mbit/s":"—")]];
   for(const [etiqueta,valor] of filas){
@@ -3601,11 +3642,11 @@ function renderRedDns(cont){
   // v1.3.1: DNS personalizado opcional (IPv4 canónica). Se mide junto a los
   // proveedores predefinidos; el backend lo valida con ipaddress y responde
   // 400 si la dirección no es válida (el catch de abajo lo muestra como aviso).
-  const lblPers=document.createElement("label"); lblPers.className="red-ctrl-lbl"; lblPers.textContent="DNS personalizado (IPv4, ej. 94.140.14.14):"; lblPers.htmlFor="redDnsPersonalizado";
+  const lblPers=document.createElement("label"); lblPers.className="red-ctrl-lbl"; lblPers.textContent=TR("red_dns_personalizado_lbl"); lblPers.htmlFor="redDnsPersonalizado";
   const inpPers=document.createElement("input"); inpPers.id="redDnsPersonalizado"; inpPers.className="red-ctrl-text"; inpPers.type="text"; inpPers.placeholder="94.140.14.14"; inpPers.value=RED.dnsPersonalizado||"";
   inpPers.addEventListener("change",()=>{RED.dnsPersonalizado=inpPers.value.trim();});
-  const b=document.createElement("button"); b.id="btnBenchmark"; b.className="btn primario"; b.textContent="Medir DNS";
-  b.addEventListener("click",async()=>{ b.disabled=true; b.textContent="Midiendo…"; await medirDns(sel); });
+  const b=document.createElement("button"); b.id="btnBenchmark"; b.className="btn primario"; b.textContent=TR("red_medir_dns");
+  b.addEventListener("click",async()=>{ b.disabled=true; b.textContent=TR("red_midiendo"); await medirDns(sel); });
   fila.appendChild(lblRondas); fila.appendChild(sel); fila.appendChild(lblPers); fila.appendChild(inpPers); fila.appendChild(b); t.appendChild(fila);
   const bm=RED.benchmark;
   if(bm&&bm.resultados&&bm.resultados.length){
@@ -4302,7 +4343,7 @@ async function descargarReporteDiagnostico(formato,btn){
   const fmt=String(formato||"html").trim().toLowerCase();
   const txtOrig=btn?btn.textContent:"";
   SISTEMA.ocupadoReporte=fmt;
-  if(btn){ btn.disabled=true; btn.textContent="Generando\u2026"; }
+  if(btn){ btn.disabled=true; btn.textContent=TR("prog_generando"); }
   try{
     const url=urlReporteDiagnostico(fmt,SISTEMA.reportePrivacidad,SISTEMA.reporteNota);
     const r=await fetch(url);
@@ -4387,7 +4428,7 @@ function renderReporteCard(cont){
     b.dataset.formato=fmt;
     b.dataset.url=urlReporteDiagnostico(fmt,SISTEMA.reportePrivacidad,SISTEMA.reporteNota);
     b.disabled=!!SISTEMA.ocupadoReporte;
-    b.textContent=SISTEMA.ocupadoReporte===fmt?"Generando\u2026":etiq;
+    b.textContent=SISTEMA.ocupadoReporte===fmt?TR("prog_generando"):etiq;
     b.addEventListener("click",()=>descargarReporteDiagnostico(fmt,b));
     enlaces.push(b);
     btns.appendChild(b);
@@ -4468,7 +4509,7 @@ async function ejecutarTerminarProceso(opciones,etiquetaConfirm,btn){
 async function cambiarPlanModoJuego(guid,activar,btn){
   if(SISTEMA.ocupadoModoJuego)return;
   SISTEMA.ocupadoModoJuego=true;
-  if(btn){ btn.disabled=true; btn.textContent=activar?"Activando…":"Revirtiendo…"; }
+  if(btn){ btn.disabled=true; btn.textContent=activar?TR("prog_activando"):TR("prog_revirtiendo"); }
   SISTEMA.msgProcesos=null;
   if(TAB==="sistema")renderTabs();
   try{
@@ -4499,7 +4540,7 @@ function renderProcesosCard(cont){
   izq.appendChild(h2);
   if(datos&&datos.ok&&_numValido(datos.total_procesos)&&datos.total_procesos>0){
     const cnt=document.createElement("span"); cnt.className="sistema-contador";
-    cnt.textContent=fmtNum(datos.total_procesos)+" activos";
+    cnt.textContent=fmtNum(datos.total_procesos)+TR("procesos_activos_suf");
     izq.appendChild(cnt);
   }
   cab.appendChild(izq);
@@ -4549,9 +4590,10 @@ function renderProcesosCard(cont){
     const nom=document.createElement("span"); nom.className="asistente-ram-titulo";
     nom.textContent=TR("preparar_ram_para_ia_juego");
     const resTxt=document.createElement("span"); resTxt.className="asistente-ram-resumen";
-    resTxt.textContent="Disponible: "+fmtBytes(asist.ram_disponible_bytes||0)+
-      " \u00b7 Recuperable estimado: "+fmtBytes(asist.recuperable_bytes||0)+
-      " (\u2192 "+fmtBytes(asist.ram_disponible_estimada_bytes||asist.ram_disponible_bytes||0)+" libres)";
+    resTxt.textContent=TR("asist_ram_resumen",{
+      disp:fmtBytes(asist.ram_disponible_bytes||0),
+      rec:fmtBytes(asist.recuperable_bytes||0),
+      libres:fmtBytes(asist.ram_disponible_estimada_bytes||asist.ram_disponible_bytes||0)});
     tit.appendChild(nom); tit.appendChild(resTxt);
     box.appendChild(tit);
 
@@ -5094,14 +5136,14 @@ function discoCardHtml(d){
   const saludRaw=String(d.salud==null?"":d.salud).trim();
   const saludLow=saludRaw.toLowerCase();
   let cls="badge-muted",etiq=saludRaw||TR("estado_desconocido");
-  if(saludLow==="healthy"){cls="badge-ok";etiq="Healthy";}
-  else if(saludLow==="warning"){cls="badge-warn";etiq="Warning";}
-  else if(saludLow==="unhealthy"){cls="badge-err";etiq="Unhealthy";}
+  if(saludLow==="healthy"){cls="badge-ok";etiq=TR("salud_healthy");}
+  else if(saludLow==="warning"){cls="badge-warn";etiq=TR("salud_warning");}
+  else if(saludLow==="unhealthy"){cls="badge-err";etiq=TR("salud_unhealthy");}
   const cap=d.bytes!=null?fmtBytes(d.bytes):(d.gb!=null?Number(d.gb).toFixed(1)+" GB":"\u2014");
   const tipo=String(d.tipo==null?"":d.tipo).trim();
   const bus=String(d.bus==null?"":d.bus).trim();
   const letrasArr=Array.isArray(d.letras)?d.letras.filter(Boolean):[];
-  const meta=[tipo,bus&&bus.toLowerCase()!==tipo.toLowerCase()?bus:"",cap,letrasArr.length?"Unidades: "+letrasArr.join(", "):""].filter(Boolean).join(" \u00b7 ");
+  const meta=[tipo,bus&&bus.toLowerCase()!==tipo.toLowerCase()?bus:"",cap,letrasArr.length?TR("drv_unidades_pref")+letrasArr.join(", "):""].filter(Boolean).join(" \u00b7 ");
   const hayErrL=_numValido(d.errores_lectura),hayErrE=_numValido(d.errores_escritura);
   // Ambos contadores null -> «—»; con al menos uno válido (incluido 0) se
   // muestran ambos lados, usando «—» en el que falte (p. ej. «0 / —»).
@@ -6529,7 +6571,7 @@ function renderDriversAuditor(){
       const url=ab.getAttribute("data-drv-abrir")||"";
       if(!/^https:\/\//.test(url))return;
       const txt0=ab.textContent;
-      ab.disabled=true; ab.textContent="Abriendo…";
+      ab.disabled=true; ab.textContent=TR("prog_abriendo");
       api("/api/actualizaciones/abrir_url",{url}).then(()=>{
         ab.disabled=false; ab.textContent=txt0;
       }).catch(err=>{
@@ -6767,7 +6809,7 @@ async function cambiarPlanEnergia(guid,sel){
 }
 async function desbloquearUltimate(btn){
   if(AJUSTES.ocupadoEnergia)return;
-  AJUSTES.ocupadoEnergia="ultimate"; btn.disabled=true; btn.textContent="Desbloqueando…";
+  AJUSTES.ocupadoEnergia="ultimate"; btn.disabled=true; btn.textContent=TR("prog_desbloqueando");
   try{
     const r=await api("/api/ajustes/energia/desbloquear_maximo",{});
     AJUSTES.msgEnergia=(r.ok?"✓ ":TR("k"))+(r.mensaje||r.error||"");
@@ -6921,7 +6963,7 @@ function renderAjustesRestauracion(){
 }
 async function crearPuntoRestauracion(btn){
   if(AJUSTES.pollActivo)return;
-  btn.disabled=true; btn.textContent="Creando…";
+  btn.disabled=true; btn.textContent=TR("prog_creando");
   try{
     const r=await api("/api/ajustes/restauracion/crear",
                       {descripcion:AJUSTES.descPunto||""});
@@ -6974,7 +7016,7 @@ async function tickPunto(){
 async function crearPuntoRapido(btn){
   if(AJUSTES.pollActivo)return;
   if(!window.confirm(TR("se_creara_el_punto_de_restauracion_dstforge_respal")))return;
-  btn.disabled=true; btn.textContent="Creando…";
+  btn.disabled=true; btn.textContent=TR("prog_creando");
   try{
     const r=await api("/api/ajustes/punto_restauracion",{});
     if(r.ok){
@@ -7253,14 +7295,14 @@ function renderAjustesBloatware(){
     // v2.0.x: la reinstalación automática falló (o la app está retirada de la
     // Store): se ofrece la ficha oficial «ms-windows-store://» como plan B.
     const d=document.createElement("div"); d.className="sistema-aviso";
-    d.textContent="Ficha oficial de Microsoft Store: ";
+    d.textContent=TR("store_ficha_pref");
     const a=document.createElement("a"); a.href=BLOAT.msgStore;
     a.textContent=TR("abrir_ficha_oficial"); a.rel="noopener";
     d.appendChild(a); t.appendChild(d);
   }
   if(BLOAT.cargando&&!BLOAT.data){
     const p=document.createElement("div"); p.className="subtitulo";
-    p.textContent="Consultando Get-AppxPackage…"; t.appendChild(p);
+    p.textContent=TR("store_consultando_appx"); t.appendChild(p);
     return t;
   }
   if(!BLOAT.data){
@@ -7312,7 +7354,7 @@ function renderAjustesBloatware(){
       (instalada
         ?'<span class="badge badge-ok">'+esc(TR("instalada"))+'</span>'+
          '<button type="button" class="btn btn-mini bloat-quitar"'+(ocupado?" disabled":"")+
-         ' title="Desinstala '+esc(nombre)+TR("bloat_quitar_tail")
+         ' title="'+esc(TR("store_desinstala_pref"))+esc(nombre)+TR("bloat_quitar_tail")
         :'<span class="badge badge-muted">'+esc(TR("no_instalada"))+'</span>'+
          '<button type="button" class="btn btn-mini bloat-reinstalar"'+((ocupado&&!reinstalando)?" disabled":"")+'>'+
          (reinstalando?TR("reinstalando"):TR("reinstalar"))+"</button>")+
@@ -7343,7 +7385,7 @@ async function quitarBloatware(id,btn){
       TR("puedes_reinstalarla_en_cualquier_momento_con_rei")+
       TR("continuar")))return;
   BLOAT.quitando=id;
-  if(btn){ btn.disabled=true; btn.textContent="Quitando…"; }
+  if(btn){ btn.disabled=true; btn.textContent=TR("prog_quitando"); }
   try{
     const r=await api("/api/ajustes/bloatware/quitar",{id});
     BLOAT.msg=(r.ok?"✓ ":TR("k"))+(r.mensaje||r.error||"");
@@ -7366,7 +7408,7 @@ async function reinstalarBloatware(id,btn){
   const nombre=(entrada&&entrada.nombre)||bloatNombre(id);
   if(!window.confirm(TR("reinstalar_quote")+nombre+TR("ejecucion_silenciosa_winget_registro_appx_ficha")))return;
   BLOAT.reinstalando=id; BLOAT.msg=null; BLOAT.msgStore=null;
-  if(btn){ btn.disabled=true; btn.textContent="Reinstalando…"; }
+  if(btn){ btn.disabled=true; btn.textContent=TR("reinstalando"); }
   try{
     const r=await api("/api/ajustes/bloatware/reinstalar",{id});
     BLOAT.msg=(r.ok?"✓ ":TR("k"))+(r.mensaje||r.error||"");
@@ -7466,7 +7508,7 @@ function renderAjustesDatos(){
   const bIa=document.createElement("button");
   bIa.className="btn btn-mini solo-avanzado";
   bIa.id="btnExportarEntornoIA";
-  bIa.textContent="Respaldar config IA (Strata + OpenCode)";
+  bIa.textContent=TR("ia_respaldar_config_btn");
   bIa.title=TR("zip_ligero_con_las_configs_json_md_de_opencode_y")
     +TR("nunca_modelos_gguf_readme_con_los_comandos_para")
     +"formatear Windows.";
@@ -7499,7 +7541,7 @@ async function abrirCarpetaDatos(btn){
   }
 }
 async function exportarRespaldos(btn){
-  if(btn){ btn.disabled=true; btn.textContent="Exportando…"; }
+  if(btn){ btn.disabled=true; btn.textContent=TR("prog_exportando"); }
   try{
     const r=await fetch("/api/datos/exportar_respaldos");
     if(!r.ok){
@@ -7536,7 +7578,7 @@ async function exportarRespaldos(btn){
 // README_RESTAURAR.txt; si no hay nada que respaldar devuelve 404 con JSON
 // claro y se muestra como aviso discreto (mismo patrón que exportarRespaldos).
 async function exportarEntornoIA(btn){
-  if(btn){ btn.disabled=true; btn.textContent="Respaldando…"; }
+  if(btn){ btn.disabled=true; btn.textContent=TR("prog_respaldando"); }
   try{
     const r=await fetch("/api/datos/exportar_entorno_ia");
     if(!r.ok){
@@ -7563,7 +7605,7 @@ async function exportarEntornoIA(btn){
   }catch(err){
     DATOS.msg=TR("k")+(err&&err.message?err.message:err);
   }finally{
-    if(btn){ btn.disabled=false; btn.textContent="Respaldar config IA (Strata + OpenCode)"; }
+    if(btn){ btn.disabled=false; btn.textContent=TR("ia_respaldar_config_btn"); }
     try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
   }
 }
@@ -7802,7 +7844,11 @@ function fmtEdadCache(iso){
   if(h<24)return t("cache_hace",{n:fmtNum(h),u:"h"});
   const d=new Date(ms);
   const pad=(n)=>String(n).padStart(2,"0");
-  return t("cache_el",{fecha:pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear()});
+  // v2.1 (I5): día/mes según el idioma activo (dd/mm/es, mm/dd/en).
+  const fecha=IDIOMA==="en"
+    ?pad(d.getMonth()+1)+"/"+pad(d.getDate())+"/"+d.getFullYear()
+    :pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
+  return t("cache_el",{fecha});
 }
 async function hidratarUltimoEscaneo(){
   let u=null;
@@ -7884,19 +7930,19 @@ async function hidratarUltimoEscaneo(){
 })();
 
 // ---- Arranque del modo de interfaz Normal | Avanzado -------------------------
-// Se aplica el modo guardado (o el por defecto) y se cablean los botones de la
-// píldora de la barra superior. Todo protegido: en entornos sin DOM real o sin
-// localStorage (tests) el bloque simplemente no hace efecto visible.
+// v2.1 (I6): el arranque lee el modo SOLO de PREFS.modo_ui (cargado del
+// servidor antes de pintar) y se cablean los botones de la píldora de la
+// barra superior. Todo protegido: en entornos sin DOM real (tests) el bloque
+// simplemente no hace efecto visible.
 (function(){
-  try{ aplicarModoUi(leerModoUi(),false); }catch(e){ /* cosmético */ }
+  try{ aplicarModoUi(PREFS.modo_ui); }catch(e){ /* cosmético */ }
   try{
     document.querySelectorAll(".modo-ui-op").forEach(b=>{
       b.addEventListener("click",()=>{
         const m=(b.dataset&&b.dataset.modo)||(b.getAttribute&&b.getAttribute("data-modo"))||"avanzado";
-        aplicarModoUi(m,true);
-        // v2.0.x: el modo también se persiste en el servidor para que la
-        // instancia elevada (webview_admin con localStorage separado) lo
-        // reciba al arrancar vía GET /api/ui/preferencias.
+        aplicarModoUi(m);
+        // El modo se persiste en el servidor (ui_prefs.json) para que la
+        // instancia elevada lo reciba al arrancar vía GET /api/ui/preferencias.
         guardarPreferencias({modo_ui:m});
       });
     });
