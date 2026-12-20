@@ -1478,7 +1478,7 @@ const I18N={
     es_una_tarea_del_programador_de_tareas_con_dispa:"\" is a Task Scheduler task with the \"At log on\" trigger: disabling it will prevent it from running at log on.\n\n",
     la_accion_es_reversible_dstforge_registra_el_cambi:"The action is REVERSIBLE: DSTForge records the change in dstforge_startup_backup.json and you can re-enable it with \"Enable\".\n\n",
     es_una_entrada_del_ambito_sistema_hklm_afecta_al:"\" is a System-scope entry (HKLM): it affects the startup of all users of the machine.\n\n",
-    dstforge_guarda_un_respaldo_exacto_en_dstforge_start:"DSTForge keeps an exact backup in dstforge_startup_backup.json, so you can revert it later with \"Enable\".\\n\\n",
+    dstforge_guarda_un_respaldo_exacto_en_dstforge_start:"DSTForge keeps an exact backup in dstforge_startup_backup.json, so you can revert it later with \"Enable\".\n\n",
     deshabilitar_de_todos_modos:"Disable anyway?",
     deshabilitando:"Disabling\u2026",
     habilitando:"Enabling\u2026",
@@ -7991,6 +7991,9 @@ function crearBannerBienvenida(){
         PREFS.idioma=v; IDIOMA=v;
         aplicarI18nEstatico();
         try{ renderTabs(); }catch(e){ /* sin datos de escaneo aún */ }
+        // v2.1 (I4): la insignia/píldora de administrador de la topbar también
+        // se repinta en el idioma nuevo (antes quedaba en el anterior).
+        try{ pintarAdminTopbar(); }catch(e){ /* cosmético */ }
         sincronizarControlesOpciones();
         guardarPreferencias({idioma:v});
       });
