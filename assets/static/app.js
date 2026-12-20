@@ -1465,7 +1465,7 @@ const I18N={
     es_una_tarea_del_programador_de_tareas_con_dispa:"\" is a Task Scheduler task with the \"At log on\" trigger: disabling it will prevent it from running at log on.\n\n",
     la_accion_es_reversible_dstforge_registra_el_cambi:"The action is REVERSIBLE: DSTForge records the change in dstforge_startup_backup.json and you can re-enable it with \"Enable\".\n\n",
     es_una_entrada_del_ambito_sistema_hklm_afecta_al:"\" is a System-scope entry (HKLM): it affects the startup of all users of the machine.\n\n",
-    dstforge_guarda_un_respaldo_exacto_en_dstforge_start:"DSTForge keeps an exact backup in dstforge_startup_backup.json, so you can revert it later with \"Enable\".\\n\n",
+    dstforge_guarda_un_respaldo_exacto_en_dstforge_start:"DSTForge keeps an exact backup in dstforge_startup_backup.json, so you can revert it later with \"Enable\".\\n\\n",
     deshabilitar_de_todos_modos:"Disable anyway?",
     deshabilitando:"Disabling\u2026",
     habilitando:"Enabling\u2026",
@@ -4269,7 +4269,7 @@ function renderGamingCard(cont){
   const t=document.createElement("section");
   t.className="tarjeta"; t.id="tarjetaGaming";
   let h='<div class="sistema-cab"><div class="sistema-cab-izq"><h2>'+esc(TR("gaming_estado"))+'</h2></div>'+
-    '<div class="sistema-cab-der"><button class="btn btn-mini" id="gamingActualizar">' + TR("gaming_btn")+esc(TR("gaming_actualizar"))+'</button></div></div>'+
+    '<div class="sistema-cab-der"><button class="btn btn-mini" id="gamingActualizar">' + esc(TR("gaming_btn"))+'</button></div></div>'+
     '<div class="subtitulo">' + TR("gaming_sub") + '</div>';
   const g=SISTEMA.gaming;
   if(SISTEMA.cargandoGaming&&!g){
