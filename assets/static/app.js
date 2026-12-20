@@ -4050,7 +4050,7 @@ function renderRedEstabilidad(cont){
 // (buscador, toggle de inicio, polling de mantenimiento) sin repetir peticiones.
 const SISTEMA={inicio:null,discos:null,mant:null,filtro:"",filtroOrigen:"todos",cargandoInicio:false,cargandoDiscos:false,ocupadoInicioId:null,msgInicio:null,msgDiscos:null,msgMant:null,pollTimer:null,diag:null,cargandoDiag:false,msgDiag:null,msgRescate:null,ocupadoRescate:null,procesos:null,cargandoProcesos:false,agruparProcesos:true,autoProcesos:false,procTimer:null,ocupadoProceso:null,msgProcesos:null,servicios:null,cargandoServicios:false,ocupadoServicio:null,msgServicios:null,reportePrivacidad:false,reporteNota:"",modoJuego:false,ocupadoModoJuego:null,ocupadoReporte:null,msgReporte:null,info:null,cargandoInfo:false,elevando:false,msgElevar:null,winsat:null,cargandoWinsat:false,winsatTarea:null,winsatPollTimer:null,msgWinsat:null,winsatDetalles:false,gaming:null,cargandoGaming:false,msgGaming:null};
 // Catálogo de tareas de mantenimiento — debe empatar con MANTENIMIENTO_ACCIONES
-// en limpieza.py (claves «sfc», «dism_check», «dism_scan», «dism_restore»).
+// en el backend Rust (src-tauri/src/sistema.rs).
 // «lento» marca las acciones que piden confirmación (tardan varios minutos).
 const MANT_TAREAS=[
   {accion:"sfc",titulo:"Comprobar integridad",cmd:"sfc /scannow",desc:"Escanea los archivos protegidos del sistema y repara los que estén dañados o corruptos.",lento:true},
@@ -4063,7 +4063,8 @@ const MANT_TAREAS=[
 // visor de errores críticos (BSOD/TDR/Kernel-Power) y acciones rápidas de
 // rescate. GET /api/sistema/diagnostico alimenta las dos primeras;
 // POST /api/sistema/rescate lanza las acciones del catálogo cerrado
-// (RESCATE_ACCIONES debe empatar con ACCIONES_RESCATE en core/diagnostico.py).
+// (RESCATE_ACCIONES debe empatar con acciones_rescate en el backend Rust,
+// src-tauri/src/sistema.rs).
 const RESCATE_ACCIONES=[
   {accion:"reiniciar_explorer",titulo:"Reiniciar Explorer",desc:"Recarga la barra de tareas, el Escritorio y el Explorador de archivos (útil si se congelan).",confirm:"Se reiniciará explorer.exe: la barra de tareas y las ventanas del Explorador se cerrarán y se volverán a abrir.\n\n¿Continuar?"},
   {accion:"reiniciar_audio",titulo:"Reiniciar audio",desc:"Reinicia el servicio «Audio de Windows» (Audiosrv). Requiere administrador.",confirm:"Se reiniciarán los servicios de audio del sistema. Requiere privilegios de administrador.\n\n¿Continuar?"},
@@ -6088,7 +6089,7 @@ function mosaicoSvg(id,nombre,fg){
     esc(ini)+"</text></svg>";
 }
 // Logo oficial local: /static/icons/<winget-id>.svg|.png (empaquetado en el
-// .exe por packaging/dstforge.spec; se sirve vía /static/ de limpieza.py).
+// .exe vía Tauri; se sirve desde assets/static/icons/ por el micro-servidor).
 function recLogoHtml(a){
   return '<img class="rec-tile-img" src="/static/icons/'+esc(a.id)+'.svg" alt="'+esc(RECAPP_NOM_TXT(a.nombre))+'" width="36" height="36">';
 }
@@ -7236,7 +7237,7 @@ async function reiniciarExplorerAjustes(btn){
 }
 
 // ---- Tarjeta 3b: Limpiador opcional de bloatware (v1.7.0) ------------------
-// Catálogo CERRADO en el backend (core/ajustes.BLOATWARE_APPX): «Comprobar
+// Catálogo CERRADO en el backend (src-tauri/src/ajustes.rs, BLOATWARE_APPX): «Comprobar
 // instaladas» lanza UNA sola llamada PowerShell (Get-AppxPackage) y «Quitar»
 // desinstala UNA app con confirmación previa (se puede reinstalar desde la
 // Microsoft Store). Nunca se toca nada fuera del catálogo: el backend
