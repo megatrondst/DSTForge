@@ -588,6 +588,7 @@ const I18N={
     consultando_los_puntos_de_restauracion:"Consultando los puntos de restauraci\u00f3n\u2026",
     no_se_pudieron_leer_los_puntos:"\u26a0 No se pudieron leer los puntos: ",
     sin_datos_de_espacio_ejecuta_dstforge_como_adminis:"sin datos de espacio (ejecuta DSTForge como administrador para verlos)",
+    proteccion_sin_espacio_asignado:"Protecci\u00f3n del sistema desactivada o sin espacio de copias asignado",
     no_hay_puntos_de_restauracion_disponibles:"No hay puntos de restauraci\u00f3n disponibles.",
     error_al_sondear_la_creacion_del_punto:"\u26a0 Error al sondear la creaci\u00f3n del punto: ",
     se_creara_el_punto_de_restauracion_dstforge_respal:"Se crear\u00e1 el punto de restauraci\u00f3n \u00abDSTForge Respaldo\u00bb (tipo MODIFY_SETTINGS).\n\n\u00bfContinuar?",
@@ -642,6 +643,9 @@ const I18N={
     no_se_pudo_leer_el_registro:"\u26a0 No se pudo leer el registro: ",
     todavia_no_hay_registro_de_cambios_dstforge_aun_no:"Todav\u00eda no hay registro de cambios: DSTForge a\u00fan no ha ejecutado ninguna acci\u00f3n que se registre.",
     abrir_carpeta_en_appdata:"Abrir carpeta en AppData",
+    copiar_registro:"Copiar registro",
+    copiado:"Copiado",
+    error_al_copiar_el_registro:"No se pudo copiar el registro",
     registro_vacio:"(registro vac\u00edo)",
     se_restauraran_los_valores_originales_de_todos_l_2:"Se restaurar\u00e1n los valores ORIGINALES de todos los ajustes modificados por DSTForge y se rehabilitar\u00e1n las entradas de inicio que DSTForge deshabilit\u00f3 (seg\u00fan sus respaldos JSON).\n\n\u00bfContinuar?",
     error_al_escanear:"Error al escanear",
@@ -708,6 +712,8 @@ const I18N={
     tareas_admin_note:"\u26a0 Sin privilegios de administrador: habilitar o deshabilitar algunas tareas puede requerir elevar DSTForge a Modo administrador.",
     tareas_confirm_des:"\u00bfDeshabilitar la tarea «{n}» de {r}?\nEl estado previo se guarda en {f} y el cambio es 100% reversible.",
     tareas_contador:"tarea(s)",
+    tareas_resultado_ejec_tip:"la tarea se est\u00e1 ejecutando en este momento",
+    tareas_resultado_pendiente_tip:"la tarea no se ha ejecutado todav\u00eda",
     discos_crit_alert:"\u26a0 Alerta cr\u00edtica NVMe (0x",
     discos_crit_tail:"): revisa el estado y respalda tus datos.</div>",
     discos_smart_src_tip:"Fuente de las m\u00e9tricas SMART",
@@ -1631,6 +1637,7 @@ const I18N={
     consultando_los_puntos_de_restauracion:"Querying the restore points\u2026",
     no_se_pudieron_leer_los_puntos:"\u26a0 Could not read the points: ",
     sin_datos_de_espacio_ejecuta_dstforge_como_adminis:"no space data (run DSTForge as administrator to see them)",
+    proteccion_sin_espacio_asignado:"System protection disabled or no copy space assigned",
     no_hay_puntos_de_restauracion_disponibles:"There are no restore points available.",
     error_al_sondear_la_creacion_del_punto:"\u26a0 Error polling the point creation: ",
     se_creara_el_punto_de_restauracion_dstforge_respal:"The \"DSTForge Respaldo\" restore point (MODIFY_SETTINGS type) will be created.\n\nContinue?",
@@ -1685,6 +1692,9 @@ const I18N={
     no_se_pudo_leer_el_registro:"\u26a0 Could not read the log: ",
     todavia_no_hay_registro_de_cambios_dstforge_aun_no:"There is no change log yet: DSTForge has not run any action that gets logged.",
     abrir_carpeta_en_appdata:"Open folder in AppData",
+    copiar_registro:"Copy log",
+    copiado:"Copied",
+    error_al_copiar_el_registro:"Could not copy the log",
     registro_vacio:"(empty log)",
     se_restauraran_los_valores_originales_de_todos_l_2:"The ORIGINAL values of all tweaks modified by DSTForge will be restored and the startup entries DSTForge disabled will be re-enabled (per its JSON backups).\n\nContinue?",
     error_al_escanear:"Scan error",
@@ -1751,6 +1761,8 @@ const I18N={
     tareas_admin_note:"\u26a0 Without administrator privileges: enabling or disabling some tasks may require elevating DSTForge to administrator mode.",
     tareas_confirm_des:"Disable task \"{n}\" in {r}?\nThe previous state is saved in {f} and the change is 100% reversible.",
     tareas_contador:"task(s)",
+    tareas_resultado_ejec_tip:"the task is currently running",
+    tareas_resultado_pendiente_tip:"the task has not run yet",
     discos_crit_alert:"\u26a0 Critical NVMe alert (0x",
     discos_crit_tail:"): check the status and back up your data.</div>",
     discos_smart_src_tip:"Source of the SMART metrics",
@@ -5314,7 +5326,7 @@ function contadorTareas(){
   const tc=SISTEMA.tareas;
   if(!tc||!tc.ok)return "\u2014";
   const vis=datosTareasVisibles();
-  let txt=TRP("tareas_contador",vis.length,{n:vis.length});
+  let txt=vis.length+" "+TRP("tareas_contador",vis.length,{n:vis.length});
   const total=(tc.tareas||[]).length;
   if(vis.length!==total)txt+=" \u00b7 "+vis.length+TR("of_sep")+total;
   return txt;
@@ -5331,9 +5343,12 @@ function filaTareaHtml(x){
   const badgeSis=x.es_sistema?' <span class="badge badge-info" title="'+esc(TR("tareas_sistema_tip"))+'">'+esc(TR("ambito_sistema"))+"</span>":"";
   const badgeAdm=(!x.es_sistema&&x.requiere_admin)?' <span class="badge badge-warn" title="'+esc(TR("tareas_admin_tip"))+'">'+esc(TR("modo_administrador"))+"</span>":"";
   const res=Number(x.ultimo_resultado||0);
+  let tipRes=TR("tareas_resultado_th");
+  if(res===267009)tipRes=TR("tareas_resultado_ejec_tip");
+  else if(res===267011)tipRes=TR("tareas_resultado_pendiente_tip");
   const badgeRes=res===0
     ?'<span class="badge badge-ok" title="'+esc(TR("tareas_resultado_ok_tip"))+'">0</span>'
-    :'<span class="badge badge-warn" title="'+esc(TR("tareas_resultado_th"))+'">'+res+"</span>";
+    :'<span class="badge badge-warn" title="'+esc(tipRes)+'">'+res+"</span>";
   const hab=x.habilitada!==false;
   // Tareas de \Microsoft\Windows\: botón deshabilitado «Solo lectura».
   const btn=x.es_sistema
@@ -7252,8 +7267,10 @@ function renderAjustesRestauracion(){
     const partes=[];
     if(esp.usado_bytes!=null)partes.push(TR("usado_2")+fmtBytes(esp.usado_bytes));
     if(esp.asignado_bytes!=null)partes.push(TR("asignado_2")+fmtBytes(esp.asignado_bytes));
-    resumen.textContent=TR("proteccion_del_sistema")+
-      (partes.length?partes.join(" · "):TR("sin_datos_de_espacio_ejecuta_dstforge_como_adminis"))+
+    const sinDatos=partes.length?partes.join(" · ")
+      :(rest.admin===true?TR("proteccion_sin_espacio_asignado")
+        :TR("sin_datos_de_espacio_ejecuta_dstforge_como_adminis"));
+    resumen.textContent=TR("proteccion_del_sistema")+sinDatos+
       TRP("puntos_disponibles_2",(rest.puntos||[]).length,{n:(rest.puntos||[]).length});
   }
   t.appendChild(resumen);
@@ -8303,6 +8320,10 @@ function renderVisorRegistro(){
   bAbrirApp.id="btnLogAbrirAppData"; bAbrirApp.textContent=TR("abrir_carpeta_en_appdata");
   bAbrirApp.addEventListener("click",()=>abrirCarpetaDatos(bAbrirApp));
   fila.appendChild(bAbrirApp);
+  const bCopiar=document.createElement("button"); bCopiar.className="btn btn-mini";
+  bCopiar.id="btnLogCopiar"; bCopiar.textContent=TR("copiar_registro");
+  bCopiar.addEventListener("click",()=>copiarRegistro(bCopiar));
+  fila.appendChild(bCopiar);
   wrap.appendChild(fila);
   const pre=document.createElement("pre"); pre.className="datos-log-lineas";
   pre.id="datosLogLineas";
@@ -8310,6 +8331,24 @@ function renderVisorRegistro(){
   pre.textContent=lineas.length?lineas.join("\n"):TR("registro_vacio");
   wrap.appendChild(pre);
   return wrap;
+}
+// Copia el registro completo al portapapeles: clipboard API con fallback
+// textarea+execCommand (contextos no seguros / sin permiso). Feedback breve.
+async function copiarRegistro(btn){
+  const lineas=(DATOS.log&&Array.isArray(DATOS.log.lineas))?DATOS.log.lineas:[];
+  const texto=lineas.join("\n");
+  let ok=false;
+  try{ await navigator.clipboard.writeText(texto); ok=true; }
+  catch(e){
+    try{
+      const ta=document.createElement("textarea");
+      ta.value=texto; ta.style.position="fixed"; ta.style.top="0"; ta.style.opacity="0";
+      document.body.appendChild(ta); ta.select();
+      ok=document.execCommand("copy"); ta.remove();
+    }catch(e2){ ok=false; }
+  }
+  btn.textContent=ok?TR("copiado"):TR("error_al_copiar_el_registro");
+  setTimeout(()=>{ try{ if(btn.isConnected)btn.textContent=TR("copiar_registro"); }catch(e){ /* idem */ } },1400);
 }
 // v1.6.0: deshacer de un clic todo lo que DSTForge ha tocado (tweaks
 // respaldados + entradas de inicio deshabilitadas), con confirmación explícita.

@@ -59,12 +59,17 @@ fn texto_o_vacio(valor: Option<&Value>) -> String {
     }
 }
 
-/// Normaliza una fecha de Task Scheduler: vacía, None y el centinela
-/// «nunca se ejecutó» (`0001-01-01 ...`, que PowerShell emite para tareas
-/// que jamás han corrido) se devuelven como cadena vacía.
+/// Normaliza una fecha de Task Scheduler: vacía, None y los centinelas
+/// «nunca se ejecutó» (`0001-01-01 ...` y `1999-11-30 ...`, que Windows
+/// emite para tareas que jamás han corrido) se devuelven como cadena vacía
+/// (la UI los pinta como «—»).
 pub fn normalizar_fecha(texto: &str) -> String {
     let t = texto.trim();
-    if t.is_empty() || t.starts_with("0001-01-01") || t == "1/1/0001 00:00:00" {
+    if t.is_empty()
+        || t.starts_with("0001-01-01")
+        || t.starts_with("1999-11-30")
+        || t == "1/1/0001 00:00:00"
+    {
         return String::new();
     }
     t.to_string()
@@ -575,6 +580,13 @@ mod tests {
         }]);
         let salida = parsear_tareas(Some(&centinela), false);
         assert_eq!(salida[0]["ultima_ejecucion"], "");
+        // Centinela alternativo de Windows: 1999-11-30 => «sin ejecutar».
+        let centinela99 = json!([{
+            "TaskPath": "\\X\\", "TaskName": "Nunca99", "State": "Ready",
+            "LastRunTime": "1999-11-30 00:00:00"
+        }]);
+        let salida99 = parsear_tareas(Some(&centinela99), false);
+        assert_eq!(salida99[0]["ultima_ejecucion"], "");
     }
 
     #[test]
