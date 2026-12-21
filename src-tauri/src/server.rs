@@ -22,30 +22,21 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-// Bloque 3B: módulos registrados con #[path] para no tocar `main.rs`.
-#[path = "sistema.rs"]
-pub mod sistema;
-#[path = "actualizaciones.rs"]
-pub mod actualizaciones;
-#[path = "ajustes.rs"]
-pub mod ajustes;
-// Bloque 3C: reporte de diagnóstico exportable + análisis de almacenamiento.
-#[path = "reportes.rs"]
-pub mod reportes;
-#[path = "almacenamiento.rs"]
-pub mod almacenamiento;
-// v2.0.x: preferencias de interfaz persistidas en
-// `%LOCALAPPDATA%\DSTForge\ui_prefs.json` (idioma, posición de pestañas,
-// transparencia Acrylic, modo UI y auto-escaneo al arrancar).
-#[path = "ui_prefs.rs"]
-pub mod ui_prefs;
-
+// v2.2 I9: los seis módulos que antes se declaraban aquí con `#[path]`
+// (sistema, actualizaciones, ajustes, reportes, almacenamiento y ui_prefs)
+// ahora viven en `main.rs` junto al resto; server.rs los alcanza por crate.
+use crate::actualizaciones;
+use crate::ajustes;
+use crate::almacenamiento;
 use crate::api_limpieza;
 use crate::config;
 use crate::diagnostico;
 use crate::nvme_smart;
 use crate::procesos;
 use crate::red;
+use crate::reportes;
+use crate::sistema;
+use crate::ui_prefs;
 use crate::winsat;
 use crate::scan::{EstadoEscaneo, Lanzar};
 
@@ -1451,13 +1442,13 @@ mod pruebas {
 
         // Whitelist pura: las URLs del catálogo SÍ son aceptables y las
         // ajenas/no-HTTPS no (sin abrir nada).
-        assert!(crate::server::actualizaciones::abrir_url_valida(
+        assert!(crate::actualizaciones::abrir_url_valida(
             "https://www.intel.com/content/www/us/en/download-center/home.html"
         ));
-        assert!(!crate::server::actualizaciones::abrir_url_valida(
+        assert!(!crate::actualizaciones::abrir_url_valida(
             "https://evil.example/x"
         ));
-        assert!(!crate::server::actualizaciones::abrir_url_valida(
+        assert!(!crate::actualizaciones::abrir_url_valida(
             "http://www.intel.com/content/www/us/en/download-center/home.html"
         ));
     }

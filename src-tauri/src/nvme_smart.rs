@@ -53,6 +53,7 @@
 //! datos inesperados) `leer_smart_nvme` devuelve None limpiamente: nunca entra
 //! en pánico, para que el llamador pueda conservar los datos de CIM.
 
+use crate::api_common::num_o_none;
 use crate::api_common;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -365,24 +366,6 @@ pub fn leer_smart_nvme(device_id: i64) -> Option<Value> {
 // Normalización de discos (equivalente a core/sistema.py)
 // ---------------------------------------------------------------------------
 
-/// Número o None (equivalente a `_num_o_none`): None/bool -> None; cadena
-/// vacía -> None; cadena numérica o número -> float (0 se conserva como 0.0).
-fn num_o_none(valor: Option<&Value>) -> Option<f64> {
-    match valor? {
-        Value::Bool(_) => None,
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => {
-            let s = s.trim();
-            if s.is_empty() {
-                None
-            } else {
-                s.parse::<f64>().ok()
-            }
-        }
-        _ => None,
-    }
-}
-
 /// DeviceId de Get-PhysicalDisk a i64 o None (equivalente a
 /// `_device_id_o_none`): solo acepta enteros no negativos (el índice de
 /// `\\.\PhysicalDriveN`); valores ausentes o negativos quedan en None (el disco
@@ -675,8 +658,8 @@ pub fn salud_discos() -> Value {
     // Margen amplio: la consulta encadena WMI por disco (puede haber varios).
     match api_common::ps_ejecutar(&script_salud_discos(), Duration::from_secs(120)) {
         Ok(out) => {
-            let datos = crate::diagnostico::extraer_json_lista(out.trim());
-            let crudos = crate::diagnostico::a_lista(datos.as_ref());
+            let datos = crate::api_common::extraer_json_lista(out.trim());
+            let crudos = crate::api_common::a_lista(datos.as_ref());
             let mut discos = normalizar_discos(&crudos);
             completar_smart_nvme(&mut discos);
             json!({ "ok": true, "discos": discos })

@@ -741,64 +741,36 @@ pub fn terminar_proceso(pid: Option<i64>, nombre: Option<&str>) -> Result<String
 /// Ejecuta `taskkill` sin shell con timeout de 20 s. Devuelve
 /// `Err(detalle[:240])` con stderr/stdout/código, igual que el contrato de
 /// Python (`detalle[:240]` recorta por caracteres).
+/// (v2.2 I1: el bucle de sondeo vive en `api_common::ejecutar_con_sondeo`.)
 fn ejecutar_taskkill(args: &[&str]) -> Result<(), String> {
-    use std::io::Read;
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = Command::new("taskkill");
+    cmd.args(args);
+    let salida = crate::api_common::ejecutar_con_sondeo(&mut cmd, Duration::from_secs(20), None);
 
-    let mut child = Command::new("taskkill")
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("No se pudo terminar el proceso: {e}"))?;
-
-    let inicio = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(estado)) => {
-                let mut salida = Vec::new();
-                if let Some(mut stdout) = child.stdout.take() {
-                    let _ = stdout.read_to_end(&mut salida);
-                }
-                let texto = String::from_utf8_lossy(&salida).trim().to_string();
-                let mut error = Vec::new();
-                if let Some(mut stderr) = child.stderr.take() {
-                    let _ = stderr.read_to_end(&mut error);
-                }
-                let detalle_err = String::from_utf8_lossy(&error).trim().to_string();
-                if estado.success() {
-                    return Ok(());
-                }
-                let codigo = estado.code().unwrap_or(-1);
-                let detalle = if !detalle_err.is_empty() {
-                    detalle_err
-                } else if !texto.is_empty() {
-                    texto
-                } else {
-                    format!("taskkill devolvió el código {codigo}")
-                };
-                // Recorte a 240 CARACTERES (como detalle[:240] de Python).
-                let recortado: String = detalle.chars().take(240).collect();
-                return Err(recortado);
-            }
-            Ok(None) => {
-                if inicio.elapsed() >= Duration::from_secs(20) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("No se pudo terminar el proceso: taskkill excedió el tiempo límite".to_string());
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                return Err(format!("No se pudo terminar el proceso: {e}"));
-            }
-        }
+    if let Some(e) = salida.fallo {
+        return Err(format!("No se pudo terminar el proceso: {e}"));
     }
+    if salida.agotado {
+        return Err(
+            "No se pudo terminar el proceso: taskkill excedió el tiempo límite".to_string()
+        );
+    }
+    if salida.codigo == 0 {
+        return Ok(());
+    }
+    let texto = salida.stdout.trim().to_string();
+    let detalle_err = salida.stderr.trim().to_string();
+    let detalle = if !detalle_err.is_empty() {
+        detalle_err
+    } else if !texto.is_empty() {
+        texto
+    } else {
+        format!("taskkill devolvió el código {}", salida.codigo)
+    };
+    // Recorte a 240 CARACTERES (como detalle[:240] de Python).
+    Err(detalle.chars().take(240).collect())
 }
 
 /// Nombre del proceso (imagen) de un pid vía Toolhelp32; `None` si no existe.

@@ -24,6 +24,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::api_common;
+// v2.2 I2: utilidades JSON/salida unificadas en api_common (copia única).
+use crate::api_common::{a_lista, extraer_json_lista, limpiar_salida};
 use crate::config;
 
 // ---------------------------------------------------------------------------
@@ -82,73 +84,6 @@ fn sha1_hex(datos: &[u8]) -> String {
 /// `sha1("{colmena}|{subclave}|{nombre}")[:12]`.
 fn id_entrada_inicio(base: &str) -> String {
     sha1_hex(base.as_bytes()).chars().take(12).collect()
-}
-
-/// Índice del delimitador que balancea `texto[inicio]` (``[``→``]``,
-/// ``{``→``}``) ignorando delimitadores DENTRO de cadenas JSON (con escapes
-/// `\\` y `\"`). None si el bloque no cierra (réplica de `_indice_cierre_json`).
-pub(crate) fn indice_cierre_json(texto: &str, inicio: usize) -> Option<usize> {
-    let abrir = texto.as_bytes().get(inicio).copied()?;
-    let cerrar = if abrir == b'[' { b']' } else { b'}' };
-    let mut profundidad = 0i32;
-    let mut en_cadena = false;
-    let mut escape = false;
-    for (i, &ch) in texto.as_bytes().iter().enumerate().skip(inicio) {
-        if en_cadena {
-            if escape {
-                escape = false;
-            } else if ch == b'\\' {
-                escape = true;
-            } else if ch == b'"' {
-                en_cadena = false;
-            }
-        } else if ch == b'"' {
-            en_cadena = true;
-        } else if ch == abrir {
-            profundidad += 1;
-        } else if ch == cerrar {
-            profundidad -= 1;
-            if profundidad == 0 {
-                return Some(i);
-            }
-        }
-    }
-    None
-}
-
-/// Devuelve el primer bloque JSON completo de `texto`, conservando arrays
-/// (réplica de `_extraer_json_lista`: cuenta llaves/corchetes ignorando los
-/// que aparecen dentro de cadenas JSON).
-pub(crate) fn extraer_json_lista(texto: &str) -> Option<Value> {
-    if texto.is_empty() {
-        return None;
-    }
-    let mut candidatos: Vec<usize> = Vec::new();
-    if let Some(p) = texto.find('[') {
-        candidatos.push(p);
-    }
-    if let Some(p) = texto.find('{') {
-        candidatos.push(p);
-    }
-    candidatos.sort_unstable();
-    for pos in candidatos {
-        let Some(cierre) = indice_cierre_json(texto, pos) else {
-            continue;
-        };
-        if let Ok(valor) = serde_json::from_str(&texto[pos..=cierre]) {
-            return Some(valor);
-        }
-    }
-    None
-}
-
-/// Normaliza el resultado de ConvertTo-Json: objeto único -> [objeto].
-pub(crate) fn a_lista(obj: &Value) -> Vec<Value> {
-    match obj {
-        Value::Array(items) => items.iter().filter(|o| o.is_object()).cloned().collect(),
-        Value::Object(_) => vec![obj.clone()],
-        _ => Vec::new(),
-    }
 }
 
 /// Escribe `datos` como JSON en `ruta` con el patrón «escribir y renombrar»
@@ -317,7 +252,7 @@ fn listar_inicios_registro() -> Vec<Value> {
     let Some(datos) = extraer_json_lista(out.trim()) else {
         return entradas;
     };
-    for obj in a_lista(&datos) {
+    for obj in a_lista(Some(&datos)) {
         let colmena = obj.get("COLMENA").and_then(Value::as_str).unwrap_or("").to_string();
         let subclave = obj.get("SUBCLAVE").and_then(Value::as_str).unwrap_or("").to_string();
         let nombre = obj.get("NAME").and_then(Value::as_str).unwrap_or("").trim().to_string();
@@ -462,7 +397,7 @@ fn listar_tareas_logon() -> Vec<Value> {
         .unwrap_or_default()
         .to_lowercase();
     let mut tareas = Vec::new();
-    for t in a_lista(&datos) {
+    for t in a_lista(Some(&datos)) {
         let ruta_tarea = {
             let v = t.get("PATH").and_then(Value::as_str).unwrap_or("").trim();
             if v.is_empty() { "\\" } else { v }
@@ -676,8 +611,21 @@ fn buscar_en_respaldo<'a>(
     None
 }
 
-/// Sufijo del mensaje de éxito al deshabilitar, según la fuente.
-fn mensaje_deshabilitado(origen: &str) -> &'static str {
+/// Sufijo del mensaje de éxito al deshabilitar, según la fuente y el idioma
+/// de la UI (lote v2.2 ítem 9: el aviso verde se traducían solo al ES).
+fn mensaje_deshabilitado(origen: &str, en: bool) -> &'static str {
+    if en {
+        return match origen {
+            "registro" => "disabled (backup saved in dstforge_startup_backup.json)",
+            "carpeta" => {
+                "disabled (file moved to startup_disabled/ and backed up in dstforge_startup_backup.json)"
+            }
+            "tarea" => {
+                "disabled (change recorded in dstforge_startup_backup.json; reversible with \"Enable\")"
+            }
+            _ => "disabled (recorded in dstforge_startup_backup.json)",
+        };
+    }
     match origen {
         "registro" => "deshabilitada (respaldo guardado en dstforge_startup_backup.json)",
         "carpeta" => {
@@ -927,7 +875,14 @@ pub fn toggle_inicio(
             ),
         ]);
         let nombre_c = copia.get("nombre").and_then(Value::as_str).unwrap_or("");
-        return (true, format!("«{nombre_c}» {}", mensaje_deshabilitado(&origen_ejec)));
+        let en = matches!(
+            crate::ui_prefs::cargar().idioma,
+            crate::ui_prefs::Idioma::En
+        );
+        return (
+            true,
+            format!("«{nombre_c}» {}", mensaje_deshabilitado(&origen_ejec, en)),
+        );
     }
 
     // accion == "habilitar": restaurar desde el respaldo (o reactivar tarea).
@@ -1269,32 +1224,6 @@ fn mant_estado() -> &'static Mutex<EstadoMantenimiento> {
     &MANT_ESTADO
 }
 
-/// Limpia la salida de SFC/DISM para que sea legible en la UI y el log:
-/// elimina bytes nulos (SFC emite UTF-16LE) y colapsa saltos repetidos.
-fn limpiar_salida(texto: &str) -> String {
-    if texto.is_empty() {
-        return String::new();
-    }
-    let sin_nulos: String = texto.chars().filter(|&c| c != '\0').collect();
-    // Colapso de bloques de saltos de línea repetidos (\r\n\s*\r\n(\s*\r\n)+
-    // -> \r\n\r\n), replicado con un recorrido simple por líneas en blanco.
-    let mut lineas: Vec<&str> = Vec::new();
-    let mut blancos = 0usize;
-    for linea in sin_nulos.split('\n') {
-        if linea.trim().is_empty() {
-            blancos += 1;
-        } else {
-            if !lineas.is_empty() && blancos > 0 {
-                lineas.push("");
-                lineas.push("");
-            }
-            blancos = 0;
-            lineas.push(linea);
-        }
-    }
-    lineas.join("\n").trim().to_string()
-}
-
 /// v2.1 (I11): porcentaje de un tick de la barra de progreso de DISM
 /// («[=====…64.3%…    ]»). None si la línea no es un tick de progreso.
 fn pct_de_tick_progreso(linea: &str) -> Option<f64> {
@@ -1593,6 +1522,46 @@ fn limpiar_cache_iconos() -> Value {
 /// Purga la caché de descargas de Windows Update
 /// (SoftwareDistribution\Download) parando antes el servicio wuauserv.
 /// Requiere administrador.
+/// Orquestación ÚNICA de la purga de la caché de Windows Update (v2.2 I2):
+/// detiene wuauserv (rc=2 = «ya detenido» → se audita como ÉXITO), ejecuta
+/// `purgar` (el borrado concreto lo decide el llamador: conteo simple de
+/// elementos en esta acción de rescate, o `vaciar_contenido` con
+/// clasificación de permisos/en uso desde api_limpieza) y reinicia wuauserv
+/// SIEMPRE. Audita los dos pasos del servicio en dstforge_log.txt y devuelve
+/// (rc_stop, rc_start, resultado de `purgar`).
+pub(crate) fn purgar_wu_con_servicio<T>(purgar: impl FnOnce() -> T) -> (i32, i32, T) {
+    const SERVICIO: &str = "wuauserv";
+    // Si el servicio ya estaba detenido, `net stop` falla con rc=2: no es fatal.
+    // v2.1 (I11): rc=2 = «ya detenido» → se audita como ÉXITO.
+    let rc_stop = crate::red::ejecutar_proceso_publico(
+        "net",
+        &["stop", SERVICIO],
+        Duration::from_secs(60),
+    )
+    .0;
+    let estado_stop = if rc_stop == 2 {
+        format!("rc={rc_stop} (ya detenido: éxito)")
+    } else {
+        format!("rc={rc_stop}")
+    };
+    api_common::escribir_log(&[format!(
+        "[{}] WU | net stop {SERVICIO} | {estado_stop}",
+        api_common::marca_local()
+    )]);
+    let resultado = purgar();
+    let rc_start = crate::red::ejecutar_proceso_publico(
+        "net",
+        &["start", SERVICIO],
+        Duration::from_secs(60),
+    )
+    .0;
+    api_common::escribir_log(&[format!(
+        "[{}] WU | net start {SERVICIO} | rc={rc_start}",
+        api_common::marca_local()
+    )]);
+    (rc_stop, rc_start, resultado)
+}
+
 fn purgar_windows_update() -> Value {
     if !config::es_admin() {
         return json!({
@@ -1608,54 +1577,33 @@ fn purgar_windows_update() -> Value {
             .join("SoftwareDistribution")
             .join("Download")
     };
-    // Si el servicio ya estaba detenido, `net stop` falla: no es fatal.
-    // v2.1 (I11): rc=2 = «ya detenido» → se audita como ÉXITO.
-    let rc_stop = crate::red::ejecutar_proceso_publico(
-        "net",
-        &["stop", "wuauserv"],
-        Duration::from_secs(60),
-    )
-    .0;
-    if rc_stop == 2 {
-        api_common::escribir_log(&[format!(
-            "[{}] WU-PURGA | net stop wuauserv | rc=2 (ya detenido: éxito)",
-            api_common::marca_local()
-        )]);
-    }
-    let mut eliminados = 0usize;
-    let mut errores = 0usize;
-    if carpeta.is_dir() {
-        if let Ok(lectura) = std::fs::read_dir(&carpeta) {
-            for entrada in lectura.filter_map(|e| e.ok()) {
-                let ruta = entrada.path();
-                let resultado = if ruta.is_dir() {
-                    std::fs::remove_dir_all(&ruta)
-                } else {
-                    std::fs::remove_file(&ruta)
-                };
-                match resultado {
-                    Ok(_) => eliminados += 1,
-                    Err(_) => errores += 1,
+    // v2.2 I2: el stop/purge/start vive en purgar_wu_con_servicio (único).
+    let (rc_start, _rc_stop, (eliminados, errores)) = purgar_wu_con_servicio(|| {
+        let mut eliminados = 0usize;
+        let mut errores = 0usize;
+        if carpeta.is_dir() {
+            if let Ok(lectura) = std::fs::read_dir(&carpeta) {
+                for entrada in lectura.filter_map(|e| e.ok()) {
+                    let ruta = entrada.path();
+                    let resultado = if ruta.is_dir() {
+                        std::fs::remove_dir_all(&ruta)
+                    } else {
+                        std::fs::remove_file(&ruta)
+                    };
+                    match resultado {
+                        Ok(_) => eliminados += 1,
+                        Err(_) => errores += 1,
+                    }
                 }
             }
         }
-    }
-    let (rc_start, _out, err_start) = crate::red::ejecutar_proceso_publico(
-        "net",
-        &["start", "wuauserv"],
-        Duration::from_secs(60),
-    );
+        (eliminados, errores)
+    });
     if rc_start != 0 {
-        let detalle = err_start.trim().to_string();
-        let detalle = if detalle.is_empty() {
-            format!("net start devolvió el código {rc_start}")
-        } else {
-            detalle
-        };
         return json!({
             "ok": false,
             "mensaje": "Se purgó la caché pero el servicio de Windows Update no se reinició.",
-            "detalle": detalle.chars().take(240).collect::<String>(),
+            "detalle": format!("net start devolvió el código {rc_start}"),
         });
     }
     if errores > 0 {
@@ -2307,7 +2255,7 @@ mod pruebas {
         );
         // Array de objetos.
         let datos = extraer_json_lista("[{\"A\":1},{\"A\":2}]").unwrap();
-        assert_eq!(a_lista(&datos).len(), 2);
+        assert_eq!(a_lista(Some(&datos)).len(), 2);
         // Sin JSON: None.
         assert!(extraer_json_lista("sin json").is_none());
         // Bloque incompleto: se ignora.
@@ -2334,10 +2282,15 @@ mod pruebas {
 
     #[test]
     fn mensaje_deshabilitado_por_fuente() {
-        assert!(mensaje_deshabilitado("registro").contains("dstforge_startup_backup.json"));
-        assert!(mensaje_deshabilitado("carpeta").contains("startup_disabled/"));
-        assert!(mensaje_deshabilitado("tarea").contains("reversible"));
-        assert!(mensaje_deshabilitado("desconocido").contains("registrada"));
+        assert!(mensaje_deshabilitado("registro", false).contains("dstforge_startup_backup.json"));
+        assert!(mensaje_deshabilitado("carpeta", false).contains("startup_disabled/"));
+        assert!(mensaje_deshabilitado("tarea", false).contains("reversible"));
+        assert!(mensaje_deshabilitado("desconocido", false).contains("registrada"));
+        // Ítem 9 del lote v2.2: variantes EN del aviso verde.
+        assert!(mensaje_deshabilitado("registro", true).starts_with("disabled"));
+        assert!(mensaje_deshabilitado("carpeta", true).contains("startup_disabled/"));
+        assert!(mensaje_deshabilitado("tarea", true).contains("reversible"));
+        assert!(mensaje_deshabilitado("desconocido", true).contains("recorded"));
     }
 
     #[test]

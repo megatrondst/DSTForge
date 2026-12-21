@@ -351,27 +351,19 @@ fn iniciar_busqueda_pesados(ruta: &str, min_bytes: u64, categoria: &str) -> Resu
             ..Default::default()
         };
     }
-    // Hilo en segundo plano (nunca lanza): el frontend sondea el GET.
+    // Hilo en segundo plano: el frontend sondea el GET.
+    // (v2.2 I10: se quitó el `catch_unwind` — con `panic = "abort"` en release
+    // nunca hay unwinding que capturar, así que era código muerto engañoso.)
     let raiz_hilo = raiz.clone();
     std::thread::spawn(move || {
         let t0 = mono_s();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            buscar_pesados(&raiz_hilo, min_bytes, &categoria)
-        }));
+        let res = buscar_pesados(&raiz_hilo, min_bytes, &categoria);
         let mut e = estado_pesados()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        match res {
-            Ok(res) => {
-                e.running = false;
-                e.resultado = Some(Value::Array(res));
-                e.segundos = redondear1(mono_s() - t0);
-            }
-            Err(_) => {
-                e.running = false;
-                e.error = Some("error interno del buscador de pesados".to_string());
-            }
-        }
+        e.running = false;
+        e.resultado = Some(Value::Array(res));
+        e.segundos = redondear1(mono_s() - t0);
     });
     Ok(raiz)
 }
@@ -680,33 +672,25 @@ fn iniciar_busqueda_duplicados(ruta: &str) -> Result<(String, String), String> {
             ..Default::default()
         };
     }
+    // (v2.2 I10: sin `catch_unwind`; con `panic = "abort"` en release nunca
+    // hay unwinding que capturar.)
     let raiz_hilo = raiz.clone();
     std::thread::spawn(move || {
         let t0 = mono_s();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            detectar_duplicados(&raiz_hilo)
-        }));
+        let (grupos, n_archivos, n_bytes) = detectar_duplicados(&raiz_hilo);
+        let ahorro: u64 = grupos
+            .iter()
+            .map(|g| g["ahorro_bytes"].as_u64().unwrap_or(0))
+            .sum();
         let mut e = estado_duplicados()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        match res {
-            Ok((grupos, n_archivos, n_bytes)) => {
-                let ahorro: u64 = grupos
-                    .iter()
-                    .map(|g| g["ahorro_bytes"].as_u64().unwrap_or(0))
-                    .sum();
-                e.running = false;
-                e.grupos = Some(Value::Array(grupos));
-                e.archivos = n_archivos;
-                e.bytes = n_bytes;
-                e.ahorro_bytes = ahorro;
-                e.segundos = redondear1(mono_s() - t0);
-            }
-            Err(_) => {
-                e.running = false;
-                e.error = Some("error interno del análisis de duplicados".to_string());
-            }
-        }
+        e.running = false;
+        e.grupos = Some(Value::Array(grupos));
+        e.archivos = n_archivos;
+        e.bytes = n_bytes;
+        e.ahorro_bytes = ahorro;
+        e.segundos = redondear1(mono_s() - t0);
     });
     Ok((raiz, scan_id))
 }

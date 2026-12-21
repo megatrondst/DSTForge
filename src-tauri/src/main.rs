@@ -21,6 +21,13 @@
 //! el subsistema PE en WINDOWS_GUI en builds `--release`: NUNCA se abre ventana
 //! de consola negra, ni en el arranque normal ni al elevar a Modo administrador.
 
+// Los 16 módulos se declaran AQUÍ, en un único sitio (v2.2 I9): antes seis
+// vivían como `#[path] pub mod` dentro de server.rs, lo que dificultaba
+// rastrear la estructura del crate. Ahora todos son módulos de nivel de
+// crate y server.rs los alcanza vía `crate::…`.
+mod actualizaciones;
+mod ajustes;
+mod almacenamiento;
 mod api_common;
 mod api_limpieza;
 mod config;
@@ -28,8 +35,11 @@ mod diagnostico;
 mod nvme_smart;
 mod procesos;
 mod red;
+mod reportes;
 mod scan;
 mod server;
+mod sistema;
+mod ui_prefs;
 mod winsat;
 
 use std::sync::Mutex;
@@ -245,7 +255,7 @@ fn main() {
             // normal y en la elevada (ambas leen el mismo ui_prefs.json).
             #[cfg(windows)]
             {
-                let prefs = server::ui_prefs::cargar();
+                let prefs = ui_prefs::cargar();
                 let hwnd = HWND_PRINCIPAL.load(std::sync::atomic::Ordering::Relaxed);
                 if prefs.transparencia {
                     aplicar_acrylic_dwm(hwnd);

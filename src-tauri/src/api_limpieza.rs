@@ -643,21 +643,15 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     let roaming = std::env::var("APPDATA").unwrap_or_default();
     let unidad_sistema = api_common::unidad_sistema();
 
-    // Agrega un ítem si la carpeta existe y ocupa > 0 B.
-    let agregar = |nombre: &str, ruta: &str, tipo: &str, requiere_admin: bool, items: &mut Vec<Value>| {
+    // v2.2 I8: se recolectan primero las candidatas existentes y se MIDEN
+    // en paralelo (pool global de rayon) al final; antes cada carpeta se
+    // recorría en serie una tras otra.
+    let mut candidatos: Vec<(String, String, bool)> = Vec::new();
+    let mut agregar = |nombre: &str, ruta: &str, requiere_admin: bool| {
         if !Path::new(ruta).is_dir() {
             return; // ítem inexistente: omitir
         }
-        let (tam, n) = medir_carpeta_segura(ruta);
-        if tam == 0 {
-            return; // vacío (0 B): omitir
-        }
-        let (exe, abierto) = proceso_de_item(nombre, ruta, procesos);
-        items.push(json!({
-            "nombre": nombre, "ruta": ruta, "bytes": tam, "archivos": n,
-            "tipo": tipo, "requiere_admin": requiere_admin && !admin,
-            "proceso": exe, "proceso_abierto": abierto,
-        }));
+        candidatos.push((nombre.to_string(), ruta.to_string(), requiere_admin && !admin));
     };
 
     // 1) Papelera de TODOS los volúmenes: tamaño real vía API; se vacía con
@@ -678,29 +672,11 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
         .unwrap_or_else(|_| {
             std::env::var("TEMP").unwrap_or_else(|_| "C:\\Windows\\Temp".to_string())
         });
-    agregar(
-        "Archivos temporales del usuario",
-        &temp_usuario,
-        "directorio",
-        false,
-        &mut items,
-    );
+    agregar("Archivos temporales del usuario", &temp_usuario, false);
 
     // 3) Temporales del sistema (requieren Administrador).
-    agregar(
-        "Archivos temporales del sistema",
-        &format!("{unidad_sistema}Windows\\Temp"),
-        "directorio",
-        true,
-        &mut items,
-    );
-    agregar(
-        "Caché de Windows Update",
-        &format!("{unidad_sistema}Windows\\SoftwareDistribution\\Download"),
-        "directorio",
-        true,
-        &mut items,
-    );
+    agregar("Archivos temporales del sistema", &format!("{unidad_sistema}Windows\\Temp"), true);
+    agregar("Caché de Windows Update", &format!("{unidad_sistema}Windows\\SoftwareDistribution\\Download"), true);
 
     // 4) Navegadores Chromium: todos los perfiles (Default y Profile *) con sus
     //    tres cachés reales.
@@ -719,9 +695,7 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
                     agregar(
                         &format!("Caché {nombre} ({nombre_perfil}\\{sub})"),
                         &format!("{perfil}\\{sub}"),
-                        "directorio",
                         false,
-                        &mut items,
                     );
                 }
             }
@@ -735,9 +709,7 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
             agregar(
                 &format!("Caché Firefox ({})", basename(&perfil)),
                 &format!("{perfil}\\cache2"),
-                "directorio",
                 false,
-                &mut items,
             );
         }
     }
@@ -748,9 +720,7 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
             agregar(
                 &format!("Caché Discord ({sub})"),
                 &format!("{roaming}\\discord\\{sub}"),
-                "directorio",
                 false,
-                &mut items,
             );
         }
     }
@@ -758,7 +728,7 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     // 7) Cachés de shaders de GPU (DirectX, AMD, NVIDIA, Intel).
     if !local.is_empty() {
         for (nombre, ruta) in caches_gpu_shaders(&local) {
-            agregar(&nombre, &ruta, "directorio", false, &mut items);
+            agregar(&nombre, &ruta, false);
         }
     }
 
@@ -775,27 +745,15 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
             ("Caché de Yarn", format!("{local}\\Yarn\\Cache")),
             ("Caché de PyInstaller", format!("{local}\\pyinstaller")),
         ] {
-            agregar(&nombre, &ruta, "directorio", false, &mut items);
+            agregar(&nombre, &ruta, false);
         }
     }
     if !roaming.is_empty() {
-        agregar(
-            "Caché de npm (Roaming)",
-            &format!("{roaming}\\npm-cache"),
-            "directorio",
-            false,
-            &mut items,
-        );
+        agregar("Caché de npm (Roaming)", &format!("{roaming}\\npm-cache"), false);
     }
     let perfil = std::env::var("USERPROFILE").unwrap_or_default();
     if !perfil.is_empty() {
-        agregar(
-            "Caché de Gradle",
-            &format!("{perfil}\\.gradle\\caches"),
-            "directorio",
-            false,
-            &mut items,
-        );
+        agregar("Caché de Gradle", &format!("{perfil}\\.gradle\\caches"), false);
     }
 
     // 8b) __pycache__ temporales del perfil del usuario (profundidad limitada).
@@ -811,26 +769,32 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
 
     // 9) Volcados de fallos (CrashDumps): requiere Administrador para leerse.
     if !local.is_empty() {
-        agregar(
-            "Volcados de fallos (CrashDumps)",
-            &format!("{local}\\CrashDumps"),
-            "directorio",
-            true,
-            &mut items,
-        );
+        agregar("Volcados de fallos (CrashDumps)", &format!("{local}\\CrashDumps"), true);
     }
 
     // 10) Caché de Delivery Optimization (solo si la ruta es accesible).
-    agregar(
-        "Caché de Delivery Optimization",
-        &format!(
+    agregar("Caché de Delivery Optimization", &format!(
             "{unidad_sistema}Windows\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"
-        ),
-        "directorio",
-        true,
-        &mut items,
-    );
+        ), true);
 
+    // Medición PARALELA de todas las candidatas (v2.2 I8) con orden
+    // determinista (se conserva el orden de recolección) y construcción de ítems.
+    use rayon::prelude::*;
+    let medidas: Vec<(u64, u64)> = candidatos
+        .par_iter()
+        .map(|(_, ruta, _)| medir_carpeta_segura(ruta))
+        .collect();
+    for ((nombre, ruta, requiere_admin), &(tam, n)) in candidatos.iter().zip(medidas.iter()) {
+        if tam == 0 {
+            continue; // vacío (0 B): omitir
+        }
+        let (exe, abierto) = proceso_de_item(nombre, ruta, procesos);
+        items.push(json!({
+            "nombre": nombre, "ruta": ruta, "bytes": tam, "archivos": n,
+            "tipo": "directorio", "requiere_admin": *requiere_admin,
+            "proceso": exe, "proceso_abierto": abierto,
+        }));
+    }
     items
 }
 
@@ -1253,57 +1217,28 @@ fn es_cache_windows_update(ruta: &str) -> bool {
     ruta.ends_with("softwaredistribution\\download")
 }
 
-/// Ejecuta `net stop/start wuauserv` sin ventana de consola; devuelve el rc
-/// del proceso (el rc solo se audita, nunca condiciona el flujo).
-fn servicio_wu(accion: &str) -> i32 {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    match Command::new("net")
-        .args([accion, SERVICIO_WU])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
-        Ok(salida) => salida.status.code().unwrap_or(-1),
-        Err(_) => -1,
-    }
-}
-
-/// Vacía la caché de Windows Update deteniendo antes el servicio wuauserv.
-/// Secuencia segura: net stop -> vaciar -> net start SIEMPRE (aunque el
-/// vaciado falle); cada paso se audita en dstforge_log.txt.
+/// Vacía la caché de Windows Update usando la orquestación ÚNICA
+/// `sistema::purgar_wu_con_servicio` (v2.2 I2): net stop -> vaciar ->
+/// net start SIEMPRE (aunque el vaciado falle); los pasos del servicio se
+/// auditan en dstforge_log.txt por la propia orquestación.
 fn limpiar_cache_wu(it: &Value) -> Value {
     let nombre = it["nombre"].as_str().filter(|s| !s.is_empty()).unwrap_or("Caché de Windows Update");
     let ruta = it["ruta"].as_str().unwrap_or("");
     let marca = api_common::marca_local();
 
-    let mut resultado = "error";
-    let mut lineas = vec![format!("[{marca}] WU-CACHE | inicio | {nombre} | {ruta}")];
+    let (rc_stop, rc_start, (liberado, borrados, om_p, om_u)) =
+        crate::sistema::purgar_wu_con_servicio(|| vaciar_contenido(ruta));
 
-    let rc_stop = servicio_wu("stop");
-    // v2.1 (I11): rc=2 de `net stop` significa «el servicio ya estaba
-    // detenido»: se audita como ÉXITO, no como advertencia.
-    let estado_stop = if rc_stop == 2 {
-        format!("rc={rc_stop} (ya detenido: éxito)")
-    } else {
-        format!("rc={rc_stop}")
-    };
-    lineas.push(format!("[{marca}] WU-CACHE | net stop {SERVICIO_WU} | {estado_stop}"));
-    let (liberado, borrados, om_p, om_u) = vaciar_contenido(ruta);
+    let mut resultado = "error";
     if liberado > 0 || borrados > 0 {
         resultado = "eliminado";
     } else if om_p > 0 || om_u > 0 {
         resultado = "omitido";
     }
-
-    // Garantía absoluta: el servicio se reinicie SIEMPRE.
-    let rc_start = servicio_wu("start");
-    lineas.push(format!("[{marca}] WU-CACHE | net start {SERVICIO_WU} | rc={rc_start}"));
-    lineas.push(format!(
-        "[{marca}] WU-CACHE | {} | {liberado} bytes | {borrados} archivos | {om_p} omitidos por permisos | {om_u} en uso",
+    api_common::escribir_log(&[format!(
+        "[{marca}] WU-CACHE | {} | {nombre} | {ruta} | {liberado} bytes | {borrados} archivos | {om_p} omitidos por permisos | {om_u} en uso",
         resultado.to_uppercase()
-    ));
-    api_common::escribir_log(&lineas);
+    )]);
 
     json!({
         "nombre": nombre, "ruta": ruta, "liberado_bytes": liberado,
@@ -2295,12 +2230,12 @@ fn deshacer_todo_dstforge() -> Value {
         .unwrap_or(0);
 
     // 2) Entradas de inicio deshabilitadas por DSTForge.
-    let entradas_inicio = crate::server::sistema::leer_respaldo_inicio();
+    let entradas_inicio = crate::sistema::leer_respaldo_inicio();
 
     let mut errores: Vec<String> = Vec::new();
     // 2a) Tweaks: valores originales exactos (los que no existían, se eliminan).
     if n_tweaks > 0 {
-        let (ok_tweaks, mensaje_tweaks) = crate::server::ajustes::restaurar_todo();
+        let (ok_tweaks, mensaje_tweaks) = crate::ajustes::restaurar_todo();
         if !ok_tweaks {
             errores.push(format!("tweaks: {mensaje_tweaks}"));
         }
@@ -2311,7 +2246,7 @@ fn deshacer_todo_dstforge() -> Value {
         let id_entrada = e.get("id").and_then(Value::as_str).unwrap_or("");
         let nombre = e.get("nombre").and_then(Value::as_str).unwrap_or("");
         let origen = e.get("origen").and_then(Value::as_str).unwrap_or("");
-        let (ok_e, detalle_e) = crate::server::sistema::toggle_inicio(
+        let (ok_e, detalle_e) = crate::sistema::toggle_inicio(
             "habilitar",
             id_entrada,
             nombre,

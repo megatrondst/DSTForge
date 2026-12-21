@@ -11,13 +11,15 @@
 //!   * `POST /api/actualizaciones/instalar`     -> `instalar_apps_recomendadas()`
 //!   * `GET  /api/actualizaciones/drivers`      -> `inventario_drivers()`
 //!
-//! El listado ejecuta `winget upgrade --include-unknown --accept-source-agreements
-//! --disable-interactivity` con timeout acotado (60 s) y parsea la tabla de
-//! salida de forma robusta (secuencias ANSI, retornos de carro de los
-//! spinners, encabezados en español e inglés, líneas de resumen y paquetes con
-//! versión desconocida o ID truncado). Si la consulta se cuelga —típicamente
-//! esperando a la fuente `msstore`— vence el timeout y se reintenta de forma
-//! segura solo con `--source winget`.
+//! El listado (I7) se divide en DOS consultas independientes por fuente
+//! (`--source winget` y `--source msstore`, ambas con `--include-unknown
+//! --accept-source-agreements --disable-interactivity` y timeout acotado de
+//! 60 s cada una) y parsea la tabla de salida de forma robusta (secuencias
+//! ANSI, retornos de carro de los spinners, encabezados en español e inglés,
+//! líneas de resumen y paquetes con versión desconocida o ID truncado). Si una
+//! fuente se cuelga —típicamente `msstore`— vence su timeout y se devuelve el
+//! resultado parcial de la otra; solo si AMBAS fallan se reporta error
+//! (`winget_timeout` o `winget_fallo`, contrato idéntico al anterior).
 //!
 //! La cola de Actualizar procesa los paquetes de forma secuencial con
 //! `winget upgrade --id <id> --exact --silent ...` y admite cancelación
@@ -45,7 +47,7 @@ use std::time::{Duration, Instant};
 
 use crate::api_common;
 use crate::red;
-use crate::server::sistema;
+use crate::sistema;
 
 // ---------------------------------------------------------------------------
 // Disponibilidad de winget
@@ -831,8 +833,9 @@ fn parsear_salida_upgrade(texto: &str) -> Vec<Value> {
 // Listado de actualizaciones disponibles
 // ---------------------------------------------------------------------------
 
-/// Timeout por intento del listado (segundos). Si la consulta completa vence,
-/// se reintenta de forma segura solo con la fuente «winget».
+/// Timeout por consulta del listado (segundos). I7: el listado se divide en
+/// DOS consultas independientes (una por fuente); si una vence, el resultado
+/// de la otra se devuelve igualmente como resultado parcial.
 const TIMEOUT_LISTAR_SEGS: u64 = 60;
 
 fn listar_actualizaciones() -> Value {
@@ -846,83 +849,96 @@ fn listar_actualizaciones() -> Value {
     };
     let timeout = Duration::from_secs(TIMEOUT_LISTAR_SEGS);
     let t0 = Instant::now();
-    let mut argv = vec![
-        ruta.clone(),
-        "upgrade".to_string(),
-        "--include-unknown".to_string(),
-        "--accept-source-agreements".to_string(),
-        "--disable-interactivity".to_string(),
-    ];
-    let mut fuente = "todas".to_string();
-    let (mut rc, mut out, mut err) = ejecutar_winget(&argv, timeout);
-    let mut paquetes = parsear_salida_upgrade(&out);
-    if rc == RC_TIMEOUT && paquetes.is_empty() {
-        // Timeout de la consulta completa (típicamente msstore colgada):
-        // fallback seguro solo con la fuente «winget».
-        argv = vec![
+    // I7: dos consultas por fuente (antes era una consulta combinada de 60 s
+    // + reintento de 60 s que descartaba lo obtenido). Cada fuente tiene su
+    // propio timeout acotado; basta que UNA responda para devolver resultado.
+    let argv_fuente = |fuente: &str| {
+        vec![
             ruta.clone(),
             "upgrade".to_string(),
             "--include-unknown".to_string(),
             "--source".to_string(),
-            "winget".to_string(),
+            fuente.to_string(),
             "--accept-source-agreements".to_string(),
             "--disable-interactivity".to_string(),
-        ];
-        let (rc2, out2, err2) = ejecutar_winget(&argv, timeout);
-        rc = rc2;
-        out = out2;
-        err = err2;
-        fuente = "winget".to_string();
-        paquetes = parsear_salida_upgrade(&out);
-        if rc == RC_TIMEOUT && paquetes.is_empty() {
-            return json!({
-                "ok": false, "winget": true, "paquetes": [],
-                "error": "winget_timeout",
-                "mensaje": format!(
-                    "winget no respondió en {} s consultando las fuentes (también se \
-intentó solo «winget» sin Microsoft Store). Comprueba tu conexión y vuelve a intentarlo.",
-                    TIMEOUT_LISTAR_SEGS
-                ),
-                "fuente": fuente,
-                "duracion_s": sistema::redondear_1(t0.elapsed().as_secs_f64()),
-            });
-        }
-    }
+        ]
+    };
+
+    // Consulta 1: fuente «winget» (la más fiable; suele responder rápido).
+    let (rc_w, out_w, err_w) = ejecutar_winget(&argv_fuente("winget"), timeout);
+    let mut paquetes = parsear_salida_upgrade(&out_w);
+    let ok_winget = rc_w == 0 || !paquetes.is_empty();
+
+    // Consulta 2: Microsoft Store. Si se cuelga, vence su timeout y ya se
+    // tiene el resultado parcial de la fuente «winget».
+    let (rc_m, out_m, err_m) = ejecutar_winget(&argv_fuente("msstore"), timeout);
+    let mut paquetes_m = parsear_salida_upgrade(&out_m);
+    let ok_msstore = rc_m == 0 || !paquetes_m.is_empty();
+    paquetes.append(&mut paquetes_m);
+
     let duracion = sistema::redondear_1(t0.elapsed().as_secs_f64());
-    if rc != 0 && paquetes.is_empty() {
-        let detalle = if !err.trim().is_empty() {
-            err.trim().to_string()
-        } else if !out.trim().is_empty() {
-            out.trim().to_string()
-        } else {
-            String::new()
-        };
-        // Auditoría: si winget falla al listar, dejar rastro del código y la
-        // ruta resuelta (diagnóstico de errores como 0x80070002 sin salida).
-        api_common::escribir_log(&[format!(
-            "winget upgrade: FALLO rc={} (0x{:08X}) ruta={} stderr={:?} stdout={:?}",
-            rc,
-            rc as u32,
-            ruta,
-            &err.chars().take(200).collect::<String>(),
-            &out.chars().take(200).collect::<String>()
-        )]);
-        let mensaje = if detalle.is_empty() {
-            format!("winget devolvió el código {rc}")
-        } else {
-            detalle
+
+    if ok_winget || ok_msstore {
+        // Resultado total o parcial: la fuente refleja lo que respondió.
+        // «winget» (solo Store falló) es el caso que el frontend anuncia.
+        let fuente = match (ok_winget, ok_msstore) {
+            (true, true) => "todas",
+            (true, false) => "winget",
+            (false, true) => "msstore",
+            (false, false) => "ninguna",
         };
         return json!({
-            "ok": false, "winget": true, "paquetes": [],
-            "error": "winget_fallo", "codigo": rc,
-            "mensaje": mensaje,
+            "ok": true, "winget": true, "paquetes": paquetes,
+            "error": Value::Null, "mensaje": Value::Null,
             "fuente": fuente, "duracion_s": duracion,
         });
     }
+
+    // Ambas fuentes fallaron: se conserva el contrato de error anterior
+    // (timeout si alguna venció; si no, el detalle de stderr/stdout).
+    if rc_w == RC_TIMEOUT || rc_m == RC_TIMEOUT {
+        return json!({
+            "ok": false, "winget": true, "paquetes": [],
+            "error": "winget_timeout",
+            "mensaje": format!(
+                "winget no respondió en {} s consultando las fuentes \
+(Microsoft Store y «winget»). Comprueba tu conexión y vuelve a intentarlo.",
+                TIMEOUT_LISTAR_SEGS
+            ),
+            "fuente": "ninguna",
+            "duracion_s": duracion,
+        });
+    }
+    let rc = rc_w;
+    let detalle = [err_w.as_str(), out_w.as_str(), err_m.as_str(), out_m.as_str()]
+        .iter()
+        .find(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    // Auditoría: si winget falla al listar, dejar rastro de los códigos y la
+    // ruta resuelta (diagnóstico de errores como 0x80070002 sin salida).
+    api_common::escribir_log(&[format!(
+        "winget upgrade: FALLO rc_w={} (0x{:08X}) rc_m={} (0x{:08X}) ruta={} \
+stderr_w={:?} stdout_w={:?} stderr_m={:?}",
+        rc_w,
+        rc_w as u32,
+        rc_m,
+        rc_m as u32,
+        ruta,
+        &err_w.chars().take(200).collect::<String>(),
+        &out_w.chars().take(200).collect::<String>(),
+        &err_m.chars().take(200).collect::<String>()
+    )]);
+    let mensaje = if detalle.is_empty() {
+        format!("winget devolvió el código {rc}")
+    } else {
+        detalle
+    };
     json!({
-        "ok": true, "winget": true, "paquetes": paquetes,
-        "error": Value::Null, "mensaje": Value::Null,
-        "fuente": fuente, "duracion_s": duracion,
+        "ok": false, "winget": true, "paquetes": [],
+        "error": "winget_fallo", "codigo": rc,
+        "mensaje": mensaje,
+        "fuente": "ninguna", "duracion_s": duracion,
     })
 }
 
@@ -1464,6 +1480,23 @@ struct ResultadoPaquete {
     mensaje: String,
     ambito_usuario: bool,
     comando: Option<String>,
+    /// §5 (I-audit): clasificador de errores conocidos para que el frontend
+    /// muestre su mensaje propio ES/EN en vez del texto crudo de winget
+    /// (p. ej. Roblox 0x8A15002B «version cannot be determined…» en inglés).
+    /// `None` = sin clasificar (se muestra `mensaje` como hasta ahora).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_tipo: Option<&'static str>,
+}
+
+/// rc de winget para «version cannot be determined» (Roblox: 0x8A15002B).
+const RC_VERSION_NO_DETERMINADA: i32 = 0x8A15002Bu32 as i32;
+
+/// §5: ¿es el fallo «versión no determinable» de winget (típico en Roblox)?
+/// Se reconoce por el código de salida 0x8A15002B o por la frase en inglés de
+/// stderr/stdout (blindado contra variaciones de compilación de winget).
+fn es_version_no_determinada(rc: i32, salida: &str) -> bool {
+    rc == RC_VERSION_NO_DETERMINADA
+        || salida.to_lowercase().contains("version cannot be determined")
 }
 
 #[derive(Clone)]
@@ -1631,6 +1664,7 @@ fn hilo_actualizacion(ids: Vec<String>, accion: &str) {
         let ok = rc == 0;
         let mut ambito_usuario = false;
         let mut comando: Option<String> = None;
+        let mut error_tipo_local: Option<&'static str> = None;
         let (mensaje, salida_pkg);
         if !ok && es_error_ambito_usuario(&out, &err) {
             // winget rechaza paquetes en ámbito de usuario desde el proceso
@@ -1673,6 +1707,14 @@ proceso elevado: {detalle_original}\n[DSTForge] El paquete está instalado en el
             } else {
                 String::new()
             };
+            // §5: el fallo «version cannot be determined…» (Roblox, 0x8A15002B)
+            // llega en inglés crudo; se clasifica para que la UI muestre su
+            // mensaje propio ES/EN (el detalle queda en `salida_pkg` y el log).
+            let tipo_error = if es_version_no_determinada(rc, &detalle) {
+                Some("version_no_determinada")
+            } else {
+                None
+            };
             let primera = detalle.lines().next().unwrap_or("").trim();
             mensaje = if primera.is_empty() {
                 format!("winget devolvió el código {rc}")
@@ -1685,6 +1727,8 @@ proceso elevado: {detalle_original}\n[DSTForge] El paquete está instalado en el
                 s.push_str(&err);
             }
             salida_pkg = s;
+            // (tipo_error se consume más abajo al construir ResultadoPaquete)
+            error_tipo_local = tipo_error;
         }
         let marca = api_common::marca_local();
         {
@@ -1698,6 +1742,7 @@ proceso elevado: {detalle_original}\n[DSTForge] El paquete está instalado en el
                 mensaje: mensaje.chars().take(200).collect(),
                 ambito_usuario,
                 comando: comando.clone(),
+                error_tipo: error_tipo_local,
             });
             let cola: String = salida_pkg.chars().rev().take(4000).collect();
             let cola: String = cola.chars().rev().collect();
@@ -2419,7 +2464,7 @@ fn componentes_vacios() -> Value {
 
 /// Sección «clave» del JSON como lista de objetos (objeto único incluido).
 fn seccion(datos: &Value, clave: &str) -> Vec<Value> {
-    datos.get(clave).map(sistema::a_lista).unwrap_or_default()
+    datos.get(clave).map(|v| crate::api_common::a_lista(Some(v))).unwrap_or_default()
 }
 
 /// {DeviceID normalizado: (version, fecha)} de Win32_PnPSignedDriver.
@@ -2521,7 +2566,7 @@ pub(crate) fn inventario_drivers() -> Value {
     let Some(inicio) = texto.find('{') else {
         return vacio("Respuesta JSON no reconocida de PowerShell".to_string());
     };
-    let Some(cierre) = sistema::indice_cierre_json(texto, inicio) else {
+    let Some(cierre) = crate::api_common::indice_cierre_json(texto, inicio) else {
         return vacio("Respuesta JSON no reconocida de PowerShell".to_string());
     };
     let datos: Value = match serde_json::from_str(&texto[inicio..=cierre]) {
@@ -2931,6 +2976,21 @@ pub async fn api_amdnr_abrir_carpeta(
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    // §5: clasificación del fallo «version cannot be determined» (Roblox).
+    #[test]
+    fn version_no_determinada_reconoce_rc_y_frase() {
+        // Por código de salida 0x8A15002B (Roblox, «version cannot be…»).
+        assert!(es_version_no_determinada(0x8A15002Bu32 as i32, ""));
+        // Por frase en inglés sin código (blindaje ante variaciones):
+        assert!(es_version_no_determinada(
+            1,
+            "The version cannot be determined for the installed package."
+        ));
+        // Otros fallos no se clasifican.
+        assert!(!es_version_no_determinada(0x8A150001u32 as i32, "catalog data error"));
+        assert!(!es_version_no_determinada(0, ""));
+    }
 
     // Límites de columna (bytes) del encabezado, como `_CORTES` del test de
     // referencia Python: las posiciones de las cinco palabras clave definen

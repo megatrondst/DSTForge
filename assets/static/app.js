@@ -88,8 +88,10 @@ const I18N={
     tab_limpieza:"Limpieza",
     tab_sistema:"Sistema",
     tab_actualizaciones:"Actualizaciones",
-    tab_apps:"Aplicaciones y juegos",
-    tab_carpetas:"Carpetas y archivos",
+    tab_apps:"Apps",
+    tab_carpetas:"Carpetas",
+    tab_apps_full:"Aplicaciones y juegos",
+    tab_carpetas_full:"Carpetas y archivos",
     tab_red:"Red",
     tab_ajustes:"Ajustes",
     // Banner de bienvenida
@@ -225,6 +227,7 @@ const I18N={
     usado_2:"usado ",
     asignado_2:"asignado ",
     puntos_disponibles_2:" \u00b7 {n} punto(s) disponible(s)",
+    en_ruta:" en ",
     lim_papelera_todos:"Papelera de reciclaje (todos los vol\u00famenes)",
     lim_temp_usuario:"Archivos temporales del usuario",
     lim_temp_sistema:"Archivos temporales del sistema",
@@ -332,9 +335,9 @@ const I18N={
     conserva_al_menos_una_copia:"Conserva al menos una copia",
     para_enviar_copias_debes_dejar_siempre_al_menos:"Para enviar copias debes dejar siempre al menos una en su carpeta original.",
     grupos_con_mayor_espacio_recuperable:" grupos con mayor espacio recuperable.",
-    archivo_s_a_la_papelera_de_reciclaje_quedan_recu:" archivo(s) a la Papelera de reciclaje (quedan recuperables; no se borran de forma permanente).\n\nSe conservar\u00e1 ",
+    archivo_s_a_la_papelera_de_reciclaje_quedan_recu:" archivo a la Papelera de reciclaje (queda recuperable; no se borra de forma permanente).\n\nSe conservar\u00e1 \u00a71\u00a7 archivos a la Papelera de reciclaje (quedan recuperables; no se borran de forma permanente).\n\nSe conservar\u00e1n ",
     copia_s_en_su_carpeta_original_continuar:" copia(s) en su carpeta original.\n\n\u00bfContinuar?",
-    archivo_s_enviados_a_la_papelera:" archivo(s) enviados a la Papelera (",
+    archivo_s_enviados_a_la_papelera:" archivo enviado a la Papelera (\u00a71\u00a7 archivos enviados a la Papelera (",
     recuperables_vuelve_a_buscar_para_actualizar_los:") \u2014 recuperables. Vuelve a buscar para actualizar los grupos.",
     restos_de:"Restos de \u00ab",
     carpetas_que_coinciden_con_esta_aplicacion_en_ap:"Carpetas que coinciden con esta aplicaci\u00f3n en %APPDATA%, %LOCALAPPDATA% y %PROGRAMDATA% (umbral estricto) \u2014 marca las que quieras enviar a la Papelera",
@@ -343,15 +346,15 @@ const I18N={
     carpeta_s:" carpeta(s) \u00b7 ",
     archivo_s_2:" archivo(s)",
     enviar_a_la_papelera:"Enviar a la papelera",
-    carpeta_s_de_restos_a_la_papelera_de_reciclaje_q:" carpeta(s) de restos a la Papelera de reciclaje (quedan recuperables).\n\n\u00bfContinuar?",
+    carpeta_s_de_restos_a_la_papelera_de_reciclaje_q:" carpeta de restos a la Papelera de reciclaje (queda recuperable).\n\n\u00bfContinuar?\u00a71\u00a7 carpetas de restos a la Papelera de reciclaje (quedan recuperables).\n\n\u00bfContinuar?",
     se_enviaran:"Se enviar\u00e1n ",
-    elemento_s_enviados_a_la_papelera:" elemento(s) enviados a la Papelera (",
+    elemento_s_enviados_a_la_papelera:" elemento enviado a la Papelera (\u00a71\u00a7 elementos enviados a la Papelera (",
     no_hay_elementos_seleccionables_para_limpiar:"No hay elementos seleccionables para limpiar.",
     a_la_papelera:" a la papelera",
     enviar_a_papelera:"Enviar a Papelera",
     enviar:"Enviar ",
     enviado_a_la_papelera:"Enviado a la Papelera: ",
-    archivo_s_recuperables:" archivo(s) (recuperables).",
+    archivo_s_recuperables:" archivo (recuperable).\u00a71\u00a7 archivos (recuperables).",
     error_al_enviar_a_la_papelera:"Error al enviar a la Papelera: ",
     volver_a_buscar:"Volver a buscar",
     archivos_borrados:" archivos borrados",
@@ -393,7 +396,7 @@ const I18N={
     shards_huerfanos:"Shards hu\u00e9rfanos",
     faltan_las_partes:" \u2014 faltan las partes ",
     cuantizaciones_multiples_del_mismo_modelo:"Cuantizaciones m\u00faltiples del mismo modelo",
-    archivo_s_a_la_papelera_de_reciclaje_quedaran_re:" archivo(s) a la Papelera de reciclaje?\nQuedar\u00e1n recuperables (no se borran de forma permanente).",
+    archivo_s_a_la_papelera_de_reciclaje_quedaran_re:" archivo a la Papelera de reciclaje?\nQuedar\u00e1 recuperable (no se borra de forma permanente).\u00a71\u00a7 archivos a la Papelera de reciclaje?\nQuedar\u00e1n recuperables (no se borran de forma permanente).",
     exe_msi_con_mas_de_30_dias_solo_informativo_envi:".exe / .msi con m\u00e1s de 30 d\u00edas \u2014 solo informativo; enviar a la Papelera es recuperable",
     instaladores_olvidados_en_descargas:"Instaladores olvidados en Descargas",
     buscar_instaladores_antiguos:"Buscar instaladores antiguos",
@@ -402,7 +405,7 @@ const I18N={
     aun_no_hay_busqueda_pulsa_buscar_instaladores_an:"A\u00fan no hay b\u00fasqueda. Pulsa \u00abBuscar instaladores antiguos\u00bb para localizar .exe/.msi con m\u00e1s de 30 d\u00edas en Descargas.",
     sin_hallazgos_no_hay_instaladores_antiguos_en_de:"Sin hallazgos: no hay instaladores antiguos en Descargas.",
     dias:" d\u00edas",
-    instalador_es_antiguo_s_a_la_papelera_de_recicla:" instalador(es) antiguo(s) a la Papelera de reciclaje?\nQuedar\u00e1n recuperables (no se borran de forma permanente).",
+    instalador_es_antiguo_s_a_la_papelera_de_recicla:" instalador antiguo a la Papelera de reciclaje?\nQuedar\u00e1 recuperable (no se borra de forma permanente).\u00a71\u00a7 instaladores antiguos a la Papelera de reciclaje?\nQuedar\u00e1n recuperables (no se borran de forma permanente).",
     senal_wi_fi:"Se\u00f1al Wi\u2011Fi",
     adaptador_inalambrico_activo_netsh_wlan_show_int:"Adaptador inal\u00e1mbrico activo (netsh wlan show interfaces)",
     consultando_el_adaptador_activo:"Consultando el adaptador activo\u2026",
@@ -532,6 +535,7 @@ const I18N={
     punto_duracion:" \u00b7 duraci\u00f3n ",
     el_paquete_esta_instalado_en_el_ambito_de_usuari:"El paquete est\u00e1 instalado en el \u00e1mbito de usuario y no pudo actualizarse desde el modo administrador.",
     error_en_la_cola:"\u26a0 Error en la cola: ",
+    version_no_determinada:"\u26a0 Winget no pudo determinar la versión instalada (típico en Roblox). Prueba a actualizar desde la Microsoft Store o reinstala la aplicación.",
     copiar_comando:"Copiar comando",
     microsoft_store_no_respondio_a_tiempo_listado:"\u2139 Microsoft Store no respondi\u00f3 a tiempo: listado ",
     obtenido_solo_de_la_fuente_winget:"obtenido solo de la fuente \u00abwinget\u00bb",
@@ -550,7 +554,7 @@ const I18N={
     ultima_version_oficial:"\u00bb (\u00faltima versi\u00f3n oficial).",
     instalar_quote:"Instalar \u00ab",
     cola_detenida_tras_la_app_en_curso:" \u00b7 cola detenida tras la app en curso",
-    app_s_instaladas:" app(s) instaladas",
+    app_s_instaladas:" app instalada\u00a71\u00a7 apps instaladas",
     error_en_la_instalacion:"\u26a0 Error en la instalaci\u00f3n: ",
     tu_carpeta_de_descargas:"tu carpeta de Descargas",
     no_se_pudo_abrir_la_carpeta:"\u26a0 No se pudo abrir la carpeta: ",
@@ -995,7 +999,8 @@ const I18N={
     winsxs_btn:"Limpiar componentes obsoletos",
     winsat_cpu:"Procesador (CPU)",
     instalando_prefix:"Instalando: ",
-    inicio_contador:"{activo} activo(s) \u00b7 {des} deshabilitado(s)",
+    inicio_contador_act:"{n} activo(s) \u00b7 ",
+    inicio_contador_des:"{n} deshabilitado(s)",
     restaurar_valores_originales:"Restaurar valores originales",
     // v2.1 quick wins (I3/I4): claves nuevas de i18n
     red_banda:"Banda",
@@ -1058,8 +1063,10 @@ const I18N={
     tab_limpieza:"Cleanup",
     tab_sistema:"System",
     tab_actualizaciones:"Updates",
-    tab_apps:"Applications and games",
-    tab_carpetas:"Folders and files",
+    tab_apps:"Apps",
+    tab_carpetas:"Folders",
+    tab_apps_full:"Applications and games",
+    tab_carpetas_full:"Folders and files",
     tab_red:"Network",
     tab_ajustes:"Settings",
     // Welcome banner
@@ -1195,6 +1202,7 @@ const I18N={
     usado_2:"used ",
     asignado_2:"allocated ",
     puntos_disponibles_2:" \u00b7 {n} restore point(s) available",
+    en_ruta:" in ",
     lim_papelera_todos:"Recycle Bin (all volumes)",
     lim_temp_usuario:"User temp files",
     lim_temp_sistema:"System temp files",
@@ -1302,8 +1310,8 @@ const I18N={
     conserva_al_menos_una_copia:"Keeps at least one copy",
     para_enviar_copias_debes_dejar_siempre_al_menos:"To send copies you must always leave at least one in its original folder.",
     grupos_con_mayor_espacio_recuperable:" groups with the most recoverable space.",
-    archivo_s_a_la_papelera_de_reciclaje_quedan_recu:" file(s) to the Recycle Bin (they stay recoverable; they are not deleted permanently).\n\nAt least ",
-    copia_s_en_su_carpeta_original_continuar:" copy (copies) will be kept in their original folder.\n\nContinue?",
+    archivo_s_a_la_papelera_de_reciclaje_quedan_recu:" file to the Recycle Bin (it stays recoverable; it is not deleted permanently).\n\nAt least \u00a71\u00a7 files to the Recycle Bin (they stay recoverable; they are not deleted permanently).\n\nAt least ",
+    copia_s_en_su_carpeta_original_continuar:" copy will be kept in its original folder.\n\nContinue?\u00a71\u00a7 copies will be kept in their original folder.\n\nContinue?",
     archivo_s_enviados_a_la_papelera:" file(s) sent to the Recycle Bin (",
     recuperables_vuelve_a_buscar_para_actualizar_los:") \u2014 recoverable. Search again to refresh the groups.",
     restos_de:"Leftovers of \"",
@@ -1313,7 +1321,7 @@ const I18N={
     carpeta_s:" folder(s) \u00b7 ",
     archivo_s_2:" file(s)",
     enviar_a_la_papelera:"Send to recycle bin",
-    carpeta_s_de_restos_a_la_papelera_de_reciclaje_q:" leftover folder(s) to the Recycle Bin (they stay recoverable).\n\nContinue?",
+    carpeta_s_de_restos_a_la_papelera_de_reciclaje_q:" leftover folder to the Recycle Bin (it stays recoverable).\n\nContinue?\u00a71\u00a7 leftover folders to the Recycle Bin (they stay recoverable).\n\nContinue?",
     se_enviaran:"About to send ",
     elemento_s_enviados_a_la_papelera:" element(s) sent to the Recycle Bin (",
     no_hay_elementos_seleccionables_para_limpiar:"There are no selectable elements to clean.",
@@ -1363,7 +1371,7 @@ const I18N={
     shards_huerfanos:"Orphan shards",
     faltan_las_partes:" \u2014 missing parts ",
     cuantizaciones_multiples_del_mismo_modelo:"Multiple quantizations of the same model",
-    archivo_s_a_la_papelera_de_reciclaje_quedaran_re:" file(s) to the Recycle Bin?\nThey will stay recoverable (not deleted permanently).",
+    archivo_s_a_la_papelera_de_reciclaje_quedaran_re:" file to the Recycle Bin?\nIt will stay recoverable (not deleted permanently).\u00a71\u00a7 files to the Recycle Bin?\nThey will stay recoverable (not deleted permanently).",
     exe_msi_con_mas_de_30_dias_solo_informativo_envi:".exe / .msi older than 30 days \u2014 informational only; sending to the Recycle Bin is recoverable",
     instaladores_olvidados_en_descargas:"Forgotten installers in Downloads",
     buscar_instaladores_antiguos:"Find old installers",
@@ -1372,7 +1380,7 @@ const I18N={
     aun_no_hay_busqueda_pulsa_buscar_instaladores_an:"No search yet. Click \"Find old installers\" to locate .exe/.msi older than 30 days in Downloads.",
     sin_hallazgos_no_hay_instaladores_antiguos_en_de:"No findings: no old installers in Downloads.",
     dias:" days",
-    instalador_es_antiguo_s_a_la_papelera_de_recicla:" old installer(s) to the Recycle Bin?\nThey will stay recoverable (not deleted permanently).",
+    instalador_es_antiguo_s_a_la_papelera_de_recicla:" old installer to the Recycle Bin?\nIt will stay recoverable (not deleted permanently).\u00a71\u00a7 old installers to the Recycle Bin?\nThey will stay recoverable (not deleted permanently).",
     senal_wi_fi:"Wi\u2011Fi signal",
     adaptador_inalambrico_activo_netsh_wlan_show_int:"Active wireless adapter (netsh wlan show interfaces)",
     consultando_el_adaptador_activo:"Querying the active adapter\u2026",
@@ -1502,6 +1510,7 @@ const I18N={
     punto_duracion:" \u00b7 duration ",
     el_paquete_esta_instalado_en_el_ambito_de_usuari:"The package is installed in the user scope and could not be updated from administrator mode.",
     error_en_la_cola:"\u26a0 Error in the queue: ",
+    version_no_determinada:"\u26a0 Winget could not determine the installed version (common with Roblox). Try updating from the Microsoft Store or reinstalling the app.",
     copiar_comando:"Copy command",
     microsoft_store_no_respondio_a_tiempo_listado:"\u2139 Microsoft Store did not respond in time: listing ",
     obtenido_solo_de_la_fuente_winget:"obtained only from the \"winget\" source",
@@ -1965,7 +1974,8 @@ const I18N={
     winsxs_btn:"Clean up obsolete components",
     winsat_cpu:"Processor (CPU)",
     instalando_prefix:"Installing: ",
-    inicio_contador:"{activo} active \u00b7 {des} disabled",
+    inicio_contador_act:"{n} active \u00b7 ",
+    inicio_contador_des:"{n} disabled",
     restaurar_valores_originales:"Restore original values",
     // v2.1 quick wins (I3/I4): new i18n keys
     red_banda:"Band",
@@ -2014,6 +2024,17 @@ function t(clave,vars){
 /// (la tarjeta <section> que construyen): esta referencia se captura una sola
 /// vez al cargar el script, así el shadowing local nunca rompe las traducciones.
 const TR=(clave,vars)=>t(clave,vars);
+/// I13: plural correcto. Resuelve los literales «(s)»/«(es)» de las claves
+/// i18n: n===1 elige la forma singular, si no la plural (en ES y EN la forma
+/// plural regular añade «s»). Para frases con concordancia verbal el valor
+/// de la clave guarda «singular§1§plural» y se devuelve la variante entera.
+function plural(s,n){ return String(s).replace(/\(e?s\)/g,n===1?"":"s"); }
+function TRP(clave,n,vars){
+  const s=TR(clave,vars);
+  const m=s.split("\u00a71\u00a7");
+  if(m.length===2)return n===1?m[0]:m[1];
+  return plural(s,n);
+}
 /// Pinta todos los textos estáticos marcados con data-i18n* y actualiza
 /// `document.documentElement.lang`. Los textos dinámicos se traducen con
 /// t() dentro de sus funciones de render y se repintan con renderTabs().
@@ -2562,7 +2583,7 @@ function renderHistorial(){
 }
 function renderApps(res){
   const apps=(res.apps||[]).filter(a=>!FILTRO.apps||a.nombre.toLowerCase().includes(FILTRO.apps));
-  const t=tarjeta(TR("aplicaciones_y_juegos"),TR("instalacion_datos_de_usuario_appdata_programdata")+fmtNum(apps.length)+TR("resultado_s"));
+  const t=tarjeta(TR("aplicaciones_y_juegos"),TR("instalacion_datos_de_usuario_appdata_programdata")+fmtNum(apps.length)+TRP("resultado_s",apps.length));
   const busc=document.createElement("div"); busc.className="buscador";
   const inp=document.createElement("input"); inp.type="text"; inp.placeholder=TR("buscar_aplicacion_o_juego"); inp.value=FILTRO.apps;
   inp.addEventListener("input",()=>{FILTRO.apps=inp.value.trim().toLowerCase();VISTO.apps=15;if(TAB==="apps")renderTabs();});
@@ -2571,7 +2592,7 @@ function renderApps(res){
   for(const a of visibles){
     const mayor=a.componentes[0];
     const tipos=[...new Set(a.componentes.map(c=>APP_TIPO_TXT(c.tipo)))].join(" \u00b7 ");
-    t.appendChild(filaExpandible(a.nombre,tipos+" \u2014 "+a.componentes.length+TR("componente_s"),a.total,mayor?mayor.ruta:"",(panel)=>{
+    t.appendChild(filaExpandible(a.nombre,tipos+" \u2014 "+a.componentes.length+TRP("componente_s",a.componentes.length),a.total,mayor?mayor.ruta:"",(panel)=>{
       // Botón «Buscar restos»: tras desinstalar una app, busca carpetas
       // residuales en %APPDATA%, %LOCALAPPDATA% y %PROGRAMDATA%.
       const b=document.createElement("button"); b.className="btn btn-mini"; b.textContent=TR("buscar_restos");
@@ -2593,7 +2614,7 @@ function renderApps(res){
 }
 function renderCarpetas(res){
   const carpetas=(res.top_carpetas||[]).filter(([r])=>!FILTRO.carpetas||String(r).toLowerCase().includes(FILTRO.carpetas));
-  const t1=tarjeta(TR("carpetas_mas_pesadas"),TR("tamano_recursivo_real_incluye_subcarpetas")+fmtNum(carpetas.length)+TR("resultado_s"));
+  const t1=tarjeta(TR("carpetas_mas_pesadas"),TR("tamano_recursivo_real_incluye_subcarpetas")+fmtNum(carpetas.length)+TRP("resultado_s",carpetas.length));
   const b1=document.createElement("div"); b1.className="buscador";
   const i1=document.createElement("input"); i1.type="text"; i1.placeholder=TR("buscar_carpeta"); i1.value=FILTRO.carpetas;
   i1.addEventListener("input",()=>{FILTRO.carpetas=i1.value.trim().toLowerCase();VISTO.carpetas=15;if(TAB==="carpetas")renderTabs();});
@@ -2608,13 +2629,17 @@ function renderCarpetas(res){
     t1.appendChild(bb);
   }
   $("contenido").appendChild(t1);
-  const grandes=(res.grandes||[]).filter(g=>!FILTRO.grandes||String(g[1]).toLowerCase().includes(FILTRO.grandes));
-  const t2=tarjeta(TR("archivos_grandes"),TR("mas_de_200_mb_cada_uno")+fmtNum(grandes.length)+TR("resultado_s"));
+  // El backend serializa `grandes` como objetos {bytes,ruta}; se acepta
+  // también el par [bytes,ruta] por compatibilidad con cachés antiguas.
+  const gPar=g=>Array.isArray(g)?g:[g&&g.bytes||0,g&&g.ruta||""];
+  const grandes=(res.grandes||[]).filter(g=>!FILTRO.grandes||String(gPar(g)[1]).toLowerCase().includes(FILTRO.grandes));
+  const t2=tarjeta(TR("archivos_grandes"),TR("mas_de_200_mb_cada_uno")+fmtNum(grandes.length)+TRP("resultado_s",grandes.length));
   const b2=document.createElement("div"); b2.className="buscador";
   const i2=document.createElement("input"); i2.type="text"; i2.placeholder=TR("buscar_archivo"); i2.value=FILTRO.grandes;
   i2.addEventListener("input",()=>{FILTRO.grandes=i2.value.trim().toLowerCase();VISTO.grandes=15;if(TAB==="carpetas")renderTabs();});
   b2.appendChild(i2); t2.appendChild(b2);
-  for(const [bytes,ruta] of grandes.slice(0,VISTO.grandes)){
+  for(const g of grandes.slice(0,VISTO.grandes)){
+    const [bytes,ruta]=gPar(g);
     const idx=ruta.lastIndexOf("\\");
     const nombre=idx>=0?ruta.substring(idx+1):ruta;
     const carpeta=idx>0?fmtRuta(ruta.substring(0,idx)):"";
@@ -2770,7 +2795,7 @@ function renderPesadosResultado(){
   const res=est.resultado||[];
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
   const minTxt=est.min_bytes?fmtBytes(est.min_bytes):"";
-  resumen.textContent=(res.length?fmtNum(res.length)+TR("archivo_s")+minTxt+" en "+fmtRuta(RAIZ_TXT(est.raiz)):TR("no_se_encontraron_archivos_con_esos_filtros_en")+fmtRuta(RAIZ_TXT(est.raiz)))+(est.transcurrida_s!=null?TR("analisis_en")+est.transcurrida_s+" s":"");
+  resumen.textContent=(res.length?fmtNum(res.length)+TRP("archivo_s",res.length)+minTxt+TR("en_ruta")+fmtRuta(RAIZ_TXT(est.raiz)):TR("no_se_encontraron_archivos_con_esos_filtros_en")+fmtRuta(RAIZ_TXT(est.raiz)))+(est.transcurrida_s!=null?TR("analisis_en")+est.transcurrida_s+" s":"");
   cont.appendChild(resumen);
   const MAX_FILAS=100;
   for(const f of res.slice(0,MAX_FILAS)){
@@ -2880,7 +2905,7 @@ function renderDupsResultado(){
     cont.appendChild(p); return;
   }
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
-  resumen.textContent=fmtNum(grupos.length)+" grupo(s) de duplicados \u00b7 recuperable "+fmtBytes(est.ahorro_bytes||0)+TR("carpeta_3")+fmtRuta(est.ruta||"");
+  resumen.textContent=fmtNum(grupos.length)+plural(" grupo(s) de duplicados \u00b7 recuperable ",grupos.length)+fmtBytes(est.ahorro_bytes||0)+TR("carpeta_3")+fmtRuta(est.ruta||"");
   cont.appendChild(resumen);
   const MAX_GRUPOS=50;
   grupos.slice(0,MAX_GRUPOS).forEach((g,gi)=>{
@@ -2936,11 +2961,11 @@ async function enviarDupsGrupo(g,btn){
   const rutas=(g.lista||[]).filter(f=>DUPS.sel.has(f.ruta)).map(f=>f.ruta);
   // Guardia de seguridad (el backend la vuelve a comprobar): nunca todas las copias.
   if(!rutas.length||rutas.length>=total)return;
-  if(!window.confirm(TR("se_enviaran")+rutas.length+TR("archivo_s_a_la_papelera_de_reciclaje_quedan_recu")+(total-rutas.length)+TR("copia_s_en_su_carpeta_original_continuar")))return;
+  if(!window.confirm(TR("se_enviaran")+rutas.length+TRP("archivo_s_a_la_papelera_de_reciclaje_quedan_recu",rutas.length)+(total-rutas.length)+TRP("copia_s_en_su_carpeta_original_continuar",rutas.length)))return;
   btn.disabled=true; const txt=btn.textContent; btn.textContent=TR("enviando");
   try{
     const r=await api("/api/almacenamiento/duplicados/papelera",{scan_id:scanId,rutas});
-    DUPS.msg="\u2713 "+(r.movidas||0)+TR("archivo_s_enviados_a_la_papelera")+fmtBytes(r.liberado_bytes||0)+TR("recuperables_vuelve_a_buscar_para_actualizar_los");
+    DUPS.msg="\u2713 "+(r.movidas||0)+TRP("archivo_s_enviados_a_la_papelera",r.movidas||0)+fmtBytes(r.liberado_bytes||0)+TR("recuperables_vuelve_a_buscar_para_actualizar_los");
     DUPS.estado={running:false,grupos:null,scan_id:null,ruta:(DUPS.estado&&DUPS.estado.ruta)||"",
       ahorro_bytes:0,sugerida:(DUPS.estado&&DUPS.estado.sugerida)||""};
     DUPS.sel.clear();
@@ -2987,7 +3012,7 @@ function renderRestosCard(cont){
   }
   const totalBytes=items.reduce((a,i)=>a+(i.bytes||0),0);
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
-  resumen.textContent=fmtNum(items.length)+TR("carpeta_s")+fmtBytes(totalBytes)+" estimados";
+  resumen.textContent=fmtNum(items.length)+TRP("carpeta_s",items.length)+fmtBytes(totalBytes)+" estimados";
   t.appendChild(resumen);
   for(const it of items){
     const filaR=document.createElement("div"); filaR.className="restos-fila";
@@ -2995,7 +3020,7 @@ function renderRestosCard(cont){
     chk.checked=RESTOS.sel.has(it.ruta);
     const inf=document.createElement("div"); inf.className="restos-info";
     const nom=document.createElement("div"); nom.className="restos-nom"; nom.textContent=it.nombre||almNombreArchivo(it.ruta);
-    const sb=document.createElement("div"); sb.className="restos-sub"; sb.textContent=fmtRuta(it.ruta)+" \u00b7 "+fmtNum(it.archivos||0)+TR("archivo_s_2");
+    const sb=document.createElement("div"); sb.className="restos-sub"; sb.textContent=fmtRuta(it.ruta)+" \u00b7 "+fmtNum(it.archivos||0)+TRP("archivo_s_2",it.archivos||0);
     inf.appendChild(nom); inf.appendChild(sb);
     const tam=document.createElement("div"); tam.className="restos-tam"; tam.textContent=fmtBytes(it.bytes||0);
     chk.addEventListener("change",()=>{
@@ -3015,11 +3040,11 @@ function renderRestosCard(cont){
   btnE.addEventListener("click",async()=>{
     const rutas=[...RESTOS.sel];
     if(!rutas.length)return;
-    if(!window.confirm(TR("se_enviaran")+rutas.length+TR("carpeta_s_de_restos_a_la_papelera_de_reciclaje_q")))return;
+    if(!window.confirm(TR("se_enviaran")+rutas.length+TRP("carpeta_s_de_restos_a_la_papelera_de_reciclaje_q",rutas.length)))return;
     btnE.disabled=true; btnE.textContent=TR("enviando");
     try{
       const r=await api("/api/almacenamiento/papelera",{rutas});
-      RESTOS.msg="\u2713 "+(r.movidas||0)+TR("elemento_s_enviados_a_la_papelera")+fmtBytes(r.liberado_bytes||0)+") \u2014 recuperables.";
+      RESTOS.msg="\u2713 "+(r.movidas||0)+TRP("elemento_s_enviados_a_la_papelera",r.movidas||0)+fmtBytes(r.liberado_bytes||0)+") \u2014 recuperables.";
       RESTOS.items=[]; RESTOS.sel.clear();
     }catch(err){
       RESTOS.msg=TR("k")+(err&&err.message?err.message:String(err));
@@ -3145,7 +3170,7 @@ function renderLimpieza(res){
     // ni en el número de seleccionados ni en el total estimado.
     const sel=seguro.filter(r=>SEL.has(r.indice)&&!r.requiere_admin);
     const bytesSel=sel.reduce((a,r)=>a+r.bytes,0);
-    const info=$("selInfo"); if(info)info.textContent=fmtNum(sel.length)+TR("seleccionado_s")+fmtBytes(bytesSel);
+    const info=$("selInfo"); if(info)info.textContent=fmtNum(sel.length)+TRP("seleccionado_s",sel.length)+fmtBytes(bytesSel);
     const btn=$("btnVaciarSel");
     if(btn){btn.disabled=!sel.length;btn.textContent=sel.length?TR("vaciar_seleccionados")+fmtBytes(bytesSel)+")":TR("vaciar_seleccionados_2");}
     const todo=$("chkTodo");
@@ -3155,7 +3180,7 @@ function renderLimpieza(res){
   function abrirModal(){
     AVISO=seguro.filter(r=>SEL.has(r.indice)&&!r.requiere_admin);
     const bytes=AVISO.reduce((a,r)=>a+r.bytes,0);
-    $("modalResumen").textContent=TR("se_vaciaran")+fmtNum(AVISO.length)+TR("elemento_s_por_un_total_estimado_de")+fmtBytes(bytes)+" ("+fmtNum(bytes)+" bytes exactos): "+AVISO.map(r=>LIMPIEZA_NOM_TXT(r.nombre)).join(", ")+".";
+    $("modalResumen").textContent=TR("se_vaciaran")+fmtNum(AVISO.length)+TRP("elemento_s_por_un_total_estimado_de",AVISO.length)+fmtBytes(bytes)+" ("+fmtNum(bytes)+" bytes exactos): "+AVISO.map(r=>LIMPIEZA_NOM_TXT(r.nombre)).join(", ")+".";
     const hayPapelera=AVISO.some(r=>/papelera/i.test(r.nombre)||/\$Recycle/i.test(String(r.ruta||"")));
     $("modalAviso").classList.toggle("oculto",!hayPapelera);
     $("modalFondo").classList.remove("oculto");
@@ -3346,7 +3371,7 @@ function renderIaResultado(){
   }
   const inc=e.incompletos||[],sh=e.shards_huerfanos||[],cu=e.cuantizaciones_multiples||[];
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
-  resumen.textContent=fmtNum(e.total_modelos||0)+TR("modelo_s")+fmtBytes(e.tamano_total||0)+" \u00b7 "+inc.length+TR("incompleto_s")+sh.length+TR("shard_s_huerfano_s")+cu.length+TR("grupo_s_con_cuantizaciones_multiples");
+  resumen.textContent=fmtNum(e.total_modelos||0)+TRP("modelo_s",e.total_modelos||0)+fmtBytes(e.tamano_total||0)+" \u00b7 "+inc.length+TRP("incompleto_s",inc.length)+sh.length+TRP("shard_s_huerfano_s",sh.length)+cu.length+TRP("grupo_s_con_cuantizaciones_multiples",cu.length);
   zona.appendChild(resumen);
   if(!inc.length&&!sh.length&&!cu.length){
     const ok=document.createElement("div"); ok.className="aviso-limpieza";
@@ -3372,12 +3397,12 @@ function renderIaResultado(){
 }
 async function iaEnviarPapelera(rutas,btn){
   if(!rutas||!rutas.length||!btn)return;
-  const mensaje=TR("enviar_pfx")+rutas.length+TR("archivo_s_a_la_papelera_de_reciclaje_quedaran_re");
+  const mensaje=TR("enviar_pfx")+rutas.length+TRP("archivo_s_a_la_papelera_de_reciclaje_quedaran_re",rutas.length);
   if(window.confirm&&!window.confirm(mensaje))return;
   btn.disabled=true; btn.textContent=TR("enviando");
   try{
     const r=await api("/api/limpieza/papelera_archivo",{rutas:rutas});
-    if(r.ok){ IA.msg=TR("enviado_a_la_papelera")+fmtNum(r.movidas||0)+TR("archivo_s_recuperables"); }
+    if(r.ok){ IA.msg=TR("enviado_a_la_papelera")+fmtNum(r.movidas||0)+TRP("archivo_s_recuperables",r.movidas||0); }
     else throw new Error(r.error||TR("fallo_desconocido"));
   }catch(err){
     IA.msg=TR("error_al_enviar_a_la_papelera")+(err&&err.message?err.message:String(err));
@@ -3401,7 +3426,7 @@ function renderInstaladoresCard(){
   barra.appendChild(btn);
   const info=document.createElement("span"); info.className="subtitulo"; info.style.marginBottom="0";
   if(INST_OLV.estado){
-    info.textContent=fmtNum(INST_OLV.estado.total||0)+TR("archivos_punto")+fmtBytes(INST_OLV.estado.total_bytes||0);
+    info.textContent=fmtNum(INST_OLV.estado.total||0)+TRP("archivos_punto",INST_OLV.estado.total||0)+fmtBytes(INST_OLV.estado.total_bytes||0);
   }
   barra.appendChild(info);
   t.appendChild(barra);
@@ -3460,12 +3485,12 @@ function renderInstaladoresResultado(){
 }
 async function instaladoresEnviarPapelera(rutas,btn){
   if(!rutas||!rutas.length||!btn)return;
-  const mensaje=TR("enviar_pfx")+rutas.length+TR("instalador_es_antiguo_s_a_la_papelera_de_recicla");
+  const mensaje=TR("enviar_pfx")+rutas.length+TRP("instalador_es_antiguo_s_a_la_papelera_de_recicla",rutas.length);
   if(window.confirm&&!window.confirm(mensaje))return;
   btn.disabled=true; btn.textContent=TR("enviando");
   try{
     const r=await api("/api/limpieza/papelera_archivo",{rutas:rutas});
-    if(r.ok){ INST_OLV.msg=TR("enviado_a_la_papelera")+fmtNum(r.movidas||0)+TR("archivo_s_recuperables"); }
+    if(r.ok){ INST_OLV.msg=TR("enviado_a_la_papelera")+fmtNum(r.movidas||0)+TRP("archivo_s_recuperables",r.movidas||0); }
     else throw new Error(r.error||TR("fallo_desconocido"));
   }catch(err){
     INST_OLV.msg=TR("error_al_enviar_a_la_papelera")+(err&&err.message?err.message:String(err));
@@ -3706,7 +3731,7 @@ function renderRedDns(cont){
     const mejor=bm.resultados.find(r=>r.rapido);
     if(mejor){
       const nota=document.createElement("div"); nota.className="subtitulo";
-      nota.textContent=TR("dns_mas_rapido")+mejor.nombre+" ("+mejor.dns+TR("con")+mejor.promedio+TR("ms_de_media_en")+bm.rondas+TR("rounds_suffix");
+      nota.textContent=TR("dns_mas_rapido")+mejor.nombre+" ("+mejor.dns+TR("con")+mejor.promedio+TR("ms_de_media_en")+bm.rondas+TRP("rounds_suffix",bm.rondas);
       t.appendChild(nota);
     }
   }
@@ -4994,7 +5019,7 @@ function contadorInicio(inc){
   const vis=datosInicioVisibles();
   const act=vis.filter(e=>e.estado==="activo").length;
   const des=vis.filter(e=>e.estado==="deshabilitado").length;
-  let txt=TR("inicio_contador",{activo:act,des:des});
+  let txt=TRP("inicio_contador_act",act,{n:act})+TRP("inicio_contador_des",des,{n:des});
   const total=(inc.entradas||[]).length;
   if(SISTEMA.filtro&&vis.length!==total)txt+=" \u00b7 "+vis.length+TR("of_sep")+total;
   return txt;
@@ -5601,7 +5626,7 @@ function actContador(){
   const vis=actDatosVisibles().length;
   if(!total)return TR("todo_actualizado");
   // Contador sin redundancia con el título «Actualizaciones disponibles».
-  let txt=(total===1?TR("act_1_disponible"):total+TR("act_disponibles"));
+  let txt=(total===1?TR("act_1_disponible"):total+TRP("act_disponibles",total));
   if(vis!==total)txt+=TR("act_mostrando")+vis;
   return txt;
 }
@@ -5759,7 +5784,7 @@ function renderActProgreso(){
       const nErr=est.resultados.length-nOk;
       h+='<div class="mant-resultado"><span class="badge '+(nErr?"badge-warn":"badge-ok")+'">'+(cancelando?TR("cancelada"):TR("completada"))+"</span> "+esc(nOk+TR("of_sep")+est.resultados.length+" "+unidad+(esInstal?TR("instalados_suffix"):TR("actualizados_suffix"))+(nErr?" · "+nErr+TR("con_error"):"")+(cancelando?TR("cola_detenida_tras_el_paquete_en_curso"):""))+TR("punto_duracion")+esc(fmtMmSs(est.duracion_s))+"</div>";
       for(const r of est.resultados){
-        h+='<div class="act-result"><span class="badge '+(r.ok?"badge-ok":"badge-err")+'">'+(r.ok?"OK":TR("fallo"))+'</span> <span class="act-result-id">'+esc(r.id)+'</span> <span class="act-result-msg'+(r.ok?"":" fallo")+'">'+esc(r.mensaje||"")+"</span></div>";
+        h+='<div class="act-result"><span class="badge '+(r.ok?"badge-ok":"badge-err")+'">'+(r.ok?"OK":TR("fallo"))+'</span> <span class="act-result-id">'+esc(r.id)+'</span> <span class="act-result-msg'+(r.ok?"":" fallo")+'">'+esc(r.error_tipo==="version_no_determinada"?TR("version_no_determinada"):(r.mensaje||""))+"</span></div>";
         if(!r.ok&&r.comando){
           // Paquete en ámbito de usuario que no pudo actualizarse desde el
           // modo administrador: aviso claro + comando exacto con botón
@@ -6000,8 +6025,8 @@ function recContador(){
   const total=rec.cats.reduce((n,c)=>n+(c.apps||[]).length,0);
   let txt=total+" apps";
   // Detección de instaladas (winget list): solo si el backend la devolvió.
-  if(rec.instaladas)txt+=" · "+rec.instaladas.size+TR("instalada_s");
-  if(rec.sel.size)txt+=" · "+rec.sel.size+TR("seleccionada_s");
+  if(rec.instaladas)txt+=" \u00b7 "+rec.instaladas.size+TRP("instalada_s",rec.instaladas.size);
+  if(rec.sel.size)txt+=" \u00b7 "+rec.sel.size+TRP("seleccionada_s",rec.sel.size);
   return txt;
 }
 // ---- v1.7.x: mosaicos visuales estilo Menú Inicio de Windows 11 -------------
@@ -6215,9 +6240,9 @@ function recEstadoHtml(){
   }else if(est.resultados&&est.resultados.length){
     const nOk=est.resultados.filter(r=>r.ok).length;
     const nErr=est.resultados.length-nOk;
-    h+='<div class="mant-resultado"><span class="badge '+(nErr?"badge-warn":"badge-ok")+'">'+(cancelando?TR("cancelada"):TR("completada"))+"</span> "+esc(nOk+" de "+est.resultados.length+TR("app_s_instaladas")+(nErr?" · "+nErr+TR("con_error"):"")+(cancelando?TR("cola_detenida_tras_la_app_en_curso"):""))+TR("punto_duracion")+esc(fmtMmSs(est.duracion_s))+"</div>";
+    h+='<div class="mant-resultado"><span class="badge '+(nErr?"badge-warn":"badge-ok")+'">'+(cancelando?TR("cancelada"):TR("completada"))+"</span> "+esc(nOk+" de "+est.resultados.length+TRP("app_s_instaladas",est.resultados.length)+(nErr?" · "+nErr+TR("con_error"):"")+(cancelando?TR("cola_detenida_tras_la_app_en_curso"):""))+TR("punto_duracion")+esc(fmtMmSs(est.duracion_s))+"</div>";
     for(const r of est.resultados){
-      h+='<div class="act-result"><span class="badge '+(r.ok?"badge-ok":"badge-err")+'">'+(r.ok?"OK":TR("fallo"))+'</span> <span class="act-result-id">'+esc(recNombreApp(r.id))+' ('+esc(r.id)+')</span> <span class="act-result-msg'+(r.ok?"":" fallo")+'">'+esc(r.mensaje||"")+"</span></div>";
+      h+='<div class="act-result"><span class="badge '+(r.ok?"badge-ok":"badge-err")+'">'+(r.ok?"OK":TR("fallo"))+'</span> <span class="act-result-id">'+esc(recNombreApp(r.id))+' ('+esc(r.id)+')</span> <span class="act-result-msg'+(r.ok?"":" fallo")+'">'+esc(r.error_tipo==="version_no_determinada"?TR("version_no_determinada"):(r.mensaje||""))+"</span></div>";
     }
   }
   if(est.error)h+='<div class="sistema-estado error">'+esc(TR("error_en_la_instalacion")+est.error)+"</div>";
@@ -6379,7 +6404,7 @@ async function recInstalarSeleccionadas(){
   const ids=[...rec.sel].filter(id=>!(rec.instaladas&&rec.instaladas.has(id)));
   if(!ids.length||actColaActiva())return;
   const nombres=ids.map(id=>"· "+recNombreApp(id)+" ("+id+")").join("\n");
-  if(!window.confirm(TR("se_instalaran")+ids.length+TR("app_s_con_winget_ultima_version_oficial_en_silen")+nombres+TR("continuar_2")))return;
+  if(!window.confirm(TR("se_instalaran")+ids.length+TRP("app_s_con_winget_ultima_version_oficial_en_silen",ids.length)+nombres+TR("continuar_2")))return;
   try{
     const r=await api("/api/actualizaciones/instalar",{ids});
     rec.msg=null;
@@ -6552,7 +6577,7 @@ function renderDriversContenido(){
   const res=DRIVERS.datos.resumen||{};
   const total=Number(res.total)||0;
   const antiguos=Number(res.antiguos)||0;
-  h+='<div class="drv-resumen">'+esc(total+TR("componente_s_inventariado_s")+(antiguos?" · "+antiguos+TR("con_driver_antiguo_18_meses"):""))+"</div>";
+  h+='<div class="drv-resumen">'+esc(total+TRP("componente_s_inventariado_s",total)+(antiguos?" \u00b7 "+antiguos+TR("con_driver_antiguo_18_meses"):""))+"</div>";
   return h;
 }
 // Tarjeta completa: cabecera + botón «Analizar hardware», aviso informativo
@@ -6933,7 +6958,7 @@ function renderAjustesRestauracion(){
     if(esp.asignado_bytes!=null)partes.push(TR("asignado_2")+fmtBytes(esp.asignado_bytes));
     resumen.textContent=TR("proteccion_del_sistema")+
       (partes.length?partes.join(" · "):TR("sin_datos_de_espacio_ejecuta_dstforge_como_adminis"))+
-      TR("puntos_disponibles_2",{n:(rest.puntos||[]).length});
+      TRP("puntos_disponibles_2",(rest.puntos||[]).length,{n:(rest.puntos||[]).length});
   }
   t.appendChild(resumen);
   // Tabla de puntos existentes: Nº | Fecha | Descripción.

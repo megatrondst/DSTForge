@@ -12,78 +12,168 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
-// PowerShell sin consola (equivalente a _ejecutar_ps de core/utils.py)
+// Helper único de ejecución de procesos con sondeo (v2.2 I1)
 // ---------------------------------------------------------------------------
 
-/// Ejecuta `script` con PowerShell (`-NoProfile -NonInteractive
-/// -ExecutionPolicy Bypass -Command`), sin ventana de consola y con timeout.
-/// Devuelve stdout (UTF-8 con fallback lossy) o `Err(mensaje)` si el proceso
-/// falla, no existe o expira el timeout. Nunca lanza.
-pub fn ps_ejecutar(script: &str, timeout: Duration) -> Result<String, String> {
+/// Cadencia del bucle de sondeo (ms): la que usaban los cuatro bucles
+/// duplicados antes de consolidarse en `ejecutar_con_sondeo`.
+pub const SONDEO_MS: u64 = 40;
+
+/// Resultado de `ejecutar_con_sondeo`: código de salida, stdout/stderr
+/// capturados (UTF-8 lossy, SIN recortar), banderas de timeout y de fallo de
+/// spawn/sondeo. El llamador decide cómo mapearlo (Result<(), String> con
+/// recorte a 240, mensajes traducidos, etc.).
+pub struct SalidaProceso {
+    /// Código de salida del proceso; `-1` si el proceso agotó el timeout.
+    pub codigo: i32,
+    /// stdout completo (sin trim).
+    pub stdout: String,
+    /// stderr completo (sin trim).
+    pub stderr: String,
+    /// `true` si se excedió el timeout y el proceso fue matado.
+    pub agotado: bool,
+    /// Mensaje si el spawn o el `try_wait` fallaron (el proceso no llegó a
+    /// ejecutarse o se perdió el estado).
+    pub fallo: Option<String>,
+}
+
+/// Ejecuta `cmd` (ya con programa/args configurados por el llamador) sin
+/// ventana de consola (CREATE_NO_WINDOW), con stdout/stderr capturados por el
+/// propio helper, sondeando el estado cada `SONDEO_MS` hasta `timeout`.
+///
+/// `on_progress` (opcional) se invoca en cada tick del sondeo antes del
+/// sleep: permite a llamadores largos reportar progreso o marcar hitos sin
+/// duplicar el bucle. Al terminar, o al matar por timeout, devuelve
+/// `SalidaProceso`. Nunca lanza.
+///
+/// Este helper es la ÚNICA copia del bucle de sondeo: `ps_ejecutar`
+/// (api_common), `ejecutar_proceso` (red) y `ejecutar_taskkill` (procesos)
+/// delegan en él; `ps_script` (sistema) llega transitivamente vía red.
+pub fn ejecutar_con_sondeo(
+    cmd: &mut std::process::Command,
+    timeout: Duration,
+    on_progress: Option<&dyn Fn()>,
+) -> SalidaProceso {
+    use std::io::Read;
     use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let mut child = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ])
+    let mut child = match cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("no se pudo iniciar PowerShell: {e}"))?;
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return SalidaProceso {
+                codigo: 1,
+                stdout: String::new(),
+                stderr: String::new(),
+                agotado: false,
+                fallo: Some(e.to_string()),
+            };
+        }
+    };
 
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
     let inicio = Instant::now();
     loop {
-        match child.try_wait() {
-            Ok(Some(estado)) => {
-                let mut salida = Vec::new();
-                if let Some(mut stdout) = child.stdout.take() {
-                    use std::io::Read;
-                    let _ = stdout.read_to_end(&mut salida);
-                }
-                let texto = String::from_utf8_lossy(&salida).to_string();
-                if estado.success() {
-                    return Ok(texto);
-                }
-                //_stderr_: se incluye para diagnóstico (mensajes legibles).
-                let mut error = Vec::new();
-                if let Some(mut stderr) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = stderr.read_to_end(&mut error);
-                }
-                let detalle = String::from_utf8_lossy(&error).to_string();
-                let codigo = estado.code().unwrap_or(-1);
-                return Err(format!(
-                    "PowerShell terminó con código {codigo}{}",
-                    if detalle.trim().is_empty() {
-                        String::new()
-                    } else {
-                        format!(": {}", detalle.trim())
-                    }
-                ));
-            }
-            Ok(None) => {
-                if inicio.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("PowerShell excedió el tiempo límite".to_string());
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
+        let estado = match child.try_wait() {
+            Ok(estado) => estado,
             Err(e) => {
                 let _ = child.kill();
-                return Err(format!("error esperando PowerShell: {e}"));
+                let _ = child.wait();
+                return SalidaProceso {
+                    codigo: -1,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    agotado: false,
+                    fallo: Some(e.to_string()),
+                };
             }
+        };
+        if let Some(estado) = estado {
+            let mut out = Vec::new();
+            if let Some(mut pipe) = stdout.take() {
+                let _ = pipe.read_to_end(&mut out);
+            }
+            let mut err = Vec::new();
+            if let Some(mut pipe) = stderr.take() {
+                let _ = pipe.read_to_end(&mut err);
+            }
+            return SalidaProceso {
+                codigo: estado.code().unwrap_or(-1),
+                stdout: String::from_utf8_lossy(&out).to_string(),
+                stderr: String::from_utf8_lossy(&err).to_string(),
+                agotado: false,
+                fallo: None,
+            };
         }
+        if inicio.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return SalidaProceso {
+                codigo: -1,
+                stdout: String::new(),
+                stderr: String::new(),
+                agotado: true,
+                fallo: None,
+            };
+        }
+        if let Some(f) = on_progress {
+            f();
+        }
+        std::thread::sleep(Duration::from_millis(SONDEO_MS));
     }
+}
+
+// ---------------------------------------------------------------------------
+// PowerShell sin consola (equivalente a _ejecutar_ps de core/utils.py)
+// ---------------------------------------------------------------------------
+
+/// Ejecuta `script` con PowerShell (`-NoProfile -NonInteractive
+/// -ExecutionPolicy Bypass -Command`), sin ventana de consola y con timeout,
+/// vía `ejecutar_con_sondeo`. Devuelve stdout (UTF-8 con fallback lossy) o
+/// `Err(mensaje)` si el proceso falla, no existe o expira el timeout.
+/// Nunca lanza.
+pub fn ps_ejecutar(script: &str, timeout: Duration) -> Result<String, String> {
+    use std::process::Command;
+
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ]);
+    let salida = ejecutar_con_sondeo(&mut cmd, timeout, None);
+
+    if let Some(e) = salida.fallo {
+        return Err(format!("no se pudo iniciar/ejecutar PowerShell: {e}"));
+    }
+    if salida.agotado {
+        return Err("PowerShell excedió el tiempo límite".to_string());
+    }
+    if salida.codigo != 0 {
+        // _stderr_: se incluye para diagnóstico (mensajes legibles).
+        let detalle = salida.stderr.trim();
+        return Err(format!(
+            "PowerShell terminó con código {}{}",
+            salida.codigo,
+            if detalle.is_empty() {
+                String::new()
+            } else {
+                format!(": {detalle}")
+            }
+        ));
+    }
+    Ok(salida.stdout)
 }
 
 /// Envuelve trabajo bloqueante (PowerShell, disco, red) en un hilo de tokio
@@ -97,6 +187,141 @@ where
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| format!("tarea bloqueante falló: {e}"))
+}
+
+// ---------------------------------------------------------------------------
+// Utilidades compartidas únicas (v2.2 I2)
+// ---------------------------------------------------------------------------
+// Antes vivían duplicadas en sistema.rs / diagnostico.rs / winsat.rs /
+// nvme_smart.rs con pequeñas variantes; aquí vive UNA copia de cada una.
+
+/// Limpia la salida de SFC/DISM/winsat para que sea legible en la UI y el
+/// log: elimina bytes nulos (SFC emite UTF-16LE) y colapsa bloques de
+/// saltos de línea repetidos (runs de líneas en blanco -> dos saltos),
+/// conservando los finales de línea CRLF originales.
+/// (v2.2 I2: versión única — la más completa de las dos copias duplicadas.)
+pub(crate) fn limpiar_salida(texto: &str) -> String {
+    if texto.is_empty() {
+        return String::new();
+    }
+    let sin_nulos: String = texto.chars().filter(|&c| c != '\0').collect();
+    // Colapso de bloques de saltos de línea repetidos (\r\n\s*\r\n(\s*\r\n)+
+    // -> \r\n\r\n), replicado con un recorrido simple por líneas en blanco.
+    let mut lineas: Vec<&str> = Vec::new();
+    let mut blancos = 0usize;
+    for linea in sin_nulos.split('\n') {
+        if linea.trim().is_empty() {
+            blancos += 1;
+        } else {
+            if !lineas.is_empty() && blancos > 0 {
+                lineas.push("");
+                lineas.push("");
+            }
+            blancos = 0;
+            lineas.push(linea);
+        }
+    }
+    lineas.join("\n").trim().to_string()
+}
+
+/// Índice del cierre que balancea el delimitador de apertura en `pos`
+/// (contando también los corchetes internos), ignorando los que aparecen
+/// dentro de cadenas JSON ("..." con escapes \\ y \"). None si el bloque no
+/// cierra. (Réplica de `_indice_cierre_json`; única copia.)
+pub(crate) fn indice_cierre_json(texto: &str, pos: usize) -> Option<usize> {
+    let bytes = texto.as_bytes();
+    let apertura = *bytes.get(pos)?;
+    let cierre = if apertura == b'[' { b']' } else { b'}' };
+    let mut nivel = 0i32;
+    let mut en_cadena = false;
+    let mut escape = false;
+    for (i, &b) in bytes.iter().enumerate().skip(pos) {
+        if en_cadena {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                en_cadena = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => en_cadena = true,
+            b'[' | b'{' => nivel += 1,
+            b']' | b'}' => {
+                nivel -= 1;
+                if nivel == 0 {
+                    // El cierre debe coincidir con la apertura.
+                    if b == cierre {
+                        return Some(i);
+                    }
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Devuelve el primer bloque JSON completo de `texto` (arrays u objetos),
+/// ignorando las llaves/corchetes DENTRO de cadenas JSON. None si no hay
+/// bloque parseable (réplica de `_extraer_json_lista`; única copia).
+pub(crate) fn extraer_json_lista(texto: &str) -> Option<Value> {
+    if texto.is_empty() {
+        return None;
+    }
+    let mut candidatos: Vec<usize> = Vec::new();
+    if let Some(p) = texto.find('[') {
+        candidatos.push(p);
+    }
+    if let Some(p) = texto.find('{') {
+        candidatos.push(p);
+    }
+    candidatos.sort_unstable();
+    for pos in candidatos {
+        let Some(cierre) = indice_cierre_json(texto, pos) else {
+            continue;
+        };
+        if let Ok(valor) = serde_json::from_str(&texto[pos..=cierre]) {
+            return Some(valor);
+        }
+    }
+    None
+}
+
+/// Normaliza el resultado de ConvertTo-Json: objeto único -> [objeto];
+/// lista -> solo los objetos; None/otros -> []. (Única copia; los llamadores
+/// que antes usaban la variante `&Value` pasan `Some(&valor)`.)
+pub(crate) fn a_lista(obj: Option<&Value>) -> Vec<Value> {
+    match obj {
+        None => Vec::new(),
+        Some(Value::Array(lista)) => {
+            lista.iter().filter(|v| v.is_object()).cloned().collect()
+        }
+        Some(o @ Value::Object(_)) => vec![o.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// Número o None para claves CIM/NVMe (réplica de `_num_o_none`): acepta
+/// números y cadenas numéricas; descarta None/bool/texto no numérico.
+/// (Única copia: winsat.rs y nvme_smart.rs tenían implementaciones idénticas.)
+pub(crate) fn num_o_none(valor: Option<&Value>) -> Option<f64> {
+    match valor? {
+        Value::Bool(_) => None,
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => {
+            let s = s.trim();
+            if s.is_empty() {
+                None
+            } else {
+                s.parse::<f64>().ok()
+            }
+        }
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------

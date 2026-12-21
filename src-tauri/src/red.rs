@@ -25,7 +25,6 @@
 
 use crate::api_common;
 use serde_json::{json, Value};
-use std::io::Read;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
@@ -39,60 +38,25 @@ use std::time::{Duration, Instant};
 /// cuando el proceso termina con código != 0 (semántica de `_run` de AAL:
 /// ipconfig/ping/tracert devuelven salida útil junto a rc ≠ 0). Ante fallo de
 /// spawn devuelve `(1, "", mensaje)`. Mata el proceso si excede `timeout`.
+/// (v2.2 I1: el bucle de sondeo vive en `api_common::ejecutar_con_sondeo`.)
 fn ejecutar_proceso(programa: &str, args: &[&str], timeout: Duration) -> (i32, String, String) {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
-    let mut child = match Command::new(programa)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(0x0800_0000)
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => return (1, String::new(), format!("No se pudo ejecutar {programa}: {e}")),
-    };
+    let mut cmd = Command::new(programa);
+    cmd.args(args).stdin(std::process::Stdio::null());
+    let salida = crate::api_common::ejecutar_con_sondeo(&mut cmd, timeout, None);
 
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let inicio = Instant::now();
-    loop {
-        let estado = match child.try_wait() {
-            Ok(estado) => estado,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return (1, String::new(), format!("Error al consultar {programa}: {e}"));
-            }
-        };
-        if let Some(estado) = estado {
-            let mut out = Vec::new();
-            if let Some(mut pipe) = stdout.take() {
-                let _ = pipe.read_to_end(&mut out);
-            }
-            let mut err = Vec::new();
-            if let Some(mut pipe) = stderr.take() {
-                let _ = pipe.read_to_end(&mut err);
-            }
-            return (
-                estado.code().unwrap_or(-1),
-                String::from_utf8_lossy(&out).to_string(),
-                String::from_utf8_lossy(&err).to_string(),
-            );
-        }
-        if inicio.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return (
-                -1,
-                String::new(),
-                format!("{programa} excedió el tiempo máximo ({:?})", timeout.as_secs()),
-            );
-        }
-        std::thread::sleep(Duration::from_millis(40));
+    if let Some(e) = salida.fallo {
+        return (1, String::new(), format!("No se pudo ejecutar {programa}: {e}"));
     }
+    if salida.agotado {
+        return (
+            -1,
+            String::new(),
+            format!("{programa} excedió el tiempo máximo ({:?})", timeout.as_secs()),
+        );
+    }
+    (salida.codigo, salida.stdout, salida.stderr)
 }
 
 /// Variante pública del helper para que winsat.rs ejecute «winsat formal»
@@ -579,7 +543,7 @@ pub fn info_red() -> Value {
     let (rc, out, _err) = ps_proceso(&script_info_red(), Duration::from_secs(45));
     let mut info: Option<Value> = None;
     if rc == 0 {
-        if let Some(v) = crate::diagnostico::extraer_json_lista(out.trim()) {
+        if let Some(v) = crate::api_common::extraer_json_lista(out.trim()) {
             if v.is_object() {
                 info = info_desde_ps(&v);
             }
@@ -974,8 +938,8 @@ fn script_puertos() -> String {
 pub fn datos_puertos() -> Value {
     match api_common::ps_ejecutar(&script_puertos(), Duration::from_secs(90)) {
         Ok(out) => {
-            let datos = crate::diagnostico::extraer_json_lista(out.trim());
-            let crudos = crate::diagnostico::a_lista(datos.as_ref());
+            let datos = crate::api_common::extraer_json_lista(out.trim());
+            let crudos = crate::api_common::a_lista(datos.as_ref());
             let mut conexiones: Vec<Value> = crudos
                 .into_iter()
                 .map(|mut c| {

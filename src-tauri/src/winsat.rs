@@ -19,6 +19,7 @@
 //! VÁLIDAS (> 0) redondeada a 1 decimal.
 
 use crate::api_common;
+use crate::api_common::{limpiar_salida, num_o_none};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -94,24 +95,6 @@ const WINSAT_SCRIPT: &str = "Get-CimInstance Win32_WinSAT | Select-Object WinSPR
 /// Máximo de la escala WinSAT.
 const WINSAT_MAX: f64 = 9.9;
 
-/// Número o None para claves CIM (equivalente a `_num_o_none`): acepta números
-/// y cadenas numéricas; descarta None/bool/texto no numérico.
-fn num_o_none(valor: Option<&Value>) -> Option<f64> {
-    match valor? {
-        Value::Bool(_) => None,
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => {
-            let s = s.trim();
-            if s.is_empty() {
-                None
-            } else {
-                s.parse::<f64>().ok()
-            }
-        }
-        _ => None,
-    }
-}
-
 /// Normaliza una puntuación cruda a float 0.0..=9.9 o None (equivalente a
 /// `_nota_winsat`): negativos y no numéricos -> None; fuera de rango se acotan
 /// (un CIM corrupto nunca rompe la UI). El 0 es válido.
@@ -141,8 +124,8 @@ fn obtener_puntuacion_winsat() -> Value {
         Ok(out) => (0, out, String::new()),
         Err(e) => (1, String::new(), e),
     };
-    let datos = crate::diagnostico::extraer_json_lista(out.trim());
-    let mut lista = crate::diagnostico::a_lista(datos.as_ref());
+    let datos = api_common::extraer_json_lista(out.trim());
+    let mut lista = api_common::a_lista(datos.as_ref());
     let registro = if lista.is_empty() { None } else { Some(lista.remove(0)) };
     let Some(registro) = registro else {
         if rc != 0 {
@@ -236,30 +219,6 @@ pub async fn api_winsat() -> axum::response::Response {
 // POST /api/sistema/winsat/ejecutar
 // ---------------------------------------------------------------------------
 
-/// Limpia la salida de winsat para la UI (equivalente a `_limpiar_salida`):
-/// elimina bytes nulos (UTF-16LE) y colapsa saltos de línea repetidos.
-fn limpiar_salida(texto: &str) -> String {
-    if texto.is_empty() {
-        return String::new();
-    }
-    let sin_nulos: String = texto.chars().filter(|c| *c != '\0').collect();
-    let normalizado = sin_nulos.replace("\r\n", "\n");
-    let mut lineas: Vec<&str> = Vec::new();
-    let mut vacias = 0usize;
-    for linea in normalizado.lines() {
-        if linea.trim().is_empty() {
-            vacias += 1;
-            if vacias > 1 {
-                continue; // colapsa >2 saltos consecutivos
-            }
-        } else {
-            vacias = 0;
-        }
-        lineas.push(linea);
-    }
-    lineas.join("\n").trim().to_string()
-}
-
 /// Epoch de referencia para medir la duración de la tarea.
 static INICIO_TAREA: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -283,16 +242,15 @@ fn hilo_winsat_formal() {
     }
     *INICIO_TAREA.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 
-    let (rc, out, err) = std::panic::catch_unwind(|| {
-        // Catálogo cerrado: sin parámetros, sin comandos arbitrarios. El
-        // timeout de 30 minutos cubre sistemas lentos (AAL: timeout=1800).
-        crate::red::ejecutar_proceso_publico("winsat", &["formal"], Duration::from_secs(1800))
-    })
-    .unwrap_or((
-        1,
-        String::new(),
-        "El hilo de WinSAT terminó de forma inesperada".to_string(),
-    ));
+    // Catálogo cerrado: sin parámetros, sin comandos arbitrarios. El timeout
+    // de 30 minutos cubre sistemas lentos (AAL: timeout=1800).
+    // (v2.2 I10: sin `catch_unwind`; con `panic = "abort"` en release no hay
+    // unwinding que capturar.)
+    let (rc, out, err) = crate::red::ejecutar_proceso_publico(
+        "winsat",
+        &["formal"],
+        Duration::from_secs(1800),
+    );
 
     let salida = limpiar_salida(&out);
     let error = limpiar_salida(&err);
@@ -420,9 +378,11 @@ mod pruebas {
 
     #[test]
     fn limpiar_salida_elimina_nulos_y_colapsa_saltos() {
+        // v2.2 I2: versión única de api_common — quita NUL y colapsa el run
+        // de blancos a dos saltos, conservando los CRLF originales.
         let crudo = "Primera\r\n\x00\x00\r\n\r\n\r\nSegunda\r\n";
         let limpia = limpiar_salida(crudo);
-        assert_eq!(limpia, "Primera\n\nSegunda");
+        assert_eq!(limpia, "Primera\r\n\n\nSegunda");
         assert!(limpiar_salida("").is_empty());
     }
 

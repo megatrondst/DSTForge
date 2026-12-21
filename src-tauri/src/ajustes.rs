@@ -40,7 +40,7 @@ use std::time::Duration;
 use crate::api_common;
 use crate::config;
 use crate::red;
-use crate::server::sistema;
+use crate::sistema;
 
 // ---------------------------------------------------------------------------
 // Constantes (réplica de core/ajustes.py)
@@ -747,8 +747,8 @@ if($r.Count){ ConvertTo-Json -InputObject $r -Depth 3 -Compress }";
     let mut puntos = Vec::new();
     let mut error: Option<String> = None;
     if rc == 0 || !out.trim().is_empty() {
-        if let Some(datos) = sistema::extraer_json_lista(&out) {
-            for p in sistema::a_lista(&datos) {
+        if let Some(datos) = crate::api_common::extraer_json_lista(&out) {
+            for p in crate::api_common::a_lista(Some(&datos)) {
                 let numero = p.get("SEQ").and_then(Value::as_i64);
                 let fecha = p
                     .get("DATE")
@@ -1704,7 +1704,7 @@ fn catalogo_bloatware_json() -> Value {
         }))
         .collect();
     apps.sort_by(|x, y| {
-        crate::server::actualizaciones::orden_natural_nombres(
+        crate::actualizaciones::orden_natural_nombres(
             x["nombre"].as_str().unwrap_or(""),
             y["nombre"].as_str().unwrap_or(""),
         )
@@ -1759,8 +1759,8 @@ fn listar_bloatware_appx() -> Value {
         });
     }
     let mut apps = Vec::new();
-    if let Some(datos) = sistema::extraer_json_lista(&out) {
-        for obj in sistema::a_lista(&datos) {
+    if let Some(datos) = crate::api_common::extraer_json_lista(&out) {
+        for obj in crate::api_common::a_lista(Some(&datos)) {
             let app_id = obj
                 .get("Id")
                 .or_else(|| obj.get("id"))
@@ -1890,7 +1890,7 @@ fn reinstalar_bloatware_appx(app_id: &str) -> (bool, String, Option<String>) {
         .map(|sid| format!("ms-windows-store://pdp/?ProductId={sid}"));
 
     // --- Paso 1: winget (id del paquete AppX, fuente msstore) ---------------
-    if let Some(ruta) = crate::server::actualizaciones::winget_ruta() {
+    if let Some(ruta) = crate::actualizaciones::winget_ruta() {
         let argv: Vec<String> = vec![
             "install".into(),
             "--id".into(),
@@ -2623,7 +2623,7 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         // El comparador compartido pone los nombres con dígito al final.
         assert_eq!(
             std::cmp::Ordering::Greater,
-            crate::server::actualizaciones::orden_natural_nombres("7-Zip", "WinRAR")
+            crate::actualizaciones::orden_natural_nombres("7-Zip", "WinRAR")
         );
     }
 

@@ -784,11 +784,11 @@ fn expandir_usuario(ruta: &str) -> String {
 // ---------------------------------------------------------------------------
 
 /// Guarda RAII del escaneo: garantiza que `running` vuelva a `false` (y que
-/// el frontend reciba un error visible) aunque el escaneo panique o salga
-/// por una ruta imprevista. En release el perfil usa `panic = "abort"`, así
-/// que `catch_unwind` solo captura en debug/tests; esta guarda es la red de
-/// seguridad fiable (se ejecuta en el unwind de debug y ante retornos
-/// tempranos). Si el escaneo terminó bien, `liberar()` desactiva la guarda
+/// el frontend reciba un error visible) ante retornos tempranos imprevistos
+/// (y durante el unwind de debug). El perfil release usa `panic = "abort"`,
+/// así que un pánico aborta el proceso entero con o sin guarda; por eso en
+/// v2.2 (I10) se quitó el `catch_unwind` que la rodeaba: solo capturaba en
+/// debug/tests. Si el escaneo terminó bien, `liberar()` desactiva la guarda
 /// y el llamador publica el resultado él mismo.
 struct GuardEscaneo<'a> {
     estado: &'a EstadoEscaneo,
@@ -822,20 +822,11 @@ fn hilo_escaneo(estado: &EstadoEscaneo, modo: &str, ruta: &str) {
         activo: true,
     };
     let t_post = Instant::now();
-    let resultado = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if modo == "carpeta" {
-            let raiz = PathBuf::from(expandir_usuario(ruta));
-            escanear_carpeta(&raiz, estado)
-        } else {
-            escanear_todo(estado)
-        }
-    }));
-    let mut res = match resultado {
-        Ok(res) => res,
-        Err(_) => {
-            // La guarda ya publicó `running = false` + error al hacer drop.
-            return;
-        }
+    let mut res = if modo == "carpeta" {
+        let raiz = PathBuf::from(expandir_usuario(ruta));
+        escanear_carpeta(&raiz, estado)
+    } else {
+        escanear_todo(estado)
     };
 
     // Recomendaciones de limpieza: en AMBOS modos de escaneo se calculan las
@@ -1121,16 +1112,6 @@ mod recolector_win32 {
             // necesario: cada handle se cierra una sola vez, en su drop).
             let _ = unsafe { FindClose(self.0) };
         }
-    }
-
-    /// Hilos del pool de escaneo: `available_parallelism` acotado a 4..=6 para
-    /// no saturar NTFS con 16 hilos simultáneos (la contención por archivo ya
-    /// desapareció; esto acota la presión de I/O y de RAM de los buffers).
-    fn hilos_escaneo() -> usize {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .clamp(4, 6)
     }
 
     /// Patrón de búsqueda UTF-16 `\\?\<ruta>\*` (rutas largas). Normaliza
@@ -1441,14 +1422,12 @@ mod recolector_win32 {
             .entry(clave_raiz)
             .or_insert_with(|| raiz_str.clone());
 
-        let hilo = rayon::ThreadPoolBuilder::new()
-            .num_threads(hilos_escaneo())
-            .build()
-            .unwrap_or_else(|_| rayon::ThreadPoolBuilder::new().build().unwrap());
-        // Trabajo recursivo por carpeta con `scope`: pool acotado (4-6 hilos),
-        // cada tarea drena un directorio y encola sus hijas; `scope.wait()`
-        // garantiza que el árbol está completo al devolver.
-        hilo.scope(|s| {
+        // v2.2 I8: sin pool interno — el scope corre sobre el pool GLOBAL de
+        // rayon (el externo basta: los pools anidados duplicaban hilos cuando
+        // varios discos se escaneaban en paralelo). Cada tarea drena un
+        // directorio y encola sus hijas; `scope.wait()` garantiza que el
+        // árbol está completo al devolver.
+        rayon::scope(|s| {
             encolar(s, raiz_str, &ctx);
         });
 

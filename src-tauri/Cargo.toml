@@ -56,5 +56,10 @@ windows = { version = "0.58", features = [
 panic = "abort"
 codegen-units = 1
 lto = true
-opt-level = "s"
+# I7/I8 (medido 2026-12-20, escaneo completo de discos): el escaneo está
+# limitado por I/O, así que el nivel de optimización apenas cambia el tiempo
+# total. opt-level="s": 6.91 MB, C:\ 3913 ms. opt-level=2: 8.60 MB, 3518–3767 ms.
+# opt-level=3: 9.04 MB, 3704 ms (sin mejora real sobre 2 por +434 KB).
+# Compromiso elegido: 2 — recupera ~0,3 s sobre "s" por +1,7 MB; 3 no aporta.
+opt-level = 2
 strip = true

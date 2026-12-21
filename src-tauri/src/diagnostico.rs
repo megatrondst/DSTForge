@@ -1033,88 +1033,6 @@ fn parsear_fecha_iso(s: &str) -> Option<String> {
     Some(format!("{fecha}T{hora}:{segundos}"))
 }
 
-/// Extrae el primer bloque JSON completo de `texto` (arrays u objetos),
-/// ignorando las llaves/corchetes DENTRO de cadenas JSON. None si no hay
-/// bloque parseable (equivalente a `_extraer_json_lista`). `pub(crate)` para
-/// reutilizarlo desde nvme_smart.rs y red.rs (mismo patrón de salida
-/// ConvertTo-Json).
-pub(crate) fn extraer_json_lista(texto: &str) -> Option<Value> {
-    if texto.is_empty() {
-        return None;
-    }
-    let mut candidatos: Vec<usize> = Vec::new();
-    if let Some(pos) = texto.find('[') {
-        candidatos.push(pos);
-    }
-    if let Some(pos) = texto.find('{') {
-        candidatos.push(pos);
-    }
-    candidatos.sort();
-    for pos in candidatos {
-        if let Some(cierre) = indice_cierre_json(texto, pos) {
-            if let Ok(valor) = serde_json::from_str(&texto[pos..=cierre]) {
-                return Some(valor);
-            }
-        }
-    }
-    None
-}
-
-/// Índice del cierre que balancea el delimitador de apertura en `pos`
-/// (contando también los corchetes internos), ignorando los que aparecen
-/// dentro de cadenas JSON ("..." con escapes \\ y \"). `pub(crate)` para
-/// reutilizarlo desde nvme_smart.rs y red.rs.
-pub(crate) fn indice_cierre_json(texto: &str, pos: usize) -> Option<usize> {
-    let bytes = texto.as_bytes();
-    let apertura = *bytes.get(pos)?;
-    let cierre = if apertura == b'[' { b']' } else { b'}' };
-    let mut nivel = 0i32;
-    let mut en_cadena = false;
-    let mut escape = false;
-    for (i, &b) in bytes.iter().enumerate().skip(pos) {
-        if en_cadena {
-            if escape {
-                escape = false;
-            } else if b == b'\\' {
-                escape = true;
-            } else if b == b'"' {
-                en_cadena = false;
-            }
-            continue;
-        }
-        match b {
-            b'"' => en_cadena = true,
-            b'[' | b'{' => nivel += 1,
-            b']' | b'}' => {
-                nivel -= 1;
-                if nivel == 0 {
-                    // El cierre debe coincidir con la apertura.
-                    if b == cierre {
-                        return Some(i);
-                    }
-                    return None;
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Normaliza el resultado de ConvertTo-Json: objeto único -> [objeto];
-/// lista -> solo los objetos; None/otros -> []. `pub(crate)` para reutilizarlo
-/// desde nvme_smart.rs, red.rs y winsat.rs.
-pub(crate) fn a_lista(obj: Option<&Value>) -> Vec<Value> {
-    match obj {
-        None => Vec::new(),
-        Some(Value::Array(lista)) => {
-            lista.iter().filter(|v| v.is_object()).cloned().collect()
-        }
-        Some(o @ Value::Object(_)) => vec![o.clone()],
-        _ => Vec::new(),
-    }
-}
-
 /// Últimos eventos críticos (41/1001/4101/6008): lista o [] (nunca lanza).
 ///
 /// Una sola llamada a PowerShell (sin shell) con Get-WinEvent sobre los
@@ -1156,9 +1074,9 @@ pub fn obtener_eventos_criticos(limite: i64) -> Vec<Value> {
     }
     let datos = serde_json::from_str::<Value>(&texto)
         .ok()
-        .or_else(|| extraer_json_lista(&texto));
+        .or_else(|| api_common::extraer_json_lista(&texto));
     let mut eventos: Vec<Value> = Vec::new();
-    for crudo in a_lista(datos.as_ref()) {
+    for crudo in api_common::a_lista(datos.as_ref()) {
         if let Some(ev) = mapear_evento(&crudo) {
             eventos.push(ev);
         }
@@ -1294,6 +1212,8 @@ pub async fn api_elevar(
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    // v2.2 I2: estas utilidades viven ahora en api_common (copia única).
+    use crate::api_common::{a_lista, extraer_json_lista, indice_cierre_json};
 
     #[test]
     fn uptime_formatea_unidades_cero() {
