@@ -297,6 +297,15 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             "/api/ajustes/tweaks/restaurar_todo",
             post(ajustes::api_tweaks_restaurar_todo),
         )
+        // v2.3: perfiles reversibles de 1 clic (catálogo cerrado sobre TWEAKS).
+        .route("/api/ajustes/perfiles", get(ajustes::api_ajustes_perfiles))
+        .route(
+            "/api/ajustes/perfiles/aplicar",
+            post(ajustes::api_ajustes_perfiles_aplicar),
+        )
+        // v2.3: exportar/importar configuración versionada (.json).
+        .route("/api/config/exportar", get(ajustes::api_config_exportar))
+        .route("/api/config/importar", post(ajustes::api_config_importar))
         .route("/api/ajustes/bloatware", get(ajustes::api_bloatware))
         .route("/api/ajustes/bloatware/quitar", post(ajustes::api_bloatware_quitar))
         .route(
@@ -1334,6 +1343,191 @@ mod pruebas {
         );
         // Nunca debe confundirse con un problema de permisos.
         assert_ne!(valor["codigo"], "requiere_admin");
+    }
+
+    /// v2.3: GET /api/ajustes/perfiles devuelve el catálogo cerrado (3
+    /// perfiles con sus tweaks, cuáles requieren admin y cuántos ya están
+    /// activos) y POST /api/ajustes/perfiles/aplicar respeta los gates CSRF
+    /// (403 token_invalido / origen_bloqueado) y rechaza con 400 un perfil
+    /// inexistente (el gate ya pasó: el catálogo decide, no los permisos).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn router_perfiles_gates_y_catalogo() {
+        const TOKEN: &str = "token-perfiles-303";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // 1) GET perfiles: 200 con los 3 perfiles del catálogo.
+        let (codigo, cuerpo) = get(puerto, "/api/ajustes/perfiles").await;
+        assert_eq!(codigo, 200, "GET /api/ajustes/perfiles debe responder 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["ok"], true);
+        assert_eq!(valor["reversible"], true);
+        let perfiles = valor["perfiles"].as_array().expect("perfiles es array");
+        assert_eq!(perfiles.len(), 3);
+        let ids: Vec<&str> = perfiles
+            .iter()
+            .map(|p| p["id"].as_str().unwrap_or(""))
+            .collect();
+        assert!(ids.contains(&"gaming") && ids.contains(&"privacidad") && ids.contains(&"equilibrado"));
+        // gaming incluye hags con requiere_admin=true; equilibrado es 100% HKCU.
+        let gaming = perfiles.iter().find(|p| p["id"] == "gaming").unwrap();
+        let hags = gaming["ajustes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "hags")
+            .expect("gaming incluye hags");
+        assert_eq!(hags["requiere_admin"], true);
+        assert!(gaming["requieren_admin"].as_u64().unwrap_or(0) >= 1);
+        let equilibrado = perfiles.iter().find(|p| p["id"] == "equilibrado").unwrap();
+        assert_eq!(equilibrado["requieren_admin"], 0);
+        for p in perfiles {
+            assert!(p["ya_activos"].as_u64().is_some());
+            assert!(p["nombre_i18n"].as_str().unwrap_or("").starts_with("perfil_"));
+        }
+
+        // 2) POST aplicar sin token: 403 token_invalido.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            "malo",
+            r#"{"id":"gaming"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        // 3) POST aplicar con Origin externo: 403 origen_bloqueado (CSRF).
+        let (codigo, cuerpo) = post_con_cabeceras(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            &[("Origin", "https://evil.example")],
+            TOKEN,
+            r#"{"id":"gaming"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "origen_bloqueado");
+
+        // 4) Perfil inexistente con headers válidos: 400 del catálogo.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            TOKEN,
+            r#"{"id":"perfil_fantasma"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 400, "perfil inexistente debe dar 400 (gate superado)");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert!(
+            valor["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Perfil desconocido"),
+            "el 400 debe citar el catálogo: {:?}",
+            valor["error"]
+        );
+        assert_ne!(valor["codigo"], "requiere_admin");
+    }
+
+    /// v2.3: GET /api/config/exportar devuelve el JSON versionado completo
+    /// (schema_version 1, app "dstforge", ui_prefs con las 6 claves, tweaks
+    /// con los 11 ids del catálogo) y POST /api/config/importar respeta los
+    /// gates CSRF (403 token_invalido / origen_bloqueado), rechaza con 400 un
+    /// schema_version inválido y ids desconocidos, y acepta un import válido
+    /// sin secciones (no-op sin tocar el Registro).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn router_config_exportar_importar() {
+        const TOKEN: &str = "token-config-202";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // 1) GET exportar: 200 con estructura versionada completa.
+        let (codigo, cuerpo) = get(puerto, "/api/config/exportar").await;
+        assert_eq!(codigo, 200, "GET /api/config/exportar debe responder 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["schema_version"], 1);
+        assert_eq!(valor["app"], "dstforge");
+        assert!(valor["exportado_en"].as_str().is_some());
+        let prefs = valor["ui_prefs"].as_object().expect("ui_prefs es objeto");
+        for clave in [
+            "idioma",
+            "posicion_pestanas",
+            "transparencia",
+            "modo_ui",
+            "auto_escanear",
+            "bienvenida_vista",
+        ] {
+            assert!(prefs.contains_key(clave), "ui_prefs debe incluir {clave}");
+        }
+        let tweaks = valor["tweaks"].as_object().expect("tweaks es objeto");
+        assert_eq!(tweaks.len(), 11, "tweaks debe llevar los 11 ids del catálogo");
+        for id in [
+            "telemetria_basica",
+            "busqueda_web",
+            "hags",
+            "modo_juego",
+            "desactivar_recall",
+            "reducir_efectos_visuales",
+        ] {
+            assert!(tweaks.get(id).and_then(Value::as_bool).is_some(), "falta tweak {id}");
+        }
+
+        // 2) POST importar sin token: 403 token_invalido (gate CSRF).
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/config/importar",
+            "malo",
+            r#"{"schema_version":1}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        // 3) POST importar con Origin externo: 403 origen_bloqueado (CSRF).
+        let (codigo, cuerpo) = post_con_cabeceras(
+            puerto,
+            "/api/config/importar",
+            &[("Origin", "https://evil.example")],
+            TOKEN,
+            r#"{"schema_version":1}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "origen_bloqueado");
+
+        // 4) schema_version inválido: 400 (gate ya superado).
+        let (codigo, _) = post(
+            puerto,
+            "/api/config/importar",
+            TOKEN,
+            r#"{"schema_version":2}"#,
+        )
+        .await;
+        assert_eq!(codigo, 400, "schema_version 2 debe dar 400");
+
+        // 5) Id de tweak desconocido: 400.
+        let (codigo, _) = post(
+            puerto,
+            "/api/config/importar",
+            TOKEN,
+            r#"{"schema_version":1,"tweaks":{"ajuste_fantasma":true}}"#,
+        )
+        .await;
+        assert_eq!(codigo, 400, "id desconocido debe dar 400");
+
+        // 6) Import válido SIN secciones: 200 ok=true y 0 tweaks aplicados
+        //    (no-op: no toca el Registro ni el historial por defecto).
+        let (codigo, cuerpo) = post(puerto, "/api/config/importar", TOKEN, r#"{"schema_version":1}"#).await;
+        assert_eq!(codigo, 200, "import mínimo válido debe dar 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["ok"], true);
+        assert_eq!(valor["ui_prefs_aplicado"], false);
+        assert_eq!(valor["tweaks_aplicados"], 0);
+        assert_eq!(valor["tweaks_omitidos_admin"].as_array().map(|a| a.len()), Some(0));
+        assert_eq!(valor["historial_importado"], false);
     }
 
     /// v2.0.x (bug 1b/7a): GET /api/red/info expone el estado de administrador

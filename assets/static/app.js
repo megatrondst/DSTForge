@@ -1028,6 +1028,46 @@ const I18N={
     salud_healthy:"Saludable",
     salud_warning:"Advertencia",
     salud_unhealthy:"Crítico",
+    // v2.3: configuración y respaldo (export/import .json)
+    cfg_title:"Configuración y respaldo",
+    cfg_sub:"Exporta e importa en un .json versionado tus preferencias de interfaz, los ajustes de Windows y el historial de escaneos.",
+    cfg_exportar_btn:"Exportar configuración (.json)",
+    cfg_importar_btn:"Importar configuración (.json)",
+    cfg_export_ok:"Configuración exportada ({nombre}).",
+    cfg_export_err:"No se pudo exportar la configuración: ",
+    cfg_import_invalid:"El archivo no es una configuración DSTForge válida (se requiere schema_version 1): ",
+    cfg_import_resumen:"Se importará:",
+    cfg_import_ui:"Preferencias de interfaz",
+    cfg_import_tw:"{n} ajuste de Windows§1§{n} ajustes de Windows",
+    cfg_import_tw_aplicados:"{n} ajuste aplicado§1§{n} ajustes aplicados",
+    cfg_import_hist_chk:"Incluir historial de escaneos ({n} registros)",
+    cfg_import_aplicar:"Aplicar importación",
+    cfg_import_cancel:"Descartar",
+    cfg_import_done:"Importación completada. Preferencias de interfaz: {ui} · {tw} · Historial: {hist}.",
+    cfg_si:"sí",
+    cfg_no:"no",
+    cfg_omitidos_admin:"Omitidos por falta de administrador: {lista}. Ejecuta DSTForge como administrador para aplicarlos.",
+    cfg_errores:"Errores: ",
+    // v2.3: perfiles rápidos
+    perfiles_title:"Perfiles rápidos",
+    perfiles_sub:"Conjuntos de ajustes de 1 clic. Cada cambio respalda su estado original exacto: «Restaurar valores originales» revierte el perfil.",
+    perfiles_cargando:"Consultando los perfiles…",
+    perfiles_err:"No se pudo leer los perfiles: ",
+    perfiles_reversibilidad:"Nota: «Restaurar valores originales» devuelve TODOS los ajustes a su estado exacto anterior (según dstforge_tweaks_backup.json).",
+    perfil_gaming:"Gaming",
+    perfil_gaming_desc:"Rendimiento: Modo Juego, HAGS, menos efectos visuales y un Inicio sin sugerencias ni publicidad.",
+    perfil_privacidad:"Privacidad",
+    perfil_privacidad_desc:"Máxima privacidad: telemetría mínima, sin publicidad, sin historial de actividad, sin Copilot ni Recall.",
+    perfil_equilibrado:"Equilibrado",
+    perfil_equilibrado_desc:"Suave y 100% sin administrador: Modo Juego y un Inicio limpio, sin tocar HAGS ni Copilot.",
+    perfil_aplicar:"Aplicar",
+    perfil_aplicando:"Aplicando…",
+    perfil_requiere_admin:"Requiere administrador",
+    perfil_admin_tip:"Algunos ajustes de este perfil escriben directivas en HKLM y requieren ejecutarse como administrador; el resto se aplica igual.",
+    perfil_ya_activos:"{n} de {t} ya activos",
+    perfil_confirmar:"Se aplicará el perfil «{nombre}» ({n} ajustes). Cada cambio respalda su estado original exacto y «Restaurar valores originales» lo revierte.\n\n¿Continuar?",
+    perfil_ok:"Perfil aplicado: {n} ajuste§1§Perfil aplicado: {n} ajustes.",
+    perfil_err:"No se pudo aplicar el perfil: ",
   },
   en:{
     // Topbar / scan
@@ -2003,6 +2043,46 @@ const I18N={
     salud_healthy:"Healthy",
     salud_warning:"Warning",
     salud_unhealthy:"Unhealthy",
+    // v2.3: configuration and backup (export/import .json)
+    cfg_title:"Configuration and backup",
+    cfg_sub:"Export and import your interface preferences, Windows tweaks and scan history in a versioned .json.",
+    cfg_exportar_btn:"Export configuration (.json)",
+    cfg_importar_btn:"Import configuration (.json)",
+    cfg_export_ok:"Configuration exported ({nombre}).",
+    cfg_export_err:"Could not export the configuration: ",
+    cfg_import_invalid:"The file is not a valid DSTForge configuration (schema_version 1 required): ",
+    cfg_import_resumen:"Will be imported:",
+    cfg_import_ui:"Interface preferences",
+    cfg_import_tw:"{n} Windows tweak§1§{n} Windows tweaks",
+    cfg_import_tw_aplicados:"{n} tweak applied§1§{n} tweaks applied",
+    cfg_import_hist_chk:"Include scan history ({n} records)",
+    cfg_import_aplicar:"Apply import",
+    cfg_import_cancel:"Discard",
+    cfg_import_done:"Import completed. Interface preferences: {ui} · {tw} · History: {hist}.",
+    cfg_si:"yes",
+    cfg_no:"no",
+    cfg_omitidos_admin:"Skipped for lack of administrator rights: {lista}. Run DSTForge as administrator to apply them.",
+    cfg_errores:"Errors: ",
+    // v2.3: quick profiles
+    perfiles_title:"Quick profiles",
+    perfiles_sub:"One-click tweak sets. Each change backs up its exact original state: «Restore original values» reverses the profile.",
+    perfiles_cargando:"Loading the profiles…",
+    perfiles_err:"Could not read the profiles: ",
+    perfiles_reversibilidad:"Note: «Restore original values» returns ALL tweaks to their exact previous state (per dstforge_tweaks_backup.json).",
+    perfil_gaming:"Gaming",
+    perfil_gaming_desc:"Performance: Game Mode, HAGS, fewer visual effects and a Start menu without suggestions or ads.",
+    perfil_privacidad:"Privacy",
+    perfil_privacidad_desc:"Maximum privacy: minimal telemetry, no ads, no activity history, no Copilot or Recall.",
+    perfil_equilibrado:"Balanced",
+    perfil_equilibrado_desc:"Gentle and 100% admin-free: Game Mode and a clean Start menu, without touching HAGS or Copilot.",
+    perfil_aplicar:"Apply",
+    perfil_aplicando:"Applying…",
+    perfil_requiere_admin:"Requires administrator",
+    perfil_admin_tip:"Some tweaks in this profile write HKLM policies and require running as administrator; the rest still apply.",
+    perfil_ya_activos:"{n} of {t} already active",
+    perfil_confirmar:"Profile «{nombre}» ({n} tweaks) will be applied. Each change backs up its exact original state and «Restore original values» reverses it.\n\nContinue?",
+    perfil_ok:"Profile applied: {n} tweak§1§Profile applied: {n} tweaks.",
+    perfil_err:"Could not apply the profile: ",
   },
 };
 /// Traducción de `clave` al idioma activo con fallback a ES y a la propia
@@ -6667,7 +6747,12 @@ const AJUSTES={estado:null,cargandoEstado:false,restauracion:null,cargandoRest:f
   // restauración»). Antes un único AJUSTES.msg se pintaba duplicado en las
   // tarjetas de energía y de tweaks.
   msgEnergia:null,msgTweaks:null,msgRest:null,descPunto:"",pollTimer:null,pollActivo:false,
-  ocupadoEnergia:null,ocupadoTweak:null,ocupadoRestaurar:false};
+  ocupadoEnergia:null,ocupadoTweak:null,ocupadoRestaurar:false,
+  // v2.3: perfiles rápidos (catálogo del backend) y exportar/importar
+  // configuración (.json). importVista: {datos, incluirHist} del archivo
+  // elegido pendiente de confirmar; ocupadoPerfil/ocupadoImport evitan dobles clics.
+  msgConfig:null,msgPerfiles:null,perfiles:null,cargandoPerfiles:false,
+  ocupadoPerfil:null,importVista:null,ocupadoImport:false};
 // v1.7.0: limpiador opcional de bloatware AppX (catálogo CERRADO del
 // backend). data:null = aún no se ha pulsado «Comprobar instaladas»; se
 // carga solo a petición (Get-AppxPackage es costoso), nunca automáticamente.
@@ -6679,14 +6764,17 @@ function renderAjustes(){
   const cont=$("contenido");
   cont.appendChild(renderAjustesEnergia());
   cont.appendChild(renderAjustesRestauracion());
+  cont.appendChild(renderAjustesPerfiles());
   cont.appendChild(renderAjustesTweaks());
   cont.appendChild(renderAjustesBloatware());
+  cont.appendChild(renderAjustesConfig());
   cont.appendChild(renderAjustesDatos());
   // Carga diferida: solo si aún no se han cargado (evita repetir peticiones
   // al re-renderizar tras una acción). Los errores se guardan en el propio
   // estado: no producen bucles de reintento.
   if(!AJUSTES.estado&&!AJUSTES.cargandoEstado)cargarAjustesEstado();
   if(!AJUSTES.restauracion&&!AJUSTES.cargandoRest)cargarRestauracion();
+  if(!AJUSTES.perfiles&&!AJUSTES.cargandoPerfiles)cargarPerfiles();
   if(!DATOS.info&&!DATOS.cargando)cargarDatosInfo();
   // Si quedaba una creación de punto en curso (p. ej. tras recargar la
   // página), se retoma el sondeo automáticamente.
@@ -6695,6 +6783,7 @@ function renderAjustes(){
 function alAbrirAjustes(){
   if(!AJUSTES.estado&&!AJUSTES.cargandoEstado)cargarAjustesEstado();
   if(!AJUSTES.restauracion&&!AJUSTES.cargandoRest)cargarRestauracion();
+  if(!AJUSTES.perfiles&&!AJUSTES.cargandoPerfiles)cargarPerfiles();
   if(!DATOS.info&&!DATOS.cargando)cargarDatosInfo();
 }
 async function cargarAjustesEstado(){
@@ -7263,6 +7352,319 @@ async function reiniciarExplorerAjustes(btn){
   }finally{
     SISTEMA.ocupadoRescate=null;
     if(TAB==="ajustes")renderTabs();
+  }
+}
+
+// ---- v2.3: Tarjeta «Perfiles rápidos» (conjuntos reversibles de 1 clic) ----
+// El catálogo CERRADO vive en el backend (PERFILES sobre TWEAKS): cada
+// cambio se aplica vía toggle_tweak (respaldo automático) y «Restaurar
+// valores originales» revierte el perfil desde dstforge_tweaks_backup.json.
+async function cargarPerfiles(){
+  if(AJUSTES.cargandoPerfiles)return; // ya hay una consulta en curso
+  AJUSTES.cargandoPerfiles=true;
+  try{
+    AJUSTES.perfiles=await apiGet("/api/ajustes/perfiles",60000);
+  }catch(err){
+    AJUSTES.perfiles={ok:false,perfiles:[],error:String(err&&err.message?err.message:err)};
+  }finally{
+    AJUSTES.cargandoPerfiles=false;
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
+  }
+}
+function renderAjustesPerfiles(){
+  const t=document.createElement("section");
+  t.className="tarjeta solo-avanzado"; t.id="ajustesPerfilesTarjeta";
+  const cab=document.createElement("div"); cab.className="sistema-cab";
+  const izq=document.createElement("div"); izq.className="sistema-cab-izq";
+  const h2=document.createElement("h2"); h2.textContent=TR("perfiles_title");
+  izq.appendChild(h2);
+  const der=document.createElement("div"); der.className="sistema-cab-der";
+  const bRest=document.createElement("button"); bRest.className="btn btn-mini";
+  bRest.id="btnRestaurarTodosPerfiles";
+  bRest.textContent=TR("restaurar_valores_originales");
+  bRest.title=TR("devuelve_todos_los_ajustes_al_estado_exacto_ante");
+  bRest.disabled=AJUSTES.ocupadoRestaurar||AJUSTES.ocupadoTweak!=null||AJUSTES.ocupadoPerfil!=null;
+  // Enlace al restaurar ya existente (mismo flujo y confirmación que tweaks).
+  bRest.addEventListener("click",()=>restaurarTweaks(bRest));
+  der.appendChild(bRest);
+  cab.appendChild(izq); cab.appendChild(der);
+  t.appendChild(cab);
+  const sub=document.createElement("div"); sub.className="subtitulo";
+  sub.textContent=TR("perfiles_sub"); t.appendChild(sub);
+  if(AJUSTES.msgPerfiles){
+    const m=document.createElement("div");
+    m.className="sistema-estado"+(AJUSTES.msgPerfiles.charAt(0)==="⚠"?" error":"");
+    m.textContent=AJUSTES.msgPerfiles; t.appendChild(m);
+  }
+  const datos=AJUSTES.perfiles;
+  if(AJUSTES.cargandoPerfiles&&!datos){
+    const p=document.createElement("div"); p.className="subtitulo";
+    p.textContent=TR("perfiles_cargando"); t.appendChild(p);
+    return t;
+  }
+  if(!datos||datos.ok===false){
+    const p=document.createElement("div"); p.className="sistema-estado error";
+    p.textContent=TR("perfiles_err")+((datos&&datos.error)||TR("error_desconocido"));
+    t.appendChild(p); return t;
+  }
+  const grid=document.createElement("div"); grid.className="perfiles-grid";
+  for(const perfil of datos.perfiles||[]){
+    grid.appendChild(renderTarjetaPerfil(perfil));
+  }
+  t.appendChild(grid);
+  const nota=document.createElement("div"); nota.className="sistema-aviso";
+  nota.style.marginTop="10px";
+  nota.textContent=TR("perfiles_reversibilidad");
+  t.appendChild(nota);
+  return t;
+}
+function renderTarjetaPerfil(perfil){
+  const c=document.createElement("div"); c.className="perfil-card";
+  const cabP=document.createElement("div"); cabP.className="perfil-cab";
+  const nom=document.createElement("div"); nom.className="perfil-nombre";
+  nom.textContent=TR(perfil.nombre_i18n||perfil.id);
+  cabP.appendChild(nom);
+  if(perfil.requieren_admin>0){
+    const b=document.createElement("span"); b.className="badge badge-warn";
+    b.textContent=TR("perfil_requiere_admin");
+    b.title=TR("perfil_admin_tip");
+    cabP.appendChild(b);
+  }
+  c.appendChild(cabP);
+  const desc=document.createElement("div"); desc.className="perfil-desc";
+  desc.textContent=TR(perfil.descripcion_i18n||"");
+  c.appendChild(desc);
+  const st=document.createElement("div"); st.className="perfil-estado";
+  st.textContent=TR("perfil_ya_activos",{n:perfil.ya_activos||0,t:perfil.total||0});
+  c.appendChild(st);
+  const ul=document.createElement("div"); ul.className="perfil-ajustes";
+  for(const a of perfil.ajustes||[]){
+    const fila=document.createElement("div"); fila.className="perfil-fila";
+    const cumplido=(a.activo_actual===!!a.activar);
+    const marca=document.createElement("span");
+    marca.className="perfil-marca"+(cumplido?" ok":"");
+    marca.textContent=cumplido?"\u2713":"\u25cb";
+    fila.appendChild(marca);
+    const nomTw=document.createElement("span"); nomTw.className="perfil-tw";
+    // Título traducido del estado de tweaks si ya está cargado; si no, el id.
+    const tw=((AJUSTES.estado&&AJUSTES.estado.tweaks)||[]).find(x=>x&&x.id===a.id);
+    nomTw.textContent=(tw&&tw.titulo)||a.id;
+    nomTw.title=(a.activar?TR("activar"):TR("desactivar"))+
+      (a.requiere_admin?" — "+TR("perfil_requiere_admin"):"");
+    fila.appendChild(nomTw);
+    ul.appendChild(fila);
+  }
+  c.appendChild(ul);
+  const btn=document.createElement("button"); btn.className="btn btn-mini primario";
+  btn.id="btnPerfil"+String(perfil.id);
+  btn.textContent=AJUSTES.ocupadoPerfil===perfil.id?TR("perfil_aplicando"):TR("perfil_aplicar");
+  btn.disabled=AJUSTES.ocupadoPerfil!=null||AJUSTES.ocupadoTweak!=null||AJUSTES.ocupadoRestaurar;
+  btn.addEventListener("click",()=>aplicarPerfil(perfil.id));
+  c.appendChild(btn);
+  return c;
+}
+async function aplicarPerfil(id){
+  if(AJUSTES.ocupadoPerfil||AJUSTES.ocupadoTweak||AJUSTES.ocupadoRestaurar)return;
+  const p=((AJUSTES.perfiles&&AJUSTES.perfiles.perfiles)||[]).find(x=>x&&x.id===id);
+  const nombre=p?TR(p.nombre_i18n||id):id;
+  if(!window.confirm(TR("perfil_confirmar",{nombre,n:(p&&p.total)||"?"})))return;
+  AJUSTES.ocupadoPerfil=id;
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
+  try{
+    const r=await api("/api/ajustes/perfiles/aplicar",{id});
+    let msg=(r.ok?"\u2713 ":TR("k"))+TR("perfil_ok",{n:r.aplicados||0});
+    const omit=(r.omitidos_admin)||[];
+    if(omit.length)msg+=" "+TR("cfg_omitidos_admin",{lista:omit.join(", ")});
+    const errs=(r.errores)||[];
+    if(errs.length)msg+=" "+TR("cfg_errores")+errs.join("; ");
+    AJUSTES.msgPerfiles=msg;
+    // Refresco del estado real: tweaks y perfiles (perfiles=null dispara la
+    // recarga diferida del render).
+    AJUSTES.perfiles=null;
+    await cargarAjustesEstado();
+  }catch(err){
+    AJUSTES.msgPerfiles=TR("k")+TR("perfil_err")+String(err&&err.message?err.message:err);
+    AJUSTES.perfiles=null;
+  }finally{
+    AJUSTES.ocupadoPerfil=null;
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+  }
+}
+
+// ---- v2.3: Tarjeta «Configuración y respaldo» (export/import .json) --------
+// Export: GET /api/config/exportar (JSON versionado schema_version 1) →
+// descarga dstforge_config.json. Import: selección de archivo + resumen con
+// checkbox opcional de historial → POST /api/config/importar con flags.
+async function exportarConfig(btn){
+  if(btn){ btn.disabled=true; btn.textContent=TR("prog_exportando"); }
+  try{
+    const r=await fetch("/api/config/exportar");
+    if(!r.ok){
+      let mensaje="HTTP "+r.status;
+      try{ const j=JSON.parse(await r.text()); if(j&&j.error)mensaje=j.error; }
+      catch(e){ /* respuesta no JSON: se usa el mensaje genérico */ }
+      throw new Error(mensaje);
+    }
+    const datos=await r.json();
+    const blob=new Blob([JSON.stringify(datos,null,2)],{type:"application/json"});
+    const nombre="dstforge_config.json";
+    const a=document.createElement("a");
+    if(typeof URL!=="undefined"&&URL.createObjectURL)a.href=URL.createObjectURL(blob);
+    a.download=nombre;
+    document.body.appendChild(a); a.click();
+    if(a.remove)a.remove();
+    if(typeof URL!=="undefined"&&URL.revokeObjectURL&&a.href){
+      const href=a.href;
+      setTimeout(()=>{ try{ URL.revokeObjectURL(href); }catch(e){} },2000);
+    }
+    AJUSTES.msgConfig="\u2713 "+TR("cfg_export_ok",{nombre});
+  }catch(err){
+    AJUSTES.msgConfig=TR("k")+TR("cfg_export_err")+String(err&&err.message?err.message:err);
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent=TR("cfg_exportar_btn"); }
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
+  }
+}
+function renderAjustesConfig(){
+  const t=document.createElement("section");
+  t.className="tarjeta"; t.id="ajustesConfigTarjeta";
+  const h2=document.createElement("h2"); h2.textContent=TR("cfg_title");
+  t.appendChild(h2);
+  const sub=document.createElement("div"); sub.className="subtitulo";
+  sub.textContent=TR("cfg_sub"); t.appendChild(sub);
+  if(AJUSTES.msgConfig){
+    const m=document.createElement("div");
+    m.className="sistema-estado"+(AJUSTES.msgConfig.charAt(0)==="⚠"?" error":"");
+    m.textContent=AJUSTES.msgConfig; t.appendChild(m);
+  }
+  if(AJUSTES.importVista){ t.appendChild(renderPreviewImportacion()); return t; }
+  const botones=document.createElement("div"); botones.className="barra-seleccion";
+  botones.style.justifyContent="flex-start";
+  const bExp=document.createElement("button"); bExp.className="btn btn-mini";
+  bExp.id="btnExportarConfig"; bExp.textContent=TR("cfg_exportar_btn");
+  bExp.disabled=AJUSTES.ocupadoImport;
+  bExp.addEventListener("click",()=>exportarConfig(bExp));
+  const bImp=document.createElement("button"); bImp.className="btn btn-mini";
+  bImp.id="btnImportarConfig"; bImp.textContent=TR("cfg_importar_btn");
+  bImp.disabled=AJUSTES.ocupadoImport;
+  bImp.addEventListener("click",()=>seleccionarArchivoImportar());
+  botones.appendChild(bExp); botones.appendChild(bImp);
+  t.appendChild(botones);
+  return t;
+}
+function seleccionarArchivoImportar(){
+  const inp=document.createElement("input");
+  inp.type="file"; inp.accept=".json";
+  inp.id="importConfigArchivo";
+  inp.style.display="none";
+  inp.addEventListener("change",()=>leerArchivoImportar(inp));
+  document.body.appendChild(inp);
+  inp.click();
+}
+async function leerArchivoImportar(inp){
+  const archivo=inp.files&&inp.files[0];
+  if(inp.parentNode)inp.parentNode.removeChild(inp);
+  if(!archivo)return;
+  let datos;
+  try{ datos=JSON.parse(await archivo.text()); }
+  catch(e){
+    AJUSTES.msgConfig=TR("k")+TR("cfg_import_invalid")+String(e&&e.message?e.message:e);
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e2){ /* idem */ }
+    return;
+  }
+  // Validación estricta mínima en el cliente: el backend vuelve a validar.
+  if(!datos||typeof datos!=="object"||Array.isArray(datos)||datos.schema_version!==1){
+    AJUSTES.msgConfig=TR("k")+TR("cfg_import_invalid")+"schema_version 1";
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e2){ /* idem */ }
+    return;
+  }
+  AJUSTES.importVista={datos,incluirHist:false};
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+}
+function renderPreviewImportacion(){
+  const v=AJUSTES.importVista;
+  const wrap=document.createElement("div"); wrap.className="import-preview";
+  const tit=document.createElement("div"); tit.className="import-preview-titulo";
+  tit.textContent=TR("cfg_import_resumen"); wrap.appendChild(tit);
+  const ul=document.createElement("div");
+  const item=(s)=>{
+    const d=document.createElement("div"); d.className="import-item";
+    d.textContent="\u2022 "+s; ul.appendChild(d);
+  };
+  if(v.datos.ui_prefs&&typeof v.datos.ui_prefs==="object")item(TR("cfg_import_ui"));
+  const tw=v.datos.tweaks&&typeof v.datos.tweaks==="object"&&!Array.isArray(v.datos.tweaks)
+    ?Object.keys(v.datos.tweaks):[];
+  if(tw.length)item(TRP("cfg_import_tw",tw.length,{n:tw.length}));
+  const hist=Array.isArray(v.datos.historial)?v.datos.historial
+    :(v.datos.historial&&typeof v.datos.historial==="object"?v.datos.historial:null);
+  wrap.appendChild(ul);
+  if(hist){
+    // Checkbox OPCIONAL: el historial no se pisa sin querer (default del
+    // backend: aplicar_historial=false).
+    const lab=document.createElement("label"); lab.className="sel-todo";
+    lab.style.marginTop="6px";
+    const chk=document.createElement("input"); chk.type="checkbox";
+    chk.className="chk-seguro"; chk.id="importIncluirHistorial";
+    chk.checked=!!v.incluirHist;
+    chk.addEventListener("change",()=>{ v.incluirHist=chk.checked; });
+    lab.appendChild(chk);
+    const txt=document.createElement("span");
+    txt.textContent=TR("cfg_import_hist_chk",{n:Array.isArray(hist)?hist.length:0});
+    lab.appendChild(txt);
+    wrap.appendChild(lab);
+  }
+  const botones=document.createElement("div"); botones.className="barra-seleccion";
+  botones.style.justifyContent="flex-start";
+  const bOk=document.createElement("button"); bOk.className="btn btn-mini primario";
+  bOk.id="btnImportarAplicar";
+  bOk.textContent=AJUSTES.ocupadoImport?TR("aplicando"):TR("cfg_import_aplicar");
+  bOk.disabled=AJUSTES.ocupadoImport;
+  bOk.addEventListener("click",()=>aplicarImport());
+  const bNo=document.createElement("button"); bNo.className="btn btn-mini";
+  bNo.id="btnImportarDescartar"; bNo.textContent=TR("cfg_import_cancel");
+  bNo.disabled=AJUSTES.ocupadoImport;
+  bNo.addEventListener("click",()=>{
+    AJUSTES.importVista=null;
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+  });
+  botones.appendChild(bOk); botones.appendChild(bNo);
+  wrap.appendChild(botones);
+  return wrap;
+}
+async function aplicarImport(){
+  const v=AJUSTES.importVista;
+  if(!v||AJUSTES.ocupadoImport)return;
+  AJUSTES.ocupadoImport=true;
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
+  try{
+    const cuerpo=Object.assign({},v.datos,{
+      aplicar_ui_prefs:true,
+      aplicar_tweaks:true,
+      aplicar_historial:!!v.incluirHist
+    });
+    const r=await api("/api/config/importar",cuerpo);
+    let msg=(r.ok?"\u2713 ":TR("k"))+TR("cfg_import_done",{
+      ui:r.ui_prefs_aplicado?TR("cfg_si"):TR("cfg_no"),
+      tw:TRP("cfg_import_tw_aplicados",r.tweaks_aplicados||0,{n:r.tweaks_aplicados||0}),
+      hist:r.historial_importado?TR("cfg_si"):TR("cfg_no")
+    });
+    const omit=(r.tweaks_omitidos_admin)||[];
+    if(omit.length)msg+=" "+TR("cfg_omitidos_admin",{lista:omit.join(", ")});
+    const errs=(r.errores)||[];
+    if(errs.length)msg+=" "+TR("cfg_errores")+errs.join("; ");
+    AJUSTES.msgConfig=msg;
+    AJUSTES.importVista=null;
+    // Sincroniza las preferencias locales y la UI viva (idioma, tema…).
+    try{ await cargarPreferencias(); aplicarPreferenciasUI(); }catch(e){ /* cosmético */ }
+    // Refresco del estado real: tweaks y perfiles.
+    AJUSTES.perfiles=null;
+    await cargarAjustesEstado();
+  }catch(err){
+    AJUSTES.msgConfig=TR("k")+String(err&&err.message?err.message:err);
+    AJUSTES.importVista=null;
+  }finally{
+    AJUSTES.ocupadoImport=false;
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
   }
 }
 

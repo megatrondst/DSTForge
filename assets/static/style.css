@@ -709,3 +709,25 @@ body.sin-transparencia .btn-opciones{background:#111b2e;border-color:#243452}
 body.sin-transparencia .popover-opciones{background:#0e1729;border-color:#243452;box-shadow:0 14px 40px rgba(0,0,0,.6)}
 body.sin-transparencia .interruptor-pista{background:#162238;border-color:#243452}
 body.sin-transparencia .progreso{background:#0e1729;border-bottom-color:#243452}
+
+/* ---- v2.3: perfiles rápidos y configuración (.json) ----------------------
+   Reutilizan la paleta azul de las tarjetas; en modo sin-transparencia el
+   fondo sólido se aplica con las mismas reglas (.perfil-card/.import-preview
+   comparten el patrón .disco/.tarjeta). */
+.perfiles-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:4px}
+.perfil-card{background:rgba(11,23,44,.5);border:1px solid rgba(130,180,255,.16);border-radius:11px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.perfil-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.perfil-nombre{font-weight:600;font-size:13.5px}
+.perfil-desc{color:#9fb3c8;font-size:12px}
+.perfil-estado{color:#8b93a1;font-size:11.5px}
+.perfil-ajustes{display:flex;flex-direction:column;gap:3px}
+.perfil-fila{display:flex;align-items:center;gap:7px;font-size:12px;color:#c7ced9;min-width:0}
+.perfil-marca{width:14px;text-align:center;flex:none;color:#8b93a1}
+.perfil-marca.ok{color:#7fe3a0}
+.perfil-tw{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.perfil-card .btn{margin-top:2px;align-self:flex-start}
+.import-preview{border:1px solid rgba(130,180,255,.2);border-radius:11px;padding:12px 14px;margin-top:6px;background:rgba(11,23,44,.4)}
+.import-preview-titulo{font-weight:600;font-size:13px;margin-bottom:6px}
+.import-item{font-size:12.5px;color:#c7ced9;padding:2px 0}
+body.sin-transparencia .perfil-card,
+body.sin-transparencia .import-preview{background:#162238;border-color:#243452}

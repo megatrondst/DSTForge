@@ -2273,6 +2273,454 @@ pub async fn api_tweaks_restaurar_todo(
     }
 }
 
+// ---------------------------------------------------------------------------
+// v2.3: perfiles reversibles de 1 clic (catálogo CERRADO sobre TWEAKS)
+// ---------------------------------------------------------------------------
+// Criterio de diseño: cada perfil solo FIJA estados explícitos de tweaks del
+// catálogo (nunca toca los no listados, así aplicar un perfil jamás fuerza
+// un rechazo no deseado); cada cambio pasa por `toggle_tweak`, que respalda
+// el estado original exacto antes del primer cambio, de modo que
+// «Restaurar todo» (dstforge_tweaks_backup.json) revierte el perfil entero.
+// Criterio documentado para «gaming»: NO se toca `desactivar_copilot` —
+// ocultar Copilot es una decisión personal ajena al rendimiento y fijarlo a
+// false escribiría un valor que quizá no existía. «equilibrado» es el perfil
+// suave: 100% HKCU, sin admin, sin tocar HAGS, efectos visuales ni Copilot.
+
+/// Un cambio de perfil: id del tweak (debe existir en TWEAKS) + estado a fijar.
+struct CambioPerfil {
+    id: &'static str,
+    activar: bool,
+}
+
+/// Perfil rápido: conjunto cerrado de cambios aplicables con un clic.
+/// Las etiquetas viven en el frontend (claves i18n ES/EN) para mantener la
+/// paridad exacta de la interfaz.
+struct Perfil {
+    id: &'static str,
+    nombre_i18n: &'static str,
+    descripcion_i18n: &'static str,
+    cambios: &'static [CambioPerfil],
+}
+
+/// Catálogo CERRADO de perfiles (solo ids válidos de TWEAKS).
+const PERFILES: &[Perfil] = &[
+    Perfil {
+        id: "gaming",
+        nombre_i18n: "perfil_gaming",
+        descripcion_i18n: "perfil_gaming_desc",
+        cambios: &[
+            CambioPerfil { id: "modo_juego", activar: true },
+            CambioPerfil { id: "hags", activar: true },
+            CambioPerfil { id: "reducir_efectos_visuales", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+        ],
+    },
+    Perfil {
+        id: "privacidad",
+        nombre_i18n: "perfil_privacidad",
+        descripcion_i18n: "perfil_privacidad_desc",
+        cambios: &[
+            CambioPerfil { id: "telemetria_basica", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+            CambioPerfil { id: "sin_historial_actividad", activar: true },
+            CambioPerfil { id: "desactivar_copilot", activar: true },
+            CambioPerfil { id: "desactivar_recall", activar: true },
+        ],
+    },
+    // Perfil suave: 100% HKCU (sin admin), sin tocar HAGS, efectos visuales
+    // ni Copilot (criterio documentado arriba).
+    Perfil {
+        id: "equilibrado",
+        nombre_i18n: "perfil_equilibrado",
+        descripcion_i18n: "perfil_equilibrado_desc",
+        cambios: &[
+            CambioPerfil { id: "modo_juego", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+        ],
+    },
+];
+
+/// `GET /api/ajustes/perfiles`: catálogo de perfiles con sus cambios, cuáles
+/// requieren admin y cuántos ajustes ya están activos (según estado actual).
+pub async fn api_ajustes_perfiles() -> Response {
+    let estado = match api_common::bloqueante(estado_tweaks).await {
+        Ok(v) => v,
+        Err(e) => {
+            return api_common::json_error(500, &format!("No se pudo leer el estado de los ajustes: {e}"));
+        }
+    };
+    let admin = config::es_admin();
+    let perfiles: Vec<Value> = PERFILES
+        .iter()
+        .map(|perfil| {
+            let mut ajustes = Vec::new();
+            let mut ya_activos = 0usize;
+            let mut requieren_admin = 0usize;
+            for cambio in perfil.cambios {
+                let activo_actual = estado
+                    .iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(cambio.id))
+                    .and_then(|t| t.get("activado").and_then(Value::as_bool))
+                    .unwrap_or(false);
+                if activo_actual {
+                    ya_activos += 1;
+                }
+                let req_admin = tweak_requiere_admin(cambio.id);
+                if req_admin {
+                    requieren_admin += 1;
+                }
+                ajustes.push(json!({
+                    "id": cambio.id,
+                    "activar": cambio.activar,
+                    "requiere_admin": req_admin,
+                    "activo_actual": activo_actual,
+                }));
+            }
+            json!({
+                "id": perfil.id,
+                "nombre_i18n": perfil.nombre_i18n,
+                "descripcion_i18n": perfil.descripcion_i18n,
+                "ajustes": ajustes,
+                "total": perfil.cambios.len(),
+                "requieren_admin": requieren_admin,
+                "ya_activos": ya_activos,
+            })
+        })
+        .collect();
+    api_common::json_resp(json!({
+        "ok": true,
+        "perfiles": perfiles,
+        "admin": admin,
+        // Reversibilidad: «Restaurar todo» revierte cualquier perfil aplicado
+        // desde dstforge_tweaks_backup.json.
+        "reversible": true,
+    }))
+}
+
+/// `POST /api/ajustes/perfiles/aplicar` `{id}`: aplica el perfil vía
+/// `toggle_tweak` (respaldo automático por tweak). Los tweaks que exigen
+/// admin sin elevación se OMITEN (omitidos_admin con aviso) sin bloquear el
+/// resto del perfil. Perfil inexistente → 400.
+pub async fn api_ajustes_perfiles_aplicar(
+    State(estado): State<std::sync::Arc<crate::server::EstadoServidor>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
+        return resp;
+    }
+    let valor = api_common::cuerpo_json(&body);
+    let perfil_id = valor
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let Some(perfil) = PERFILES.iter().find(|p| p.id == perfil_id) else {
+        let cortado: String = perfil_id.chars().take(80).collect();
+        return api_common::json_error(400, &format!("Perfil desconocido: {cortado}"));
+    };
+    let admin = config::es_admin();
+    let cambios: Vec<(&str, bool)> = perfil
+        .cambios
+        .iter()
+        .map(|c| (c.id, c.activar))
+        .collect();
+    let (aplicados, omitidos_admin, errores) =
+        match api_common::bloqueante(move || {
+            let mut aplicados = 0usize;
+            let mut omitidos: Vec<String> = Vec::new();
+            let mut errs: Vec<String> = Vec::new();
+            for (id, activar) in cambios {
+                if tweak_requiere_admin(id) && !admin {
+                    omitidos.push(id.to_string());
+                    continue;
+                }
+                let (ok, mensaje) = toggle_tweak(id, activar);
+                if ok {
+                    aplicados += 1;
+                } else {
+                    errs.push(format!("{id}: {mensaje}"));
+                }
+            }
+            (aplicados, omitidos, errs)
+        })
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => (0, Vec::new(), vec![format!("No se pudo aplicar el perfil: {e}")]),
+        };
+    let mut mensaje = format!("Perfil «{perfil_id}» aplicado ({aplicados} ajustes).");
+    if !omitidos_admin.is_empty() {
+        mensaje.push_str(&format!(
+            " Omitidos por falta de administrador: {} (ejecuta DSTForge como administrador para aplicarlos).",
+            omitidos_admin.join(", ")
+        ));
+    }
+    if !errores.is_empty() {
+        mensaje.push_str(&format!(" Errores: {}", errores.join("; ")));
+    }
+    let marca = api_common::marca_local();
+    api_common::escribir_log(&[
+        format!("=== Ajustes {marca} — Perfiles ==="),
+        format!(
+            "[{marca}] {} | {} | aplicados={aplicados} omitidos_admin={}",
+            if errores.is_empty() { "PERFIL" } else { "PERFIL_CON_ERRORES" },
+            perfil_id,
+            omitidos_admin.len()
+        ),
+    ]);
+    api_common::json_resp(json!({
+        "ok": errores.is_empty(),
+        "perfil": perfil_id,
+        "aplicados": aplicados,
+        "omitidos_admin": omitidos_admin,
+        "errores": errores,
+        "mensaje": mensaje,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// v2.3: exportar/importar configuración (.json) versionado
+// ---------------------------------------------------------------------------
+// Formato versionado y ESTRICTO: solo se acepta `schema_version == 1`, el
+// cuerpo se acota en tamaño y los tweaks deben ser ids del catálogo CERRADO
+// TWEAKS con valores booleanos. Los tweaks se aplican vía `toggle_tweak`
+// (respeta el respaldo automático previo); los que exigen HKLM se OMITEN
+// (no fallan el lote) cuando la instancia no está elevada.
+
+/// Versión del formato de configuración exportado (la importación solo
+/// acepta esta; cualquier otra versión se rechaza con 400).
+const CONFIG_SCHEMA_VERSION: i64 = 1;
+
+/// Tamaño máximo del cuerpo de importación (2 MiB): sobra para
+/// preferencias + tweaks + historial y acota cuerpos enormes.
+const CONFIG_IMPORT_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// Construye el JSON de exportación versionado (PURA y testeable):
+/// `{schema_version, app, exportado_en, ui_prefs, tweaks, historial}`.
+/// `tweaks` es un mapa `id -> bool` SOLO con ids del catálogo cerrado
+/// (según lo que devuelve `estado_tweaks()`); `historial` pasa tal cual
+/// (None → null, solo lectura del archivo existente).
+fn construir_config_export(
+    prefs: &Value,
+    estado: &[Value],
+    historial: Option<&Value>,
+    exportado_en: &str,
+) -> Value {
+    let mut tweaks = serde_json::Map::new();
+    for tw in estado {
+        let id = tw.get("id").and_then(Value::as_str).unwrap_or("");
+        let activado = tw.get("activado").and_then(Value::as_bool);
+        if let (Some(activado), true) = (activado, TWEAKS.iter().any(|t| t.id == id)) {
+            tweaks.insert(id.to_string(), json!(activado));
+        }
+    }
+    json!({
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "app": "dstforge",
+        "exportado_en": exportado_en,
+        "ui_prefs": prefs,
+        "tweaks": tweaks,
+        "historial": historial.cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Plan de importación resultante de la validación estricta (PURA y
+/// testeable): solo contiene las secciones que los flags activan.
+struct PlanImport {
+    /// Objeto `ui_prefs` validado contra el catálogo estricto de UiPrefs.
+    ui_prefs: Option<Value>,
+    /// Pares (id, activar) ya filtrados contra el catálogo cerrado TWEAKS.
+    tweaks: Vec<(String, bool)>,
+    /// Contenido de historial a persistir (array u objeto).
+    historial: Option<Value>,
+}
+
+/// Valida estrictamente el cuerpo de importación: `schema_version` debe ser
+/// 1, los flags `aplicar_ui_prefs`/`aplicar_tweaks`/`aplicar_historial` son
+/// booleanos opcionales (defaults true/true/FALSE: el historial NO se pisa
+/// sin querer), cada clave de `tweaks` debe existir en TWEAKS con valor bool
+/// y `ui_prefs` se valida con el validador estricto de `ui_prefs::actualizar`.
+/// Cualquier fallo devuelve `Err(mensaje)` que el handler traduce a 400.
+fn validar_config_import(valor: &Value) -> Result<PlanImport, String> {
+    let obj = valor
+        .as_object()
+        .ok_or("El cuerpo debe ser un objeto JSON de configuración versionado")?;
+    match obj.get("schema_version").and_then(Value::as_i64) {
+        Some(CONFIG_SCHEMA_VERSION) => {}
+        _ => return Err("schema_version debe ser 1".to_string()),
+    }
+    // Flags opcionales: presentes deben ser bool; ausentes usan defaults.
+    let flag = |nombre: &str, por_defecto: bool| -> Result<bool, String> {
+        match obj.get(nombre) {
+            None => Ok(por_defecto),
+            Some(v) if v.is_boolean() => Ok(v.as_bool().unwrap_or(por_defecto)),
+            Some(_) => Err(format!("{nombre} debe ser true o false")),
+        }
+    };
+    let aplicar_ui = flag("aplicar_ui_prefs", true)?;
+    let aplicar_tw = flag("aplicar_tweaks", true)?;
+    let aplicar_hist = flag("aplicar_historial", false)?;
+
+    let mut ui_prefs = None;
+    if aplicar_ui {
+        if let Some(vp) = obj.get("ui_prefs") {
+            // Validación estricta reutilizando el validador de
+            // ui_prefs::actualizar sobre un borrador (no se muta el real).
+            let mut scratch = crate::ui_prefs::UiPrefs::default();
+            crate::ui_prefs::actualizar(&mut scratch, vp)?;
+            ui_prefs = Some(vp.clone());
+        }
+    }
+    let mut tweaks = Vec::new();
+    if aplicar_tw {
+        if let Some(vt) = obj.get("tweaks") {
+            let mapa = vt.as_object().ok_or("«tweaks» debe ser un objeto {id: bool}")?;
+            for (id, v) in mapa {
+                if !TWEAKS.iter().any(|t| t.id == id.as_str()) {
+                    let cortado: String = id.chars().take(80).collect();
+                    return Err(format!("Ajuste desconocido: {cortado}"));
+                }
+                match v.as_bool() {
+                    Some(b) => tweaks.push((id.clone(), b)),
+                    None => return Err(format!("El valor de «{id}» debe ser true o false")),
+                }
+            }
+        }
+    }
+    let mut historial = None;
+    if aplicar_hist {
+        if let Some(vh) = obj.get("historial") {
+            if vh.is_array() || vh.is_object() {
+                historial = Some(vh.clone());
+            } else if !vh.is_null() {
+                return Err("«historial» debe ser un array u objeto".to_string());
+            }
+        }
+    }
+    Ok(PlanImport {
+        ui_prefs,
+        tweaks,
+        historial,
+    })
+}
+
+/// `GET /api/config/exportar`: configuración versionada (solo lectura):
+/// las 6 preferencias de interfaz, el mapa `id -> bool` de los tweaks del
+/// catálogo según su estado actual y el contenido de dstforge_history.json
+/// (null si no existe). Nunca escribe nada.
+pub async fn api_config_exportar() -> Response {
+    let prefs = serde_json::to_value(crate::ui_prefs::cargar()).unwrap_or_else(|_| json!({}));
+    let estado = match api_common::bloqueante(estado_tweaks).await {
+        Ok(v) => v,
+        Err(e) => {
+            return api_common::json_error(500, &format!("No se pudo leer el estado de los ajustes: {e}"));
+        }
+    };
+    // Historial: solo lectura del archivo crudo (null si ausente/corrupto).
+    let historial = std::fs::read_to_string(config::ruta_historial())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    api_common::json_resp(construir_config_export(
+        &prefs,
+        &estado,
+        historial.as_ref(),
+        &api_common::marca_local(),
+    ))
+}
+
+/// `POST /api/config/importar`: aplica la configuración versionada según los
+/// flags del cuerpo (`aplicar_ui_prefs`/`aplicar_tweaks`/`aplicar_historial`,
+/// defaults true/true/false). Los tweaks se aplican vía `toggle_tweak`
+/// (respecta el respaldo automático); los que requieren admin sin elevación
+/// se OMITEN y se reportan en `omitidos_admin` (el resto del lote sigue).
+/// Devuelve `{ok, ui_prefs_aplicado, tweaks_aplicados, tweaks_omitidos_admin,
+/// errores, historial_importado}`.
+pub async fn api_config_importar(
+    State(estado): State<std::sync::Arc<crate::server::EstadoServidor>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
+        return resp;
+    }
+    if body.len() > CONFIG_IMPORT_MAX_BYTES {
+        return api_common::json_error(
+            400,
+            "La configuración supera el tamaño máximo permitido (2 MiB)",
+        );
+    }
+    let valor: Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(_) => return api_common::json_error(400, "El cuerpo debe ser un JSON válido"),
+    };
+    let plan = match validar_config_import(&valor) {
+        Ok(p) => p,
+        Err(mensaje) => return api_common::json_error(400, &mensaje),
+    };
+
+    // Preferencias de interfaz: validación estricta ya hecha; se aplican y
+    // persisten de forma atómica (escritura rápida, sin PowerShell).
+    let mut ui_prefs_aplicado = false;
+    if let Some(vp) = &plan.ui_prefs {
+        let mut prefs = crate::ui_prefs::cargar();
+        if crate::ui_prefs::actualizar(&mut prefs, vp).is_ok()
+            && crate::ui_prefs::guardar(&prefs).is_ok()
+        {
+            ui_prefs_aplicado = true;
+        }
+    }
+
+    // Tweaks en hilo de trabajo (cada toggle lanza PowerShell y respalda).
+    // Sin elevación los tweaks HKLM se OMITEN (no fallan el lote).
+    let admin = config::es_admin();
+    let (tweaks_aplicados, tweaks_omitidos_admin, errores) =
+        match api_common::bloqueante(move || {
+            let mut aplicados = 0usize;
+            let mut omitidos: Vec<String> = Vec::new();
+            let mut errs: Vec<String> = Vec::new();
+            for (id, activar) in plan.tweaks {
+                if tweak_requiere_admin(&id) && !admin {
+                    omitidos.push(id);
+                    continue;
+                }
+                let (ok, mensaje) = toggle_tweak(&id, activar);
+                if ok {
+                    aplicados += 1;
+                } else {
+                    errs.push(format!("{id}: {mensaje}"));
+                }
+            }
+            (aplicados, omitidos, errs)
+        })
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => (0, Vec::new(), vec![format!("No se pudieron aplicar los tweaks: {e}")]),
+        };
+
+    let historial_importado = match plan.historial {
+        Some(h) => sistema::escribir_json_atomico(&config::ruta_historial(), &h),
+        None => false,
+    };
+
+    api_common::json_resp(json!({
+        "ok": errores.is_empty(),
+        "ui_prefs_aplicado": ui_prefs_aplicado,
+        "tweaks_aplicados": tweaks_aplicados,
+        "tweaks_omitidos_admin": tweaks_omitidos_admin,
+        "errores": errores,
+        "historial_importado": historial_importado,
+    }))
+}
+
 /// `GET /api/ajustes/bloatware`: lista las apps del catálogo CERRADO
 /// BLOATWARE_APPX instaladas en el equipo (una sola llamada PowerShell con
 /// Get-AppxPackage). Solo lectura: no desinstala nada; «catalogo» informa al
@@ -2564,6 +3012,152 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
                 assert!(o.colmena == "HKCU" || o.colmena == "HKLM");
             }
         }
+    }
+
+    // -- v2.3: exportar/importar configuración ------------------------------
+
+    #[test]
+    fn config_export_round_trip() {
+        // Estado fake de TODOS los tweaks del catálogo (alterna activados).
+        let estado: Vec<Value> = TWEAKS
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                json!({"id": t.id, "activado": i % 2 == 0})
+            })
+            .collect();
+        let prefs = serde_json::to_value(crate::ui_prefs::UiPrefs::default()).unwrap();
+        let historial = json!([{"letra": "C", "fecha": "x"}]);
+        let export = construir_config_export(&prefs, &estado, Some(&historial), "2026-12-20 12:00:00");
+        assert_eq!(export["schema_version"], CONFIG_SCHEMA_VERSION);
+        assert_eq!(export["app"], "dstforge");
+        assert_eq!(export["exportado_en"], "2026-12-20 12:00:00");
+        // El mapa de tweaks contiene exactamente los 11 ids del catálogo.
+        let mapa = export["tweaks"].as_object().expect("tweaks es objeto");
+        assert_eq!(mapa.len(), TWEAKS.len());
+        for t in TWEAKS {
+            assert!(mapa.get(t.id).is_some(), "falta el id {} en el export", t.id);
+        }
+        // hags (índice 5, impar → false); modo_juego (índice 4, par → true);
+        // busqueda_web (índice 1, impar → false).
+        assert_eq!(mapa["hags"], json!(false));
+        assert_eq!(mapa["modo_juego"], json!(true));
+        assert_eq!(mapa["busqueda_web"], json!(false));
+
+        // ROUND-TRIP: el propio export debe ser un import válido; por defecto
+        // aplicar_historial = false (no pisa el historial sin querer).
+        let plan = validar_config_import(&export).expect("el export es un import válido");
+        assert!(plan.ui_prefs.is_some());
+        assert_eq!(plan.tweaks.len(), TWEAKS.len());
+        assert!(plan.historial.is_none(), "historial NO se importa por defecto");
+
+        // Con aplicar_historial=true explícito el historial sí entra.
+        let mut obj = export.as_object().cloned().unwrap();
+        obj.insert("aplicar_historial".to_string(), json!(true));
+        let plan2 = validar_config_import(&Value::Object(obj)).unwrap();
+        assert_eq!(plan2.historial, Some(historial));
+    }
+
+    #[test]
+    fn config_import_validacion_estricta() {
+        // schema_version obligatorio y exactamente 1.
+        assert!(validar_config_import(&json!({})).is_err());
+        assert!(validar_config_import(&json!({"schema_version": 2})).is_err());
+        assert!(validar_config_import(&json!({"schema_version": "1"})).is_err());
+        assert!(validar_config_import(&json!({"schema_version": 1.5})).is_err());
+        // Cuerpo que no es objeto.
+        assert!(validar_config_import(&json!([1, 2])).is_err());
+        assert!(validar_config_import(&json!("hola")).is_err());
+        // IDs desconocidos en tweaks → rechazo.
+        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"no_existe": true}})).is_err());
+        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"telemetria": true}})).is_err());
+        // Valores no booleanos en tweaks → rechazo.
+        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"hags": "si"}})).is_err());
+        // Flags no booleanos → rechazo.
+        assert!(validar_config_import(&json!({"schema_version": 1, "aplicar_tweaks": "si"})).is_err());
+        assert!(validar_config_import(&json!({"schema_version": 1, "aplicar_ui_prefs": 1})).is_err());
+        // ui_prefs inválidas (validador estricto reutilizado).
+        assert!(validar_config_import(&json!({"schema_version": 1, "ui_prefs": {"idioma": "fr"}})).is_err());
+        // Flags en false: la sección NO se valida ni se aplica (aunque sea
+        // inválida en su contenido) — se omite sin error.
+        let ok = validar_config_import(&json!({
+            "schema_version": 1,
+            "aplicar_tweaks": false,
+            "aplicar_ui_prefs": false,
+            "tweaks": {"cualquiera_quesea": 1},
+            "ui_prefs": {"idioma": "fr"}
+        }))
+        .expect("con flags false las secciones se omiten");
+        assert!(ok.tweaks.is_empty());
+        assert!(ok.ui_prefs.is_none());
+        // Ids válidos del catálogo se aceptan (con sus valores).
+        let plan = validar_config_import(&json!({
+            "schema_version": 1,
+            "tweaks": {"busqueda_web": true, "hags": false}
+        }))
+        .unwrap();
+        assert_eq!(plan.tweaks.len(), 2);
+    }
+
+    // -- v2.3: perfiles reversibles ----------------------------------------
+
+    #[test]
+    fn catalogo_perfiles_cerrado() {
+        assert_eq!(PERFILES.len(), 3);
+        // Ids de perfil únicos y no vacíos.
+        let mut ids: Vec<&str> = PERFILES.iter().map(|p| p.id).collect();
+        ids.sort_unstable();
+        let antes = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), antes, "ids de perfiles duplicados");
+        // TODOS los cambios apuntan a ids reales del catálogo cerrado TWEAKS.
+        for p in PERFILES {
+            assert!(p.cambios.len() >= 2, "el perfil {} debe tocar >=2 tweaks", p.id);
+            for c in p.cambios {
+                assert!(
+                    TWEAKS.iter().any(|t| t.id == c.id),
+                    "perfil {} referencia el tweak inexistente {}",
+                    p.id,
+                    c.id
+                );
+            }
+            // Sin ids duplicados dentro del mismo perfil.
+            let mut ids_p: Vec<&str> = c_ids(p);
+            ids_p.sort_unstable();
+            let n = ids_p.len();
+            ids_p.dedup();
+            assert_eq!(ids_p.len(), n, "tweaks duplicados en el perfil {}", p.id);
+        }
+        // «equilibrado» es el perfil suave: 100% sin admin.
+        let eq = PERFILES.iter().find(|p| p.id == "equilibrado").expect("equilibrado");
+        assert!(
+            eq.cambios.iter().all(|c| !tweak_requiere_admin(c.id)),
+            "equilibrado no debe exigir admin"
+        );
+        // Criterio documentado: «gaming» NO toca desactivar_copilot.
+        let gaming = PERFILES.iter().find(|p| p.id == "gaming").expect("gaming");
+        assert!(
+            !gaming.cambios.iter().any(|c| c.id == "desactivar_copilot"),
+            "gaming no debe tocar Copilot (criterio documentado)"
+        );
+        // Los perfiles con admin lo declaran: gaming (hags) y privacidad
+        // (telemetría + historial de actividad).
+        let con_admin = |id: &str| {
+            PERFILES
+                .iter()
+                .find(|p| p.id == id)
+                .expect("perfil")
+                .cambios
+                .iter()
+                .any(|c| tweak_requiere_admin(c.id))
+        };
+        assert!(con_admin("gaming"));
+        assert!(con_admin("privacidad"));
+    }
+
+    /// Ids de tweaks de un perfil (helper de test).
+    fn c_ids(p: &Perfil) -> Vec<&str> {
+        p.cambios.iter().map(|c| c.id).collect()
     }
 
     #[test]
