@@ -21,7 +21,7 @@
 //! el subsistema PE en WINDOWS_GUI en builds `--release`: NUNCA se abre ventana
 //! de consola negra, ni en el arranque normal ni al elevar a Modo administrador.
 
-// Los 17 módulos se declaran AQUÍ, en un único sitio (v2.2 I9): antes seis
+// Los 18 módulos se declaran AQUÍ, en un único sitio (v2.2 I9): antes seis
 // vivían como `#[path] pub mod` dentro de server.rs, lo que dificultaba
 // rastrear la estructura del crate. Ahora todos son módulos de nivel de
 // crate y server.rs los alcanza vía `crate::…`.
@@ -41,11 +41,12 @@ mod server;
 mod sistema;
 mod tareas;
 mod ui_prefs;
+mod versiones;
 mod winsat;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{WebviewWindow, WindowEvent};
+use tauri::{Manager, WebviewWindow, WindowEvent};
 
 /// HWND de la ventana principal (crudo, `isize`), compartido con `server.rs`:
 /// `setup()` lo guarda al crear la ventana y `POST /api/ui/preferencias` lo
@@ -68,6 +69,164 @@ pub static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLo
 pub fn en_hilo_principal(f: impl FnOnce() + Send + 'static) {
     if let Some(h) = APP_HANDLE.get() {
         let _ = h.run_on_main_thread(f);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v2.5: bandeja del sistema (System Tray) opcional
+// ---------------------------------------------------------------------------
+
+/// Icono de bandeja vivo (una sola instancia). `None` = la bandeja está
+/// apagada (preferencia `minimizar_a_bandeja == false`, el valor por defecto).
+/// Se crea/oculta en vivo desde `POST /api/ui/preferencias` vía
+/// [`sincronizar_bandeja`]. `TrayIconInner` es `Send + Sync` (unsafe impl en
+/// tauri 2.13: siempre se toca desde el hilo principal), así que puede vivir
+/// en un `static`.
+pub static BANDEJA: Mutex<Option<tauri::tray::TrayIcon<tauri::Wry>>> = Mutex::new(None);
+
+/// `true` cuando el usuario pulsó **«Salir»** en el menú de la bandeja: el
+/// `CloseRequested` debe terminar el proceso aunque `minimizar_a_bandeja` esté
+/// activo (si no, la ventana se ocultaría y la app nunca moriría).
+pub static SALIR_PEDIDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Etiquetas del menú contextual de la bandeja según `ui_prefs.idioma`.
+/// (ES por defecto; EN solo si la preferencia lo pide.)
+fn textos_bandeja() -> (&'static str, &'static str, &'static str) {
+    match ui_prefs::cargar().idioma {
+        ui_prefs::Idioma::En => (
+            "DSTForge",
+            "Open DSTForge",
+            "Exit",
+        ),
+        ui_prefs::Idioma::Es => ("DSTForge", "Abrir DSTForge", "Salir"),
+    }
+}
+
+/// Muestra y enfoca la ventana principal (clic izquierdo en la bandeja o
+/// «Abrir DSTForge» del menú). Si no existe la app, es un no-op.
+pub fn mostrar_ventana() {
+    let Some(app) = APP_HANDLE.get().cloned() else {
+        return;
+    };
+    if let Some(ventana) = app.get_webview_window("main") {
+        let _ = ventana.show();
+        let _ = ventana.unminimize();
+        let _ = ventana.set_focus();
+    }
+}
+
+/// Crea el icono de bandeja con su menú mínimo (Abrir / Salir). El icono se
+/// reutiliza del recurso de aplicación embebido (`icons/dstforge.ico`, que
+/// `tauri-build` incrusta como icono del exe), así que NO se añade la crate
+/// `image` al build. Si el recurso no estuviera disponible se crea igualmente,
+/// sin icono personalizado (el sistema pone el genérico) y se registra el
+/// motivo en stderr con el prefijo `[dstforge]`.
+pub fn crear_bandeja(app: &tauri::AppHandle<tauri::Wry>) {
+    let (_tooltip, abrir, salir) = textos_bandeja();
+    let mut builder = tauri::tray::TrayIconBuilder::with_id("dstforge-bandeja")
+        .tooltip(format!("DSTForge v{}", config::APP_VERSION))
+        // El clic izquierdo NO abre el menú: muestra la ventana (ver el
+        // `on_tray_icon_event` de abajo). El menú sale con el clic derecho.
+        .show_menu_on_left_click(false)
+        .show_menu_on_right_click(true);
+
+    match tauri::image::Image::from_app_icon_resource(32) {
+        Ok(icono) => {
+            builder = builder.icon(icono);
+        }
+        Err(e) => eprintln!("[dstforge] bandeja sin icono propio: {e}"),
+    }
+
+    let item_abrir = match tauri::menu::MenuItem::with_id(app, "abrir", abrir, true, None::<&str>) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("[dstforge] bandeja: no se pudo crear el ítem «abrir»: {e}");
+            return;
+        }
+    };
+    let item_salir = match tauri::menu::MenuItem::with_id(app, "salir", salir, true, None::<&str>) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("[dstforge] bandeja: no se pudo crear el ítem «salir»: {e}");
+            return;
+        }
+    };
+    let menu = match tauri::menu::Menu::with_items(app, &[&item_abrir, &item_salir]) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("[dstforge] bandeja: no se pudo crear el menú: {e}");
+            return;
+        }
+    };
+
+    let mut menu = builder.menu(&menu);
+
+    menu = menu.on_menu_event(|app, evento| {
+        // `MenuId` es un tuple struct con el id en `.0` (muda 0.22).
+        match evento.id().0.as_str() {
+            "abrir" => mostrar_ventana(),
+            "salir" => {
+                // Marca el pedido de salida ANTES de terminar: así el handler
+                // de CloseRequested (si llegara a emitirse) no oculta la
+                // ventana y el proceso muere de verdad.
+                SALIR_PEDIDO.store(true, std::sync::atomic::Ordering::Relaxed);
+                app.exit(0);
+            }
+            _ => {}
+        }
+    });
+
+    let menu = menu.on_tray_icon_event(|_tray, evento| {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+        // Clic izquierdo ( pulsación, no soltado) → mostrar y enfocar la
+        // ventana. El resto de eventos de la bandeja se ignoran.
+        if let TrayIconEvent::Click {
+            button,
+            button_state,
+            ..
+        } = evento
+        {
+            if button == MouseButton::Left && button_state == MouseButtonState::Down {
+                mostrar_ventana();
+            }
+        }
+    });
+
+    match menu.build(app) {
+        Ok(icono) => {
+            if let Ok(mut actual) = BANDEJA.lock() {
+                *actual = Some(icono);
+            }
+            eprintln!("[dstforge] bandeja activada (minimizar_a_bandeja=true)");
+        }
+        Err(e) => eprintln!("[dstforge] no se pudo crear la bandeja: {e}"),
+    }
+}
+
+/// Deja la bandeja en el estado que pide la preferencia `minimizar_a_bandeja`:
+/// `true` → existe y visible (se crea si falta); `false` → oculta (se elimina
+/// del area de notificación). Idempotente: se puede llamar en cada guardado de
+/// preferencias sin efectos secundarios repetidos.
+pub fn sincronizar_bandeja(activa: bool) {
+    let Some(app) = APP_HANDLE.get().cloned() else {
+        return;
+    };
+    let existe = BANDEJA
+        .lock()
+        .map(|mut ban| {
+            if !activa {
+                if let Some(icono) = ban.as_ref() {
+                    let _ = icono.set_visible(false);
+                }
+                *ban = None;
+                false
+            } else {
+                ban.as_ref().map(|i| matches!(i.set_visible(true), Ok(()))).unwrap_or(false)
+            }
+        })
+        .unwrap_or(false);
+    if activa && !existe {
+        crear_bandeja(&app);
     }
 }
 
@@ -263,6 +422,12 @@ fn main() {
                 } else {
                     desactivar_acrylic_dwm(hwnd);
                 }
+
+                // v2.5: la bandeja del sistema es OPCIONAL y arranca apagada
+                // salvo que la preferencia `minimizar_a_bandeja` ya esté activa
+                // en ui_prefs.json. Se crea en el hilo principal (el builder de
+                // TrayIcon exige hilo con bucle de mensajes: `setup` corre en él).
+                sincronizar_bandeja(prefs.minimizar_a_bandeja);
             }
 
             // Restaurar tamaño, posición y maximizado de la sesión anterior
@@ -463,6 +628,14 @@ fn restaurar_estado_ventana(ventana: &WebviewWindow<tauri::Wry>) {
 /// - Moved/Resized: guardado con throttle (300 ms); al maximizar/restaurar
 ///   Windows también emite Resized, así que el estado queda cubierto;
 /// - CloseRequested: guardado forzado (el usuario cierra la app).
+///
+/// v2.5: si la preferencia `minimizar_a_bandeja` está activa, el
+/// `CloseRequested` OCULTA la ventana en vez de cerrar el proceso (`hide()` +
+/// `prevent_close()`), y el proceso sigue vivo en la bandeja. Se lee la
+/// preferencia DEL DISCO en cada cierre para reflejar cambios hechos en vivo
+/// sin recargar la app. Sólo se oculta si la bandeja existe de verdad (si su
+/// creación falló, se cierra normal y el proceso muere: nunca queda una app
+/// inalcanzable). El menú «Salir» fija `SALIR_PEDIDO` y fuerza el cierre real.
 fn registrar_persistencia_estado(ventana: WebviewWindow<tauri::Wry>) {
     // «Último guardado» inicializado en el pasado para que el primer evento
     // dispare siempre una escritura.
@@ -474,7 +647,21 @@ fn registrar_persistencia_estado(ventana: WebviewWindow<tauri::Wry>) {
     let receptor = ventana.clone();
     ventana.on_window_event(move |evento| {
         let debe_guardar = match evento {
-            WindowEvent::CloseRequested { .. } => true,
+            WindowEvent::CloseRequested { api, .. } => {
+                let hay_bandeja = BANDEJA
+                    .lock()
+                    .map(|ban| ban.is_some())
+                    .unwrap_or(false);
+                let ocultar = hay_bandeja
+                    && !SALIR_PEDIDO.load(std::sync::atomic::Ordering::Relaxed)
+                    && ui_prefs::cargar().minimizar_a_bandeja;
+                if ocultar {
+                    api.prevent_close();
+                    let _ = receptor.hide();
+                    return;
+                }
+                true
+            }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                 let mut ultimo = ultimo_guardado
                     .lock()

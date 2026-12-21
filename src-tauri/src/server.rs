@@ -38,6 +38,7 @@ use crate::reportes;
 use crate::sistema;
 use crate::tareas;
 use crate::ui_prefs;
+use crate::versiones;
 use crate::winsat;
 use crate::scan::{EstadoEscaneo, Lanzar};
 
@@ -340,6 +341,14 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         .route("/api/red/accion", post(red::api_accion))
         .route("/api/red/dns_aplicar", post(red::api_dns_aplicar))
         .route("/api/red/dns_restaurar", post(red::api_dns_restaurar))
+        // v2.5: comprobación MANUAL de nuevas versiones en GitHub Releases.
+        // NUNCA se llama al arrancar ni en segundo plano: sólo cuando el
+        // usuario pulsa «Comprobar actualizaciones» en Ajustes.
+        .route(
+            "/api/app/comprobar_actualizacion",
+            post(versiones::api_comprobar_actualizacion),
+        )
+        .route("/api/app/abrir_release", post(versiones::api_abrir_release))
         .with_state(estado)
 }
 
@@ -634,13 +643,14 @@ async fn api_historial() -> impl IntoResponse {
 // Preferencias de interfaz (v2.0.x): ui_prefs.json
 // ---------------------------------------------------------------------------
 
-/// Serializa las preferencias al objeto JSON con las 5 claves snake_case
-/// (`idioma`, `posicion_pestanas`, `transparencia`, `modo_ui`, `auto_escanear`).
+/// Serializa las preferencias al objeto JSON con las 7 claves snake_case
+/// (`idioma`, `posicion_pestanas`, `transparencia`, `modo_ui`, `auto_escanear`,
+/// `bienvenida_vista` y `minimizar_a_bandeja`).
 fn prefs_a_json(prefs: &ui_prefs::UiPrefs) -> Value {
     serde_json::to_value(prefs).unwrap_or_else(|_| json!({}))
 }
 
-/// `GET /api/ui/preferencias`: las 5 preferencias de interfaz persistidas.
+/// `GET /api/ui/preferencias`: las 7 preferencias de interfaz persistidas.
 /// Archivo ausente/corrupto → defaults explícitos (nunca 500). El frontend
 /// lee `auto_escanear` SOLO desde aquí (nunca de localStorage) para decidir
 /// el escaneo automático al arrancar.
@@ -695,12 +705,16 @@ async fn api_ui_preferencias_post(
     {
         let hwnd = crate::HWND_PRINCIPAL.load(std::sync::atomic::Ordering::Relaxed);
         let activa = prefs.transparencia;
+        // v2.5: la bandeja sigue EN VIVO la preferencia `minimizar_a_bandeja`
+        // (se crea/oculta sin reiniciar la app).
+        let bandeja = prefs.minimizar_a_bandeja;
         crate::en_hilo_principal(move || {
             if activa {
                 crate::aplicar_acrylic_dwm(hwnd);
             } else {
                 crate::desactivar_acrylic_dwm(hwnd);
             }
+            crate::sincronizar_bandeja(bandeja);
         });
     }
     crate::api_common::json_resp(prefs_a_json(&prefs))
@@ -1462,6 +1476,7 @@ mod pruebas {
             "modo_ui",
             "auto_escanear",
             "bienvenida_vista",
+            "minimizar_a_bandeja",
         ] {
             assert!(prefs.contains_key(clave), "ui_prefs debe incluir {clave}");
         }
@@ -1652,7 +1667,7 @@ mod pruebas {
         ));
     }
 
-    /// Integración de `/api/ui/preferencias`: GET 200 con las 5 claves
+    /// Integración de `/api/ui/preferencias`: GET 200 con las 7 claves
     /// snake_case, POST PARCIAL (solo sobrescribe las claves presentes),
     /// validación estricta → 400 y gate CSRF `seguridad_post` → 403
     /// `token_invalido`. El archivo REAL del usuario se preserva: se guarda su
@@ -1681,8 +1696,20 @@ mod pruebas {
         }
         let ruta = ui_prefs::ruta_ui_prefs();
         let _guardar = RestaurarOriginal(ruta.clone(), std::fs::read(&ruta).ok());
+        // v2.5: SEMILLA determinista. El ui_prefs.json real del usuario puede
+        // contener cualquier combinación de claves (tras una prueba manual ya
+        // trae `minimizar_a_bandeja: true`), y las aserciones de «default» del
+        // POST parcial dependerían de él. Se escribe un JSON HEREDADO conocido
+        // (6 claves, sin `bienvenida_vista` ni `minimizar_a_bandeja`) antes de
+        // medir: así la prueba es reproducible en cualquier máquina y además
+        // cubre la ruta de archivo antiguo.
+        std::fs::write(
+            &ruta,
+            r#"{"idioma":"es","posicion_pestanas":"arriba","transparencia":true,"modo_ui":"normal","auto_escanear":true}"#,
+        )
+        .expect("no se pudo sembrar el ui_prefs.json de la prueba");
 
-        // POST completo con valores conocidos → 200 y eco con las 5 claves.
+        // POST completo con valores conocidos → 200 y eco con las 7 claves.
         let (codigo, cuerpo) = post(
             puerto,
             "/api/ui/preferencias",
@@ -1697,6 +1724,27 @@ mod pruebas {
         assert_eq!(valor["transparencia"], false);
         assert_eq!(valor["modo_ui"], "avanzado");
         assert_eq!(valor["auto_escanear"], false);
+        // v2.5: la clave nueva arranca en false y el POST completo no la envía.
+        assert_eq!(
+            valor["minimizar_a_bandeja"], false,
+            "minimizar_a_bandeja ausente → default false"
+        );
+
+        // v2.5: activar la bandeja (cambio en vivo) y comprobar el eco.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"minimizar_a_bandeja":true}"#,
+        )
+        .await;
+        assert_eq!(codigo, 200, "POST de minimizar_a_bandeja debe dar 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["minimizar_a_bandeja"], true);
+        assert_eq!(
+            valor["idioma"], "en",
+            "el resto de claves se conserva en el POST parcial"
+        );
 
         // POST PARCIAL `{"modo_ui":"normal","auto_escanear":true}`: solo esas
         // dos claves cambian; el resto se conserva (persistencia real).
@@ -1723,17 +1771,22 @@ mod pruebas {
             valor["auto_escanear"], true,
             "auto_escanear presente → se actualiza"
         );
+        assert_eq!(
+            valor["minimizar_a_bandeja"], true,
+            "minimizar_a_bandeja ausente → se conserva (v2.5)"
+        );
 
-        // GET refleja el estado persistido en disco (mismas 6 claves, v2.1
-        // incluye `bienvenida_vista`).
+        // GET refleja el estado persistido en disco (7 claves: las 5 históricas
+        // + `bienvenida_vista` (v2.1) + `minimizar_a_bandeja` (v2.5)).
         let (codigo, cuerpo) = get(puerto, "/api/ui/preferencias").await;
         assert_eq!(codigo, 200, "GET debe dar 200");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         let obj = valor.as_object().unwrap();
-        assert_eq!(obj.len(), 6, "el GET devuelve exactamente las 6 claves");
+        assert_eq!(obj.len(), 7, "el GET devuelve exactamente las 7 claves");
         assert_eq!(valor["idioma"], "en");
         assert_eq!(valor["modo_ui"], "normal");
         assert_eq!(valor["auto_escanear"], true);
+        assert_eq!(valor["minimizar_a_bandeja"], true);
 
         // Validación estricta → 400 sin mutar el estado.
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"idioma":"fr"}"#).await;
@@ -1741,6 +1794,17 @@ mod pruebas {
         let (codigo, _) =
             post(puerto, "/api/ui/preferencias", TOKEN, r#"{"auto_escanear":1}"#).await;
         assert_eq!(codigo, 400, "bool no estricto debe dar 400");
+        let (codigo, _) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"minimizar_a_bandeja":"sí"}"#,
+        )
+        .await;
+        assert_eq!(
+            codigo, 400,
+            "minimizar_a_bandeja no bool debe dar 400 (v2.5)"
+        );
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#""hola""#).await;
         assert_eq!(codigo, 400, "cuerpo no-objeto debe dar 400");
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"modo_ui":"expert"}"#).await;
@@ -1764,6 +1828,64 @@ mod pruebas {
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["codigo"], "token_invalido");
         // (El archivo original del usuario se restaura al salir vía el guard.)
+    }
+
+    /// v2.5: las dos rutas de comprobación de versiones existen y pasan por el
+    /// gate CSRF (403 `token_invalido` con token malo / `origen_bloqueado` con
+    /// Origin ajeno), y `POST /api/app/abrir_release` rechaza con 400 toda URL
+    /// fuera de `https://github.com/megatrondst/DSTForge/…` SIN abrir nada.
+    /// No se prueba el camino con red (evita depender de Internet en el test).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn router_comprobar_actualizacion_gated() {
+        const TOKEN: &str = "token-versiones-601";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // Gate CSRF: sin token válido → 403 token_invalido (la ruta existe).
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/app/comprobar_actualizacion",
+            "incorrecto",
+            "{}",
+        )
+        .await;
+        assert_eq!(codigo, 403, "comprobar_actualizacion sin token → 403");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        // Origin ajeno con token válido → 403 origen_bloqueado.
+        let (codigo, cuerpo) = post_con_cabeceras(
+            puerto,
+            "/api/app/comprobar_actualizacion",
+            &[("Origin", "https://evil.example")],
+            TOKEN,
+            "{}",
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "origen_bloqueado");
+
+        // abrir_release: gate CSRF también.
+        let (codigo, _) = post(puerto, "/api/app/abrir_release", "malo", r#"{"url":""}"#).await;
+        assert_eq!(codigo, 403, "abrir_release sin token → 403");
+
+        // abrir_release con URL ajena: 400 y NADA abierto.
+        for url in [
+            r#"{"url":"https://github.com.ejil.com/megatrondst/DSTForge/releases/tag/v2.1.0"}"#,
+            r#"{"url":"http://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"}"#,
+            r#"{"url":"https://github.com/megatrondst/Otro/releases/tag/v1"}"#,
+            r#"{"url":"https://github.com/megatrondst/DSTForge"}"#,
+            r#"{}"#,
+        ] {
+            let (codigo, _) = post(puerto, "/api/app/abrir_release", TOKEN, url).await;
+            assert_eq!(codigo, 400, "URL ajena debe dar 400: {url}");
+        }
+
+        // La allowlist pura coincide con la del backend de validación.
+        assert!(versiones::url_release_valida(
+            "https://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"
+        ));
+        assert!(!versiones::url_release_valida("https://github.com/megatrondst/DSTForge/"));
     }
 
     /// v2.0.x (cobertura crítica): TODAS las rutas POST destructivas pasan por

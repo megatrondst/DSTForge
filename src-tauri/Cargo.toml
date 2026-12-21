@@ -16,7 +16,13 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# v2.5: `tray-icon` activa el icono de bandeja del sistema (menú contextual
+# «Abrir DSTForge» / «Salir» y minimizar a la bandeja al cerrar). No añade
+# dependencias nuevas al lockfile: `tray-icon 0.27` ya está resuelto allí
+# (lo usa tauri-runtime-wry) y el icono se toma del recurso de aplicación
+# embebido (`Image::from_app_icon_resource`), así que no hace falta la crate
+# `image` (features image-ico/image-png).
+tauri = { version = "2", features = ["tray-icon"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }

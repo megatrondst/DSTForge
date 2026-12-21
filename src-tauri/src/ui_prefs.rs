@@ -4,7 +4,8 @@
 //! Almacena (claves `snake_case`, valores válidos estrictos):
 //! ```json
 //! { "idioma": "es", "posicion_pestanas": "arriba", "transparencia": true,
-//!   "modo_ui": "normal", "auto_escanear": true, "bienvenida_vista": false }
+//!   "modo_ui": "normal", "auto_escanear": true, "bienvenida_vista": false,
+//!   "minimizar_a_bandeja": false }
 //! ```
 //! - `idioma`: `"es"` | `"en"`
 //! - `posicion_pestanas`: `"arriba"` | `"izquierda"`
@@ -13,6 +14,8 @@
 //! - `auto_escanear`: `bool` (escaneo automático al iniciar / al elevar)
 //! - `bienvenida_vista`: `bool` (v2.1 I12: el banner de bienvenida ya se
 //!   mostró; vive aquí para no repetirse al elevar)
+//! - `minimizar_a_bandeja`: `bool` (v2.5: al cerrar la ventana, ocultarla a la
+//!   bandeja en vez de terminar el proceso; `false` = comportamiento histórico)
 //!
 //! Los booleanos que arrancan en `true` usan `#[serde(default = "default_true")]`
 //! (NUNCA `#[serde(default)]` a secas en un `bool`): un JSON antiguo sin la
@@ -97,6 +100,12 @@ pub struct UiPrefs {
     /// instancia elevada (webview_admin con data_directory propio).
     #[serde(default)]
     pub bienvenida_vista: bool,
+    /// v2.5: al pulsar la X de la ventana, ocultarla a la bandeja del sistema
+    /// en vez de terminar el proceso. Arranca en `false` para que el
+    /// comportamiento histórico no cambie hasta que el usuario lo active
+    /// (opción en el popover de opciones y en Ajustes).
+    #[serde(default)]
+    pub minimizar_a_bandeja: bool,
 }
 
 impl Default for UiPrefs {
@@ -108,6 +117,7 @@ impl Default for UiPrefs {
             modo_ui: ModoUi::Normal,
             auto_escanear: true,
             bienvenida_vista: false,
+            minimizar_a_bandeja: false,
         }
     }
 }
@@ -166,8 +176,9 @@ pub fn guardar_en(ruta: &Path, prefs: &UiPrefs) -> std::io::Result<()> {
 /// sobre `prefs`: SOLO se sobrescriben las claves presentes; las ausentes se
 /// conservan. Cada valor presente se valida contra su catálogo estricto —
 /// `idioma` ∈ {es,en}, `posicion_pestanas` ∈ {arriba,izquierda},
-/// `modo_ui` ∈ {normal,avanzado}, `transparencia`/`auto_escanear` ∈ {bool} —
-/// y el primer inválido (o un cuerpo que no sea objeto) produce `Err(mensaje)`
+/// `modo_ui` ∈ {normal,avanzado}, `transparencia`/`auto_escanear`/
+/// `bienvenida_vista`/`minimizar_a_bandeja` ∈ {bool} — y el primer inválido
+/// (o un cuerpo que no sea objeto) produce `Err(mensaje)`
 /// que el handler traduce a HTTP 400. Las claves desconocidas se ignoran.
 pub fn actualizar(prefs: &mut UiPrefs, valor: &serde_json::Value) -> Result<(), String> {
     let obj = valor
@@ -201,6 +212,11 @@ pub fn actualizar(prefs: &mut UiPrefs, valor: &serde_json::Value) -> Result<(), 
         prefs.bienvenida_vista = v
             .as_bool()
             .ok_or_else(|| "bienvenida_vista inválida: debe ser true o false".to_string())?;
+    }
+    if let Some(v) = obj.get("minimizar_a_bandeja") {
+        prefs.minimizar_a_bandeja = v.as_bool().ok_or_else(|| {
+            "minimizar_a_bandeja inválida: debe ser true o false".to_string()
+        })?;
     }
     Ok(())
 }
@@ -239,6 +255,10 @@ mod pruebas {
         assert!(prefs.transparencia, "transparencia arranca en true");
         assert_eq!(prefs.modo_ui, ModoUi::Normal, "modo_ui arranca en normal");
         assert!(prefs.auto_escanear, "auto_escanear arranca en true");
+        assert!(
+            !prefs.minimizar_a_bandeja,
+            "minimizar_a_bandeja arranca en false (v2.5: no cambia el comportamiento)"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -253,11 +273,12 @@ mod pruebas {
             modo_ui: ModoUi::Avanzado,
             auto_escanear: false,
             bienvenida_vista: true,
+            minimizar_a_bandeja: true,
         };
         guardar_en(&ruta, &prefs).unwrap();
         let leido = cargar_desde(&ruta);
         assert_eq!(leido, prefs);
-        // El archivo contiene exactamente las 6 claves snake_case.
+        // El archivo contiene exactamente las 7 claves snake_case.
         let texto = std::fs::read_to_string(&ruta).unwrap();
         let valor: serde_json::Value = serde_json::from_str(&texto).unwrap();
         let obj = valor.as_object().unwrap();
@@ -267,7 +288,8 @@ mod pruebas {
         assert!(obj.contains_key("modo_ui"));
         assert!(obj.contains_key("auto_escanear"));
         assert!(obj.contains_key("bienvenida_vista"));
-        assert_eq!(obj.len(), 6);
+        assert!(obj.contains_key("minimizar_a_bandeja"));
+        assert_eq!(obj.len(), 7);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -287,6 +309,10 @@ mod pruebas {
         assert!(!prefs.transparencia, "el resto de claves se respeta");
         assert_eq!(prefs.idioma, Idioma::En);
         assert_eq!(prefs.modo_ui, ModoUi::Avanzado);
+        assert!(
+            !prefs.minimizar_a_bandeja,
+            "minimizar_a_bandeja ausente (JSON v2.0/v2.1) → false"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -312,6 +338,7 @@ mod pruebas {
         assert_eq!(prefs.idioma, Idioma::Es);
         assert_eq!(prefs.posicion_pestanas, PosicionPestanas::Arriba);
         assert!(prefs.transparencia);
+        assert!(!prefs.minimizar_a_bandeja, "ausente → se conserva el default false");
         // Actualización completa posterior.
         actualizar(
             &mut prefs,
@@ -352,6 +379,10 @@ mod pruebas {
         // booleanos estrictos.
         assert!(actualizar(&mut prefs, &json!({"transparencia":"sí"})).is_err());
         assert!(actualizar(&mut prefs, &json!({"auto_escanear":1})).is_err());
+        assert!(actualizar(&mut prefs, &json!({"minimizar_a_bandeja":"sí"})).is_err());
+        assert!(actualizar(&mut prefs, &json!({"minimizar_a_bandeja":1})).is_err());
+        assert!(actualizar(&mut prefs, &json!({"minimizar_a_bandeja":null})).is_err());
+        assert!(!prefs.minimizar_a_bandeja, "el rechazo no muta el estado");
         // Cuerpo que no es objeto.
         assert!(actualizar(&mut prefs, &json!("hola")).is_err());
         assert!(actualizar(&mut prefs, &json!([1,2])).is_err());
@@ -361,6 +392,10 @@ mod pruebas {
         assert!(actualizar(&mut prefs, &json!({"modo_ui":"avanzado"})).is_ok());
         assert!(actualizar(&mut prefs, &json!({"transparencia":false})).is_ok());
         assert!(actualizar(&mut prefs, &json!({"auto_escanear":false})).is_ok());
+        assert!(actualizar(&mut prefs, &json!({"minimizar_a_bandeja":true})).is_ok());
+        assert!(prefs.minimizar_a_bandeja);
+        assert!(actualizar(&mut prefs, &json!({"minimizar_a_bandeja":false})).is_ok());
+        assert!(!prefs.minimizar_a_bandeja);
     }
 
     #[test]
