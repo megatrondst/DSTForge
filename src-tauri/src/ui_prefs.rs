@@ -4,13 +4,15 @@
 //! Almacena (claves `snake_case`, valores válidos estrictos):
 //! ```json
 //! { "idioma": "es", "posicion_pestanas": "arriba", "transparencia": true,
-//!   "modo_ui": "normal", "auto_escanear": true }
+//!   "modo_ui": "normal", "auto_escanear": true, "bienvenida_vista": false }
 //! ```
 //! - `idioma`: `"es"` | `"en"`
 //! - `posicion_pestanas`: `"arriba"` | `"izquierda"`
 //! - `transparencia`: `bool` (efecto Acrylic nativo de la ventana)
 //! - `modo_ui`: `"normal"` | `"avanzado"` (última vista elegida por el usuario)
 //! - `auto_escanear`: `bool` (escaneo automático al iniciar / al elevar)
+//! - `bienvenida_vista`: `bool` (v2.1 I12: el banner de bienvenida ya se
+//!   mostró; vive aquí para no repetirse al elevar)
 //!
 //! Los booleanos que arrancan en `true` usan `#[serde(default = "default_true")]`
 //! (NUNCA `#[serde(default)]` a secas en un `bool`): un JSON antiguo sin la
@@ -90,6 +92,11 @@ pub struct UiPrefs {
     pub modo_ui: ModoUi,
     #[serde(default = "default_true")]
     pub auto_escanear: bool,
+    /// v2.1 (I12): el banner de bienvenida ya se mostró alguna vez. Vive en el
+    /// servidor (no en localStorage) para que NO se repita al elevar a la
+    /// instancia elevada (webview_admin con data_directory propio).
+    #[serde(default)]
+    pub bienvenida_vista: bool,
 }
 
 impl Default for UiPrefs {
@@ -100,6 +107,7 @@ impl Default for UiPrefs {
             transparencia: true,
             modo_ui: ModoUi::Normal,
             auto_escanear: true,
+            bienvenida_vista: false,
         }
     }
 }
@@ -189,6 +197,11 @@ pub fn actualizar(prefs: &mut UiPrefs, valor: &serde_json::Value) -> Result<(), 
             .as_bool()
             .ok_or_else(|| "auto_escanear inválido: debe ser true o false".to_string())?;
     }
+    if let Some(v) = obj.get("bienvenida_vista") {
+        prefs.bienvenida_vista = v
+            .as_bool()
+            .ok_or_else(|| "bienvenida_vista inválida: debe ser true o false".to_string())?;
+    }
     Ok(())
 }
 
@@ -239,11 +252,12 @@ mod pruebas {
             transparencia: false,
             modo_ui: ModoUi::Avanzado,
             auto_escanear: false,
+            bienvenida_vista: true,
         };
         guardar_en(&ruta, &prefs).unwrap();
         let leido = cargar_desde(&ruta);
         assert_eq!(leido, prefs);
-        // El archivo contiene exactamente las 5 claves snake_case.
+        // El archivo contiene exactamente las 6 claves snake_case.
         let texto = std::fs::read_to_string(&ruta).unwrap();
         let valor: serde_json::Value = serde_json::from_str(&texto).unwrap();
         let obj = valor.as_object().unwrap();
@@ -252,7 +266,8 @@ mod pruebas {
         assert!(obj.contains_key("transparencia"));
         assert!(obj.contains_key("modo_ui"));
         assert!(obj.contains_key("auto_escanear"));
-        assert_eq!(obj.len(), 5);
+        assert!(obj.contains_key("bienvenida_vista"));
+        assert_eq!(obj.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

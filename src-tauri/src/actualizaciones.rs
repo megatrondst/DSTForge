@@ -970,17 +970,28 @@ fn apps_instaladas_recomendadas() -> (Option<Vec<String>>, bool) {
         return decidir_instaladas(&locales, None);
     };
     let argv = vec![
-        ruta,
+        ruta.clone(),
         "list".to_string(),
         "--accept-source-agreements".to_string(),
         "--disable-interactivity".to_string(),
     ];
-    let (rc, out, _err) = ejecutar_winget(&argv, Duration::from_secs(TIMEOUT_LISTAR_SEGS));
+    let (rc, out, err) = ejecutar_winget(&argv, Duration::from_secs(TIMEOUT_LISTAR_SEGS));
     if rc != 0 {
         // Fallo o timeout: se conserva la detección local y se avisa al
         // frontend (antes un timeout seguía hasta el parseo y vaciaba la
         // lista de «Instalada» durante el refresco post-instalación).
-        api_common::escribir_log(&[format!("winget list: FALLO rc={rc}")]);
+        // v2.1 (C2): registrar igual que en `winget upgrade`: ruta resuelta,
+        // stderr/stdout completos (acotados) y contexto de elevación, para
+        // diagnosticar el rc=0x8A150001 específico del contexto elevado.
+        api_common::escribir_log(&[format!(
+            "winget list: FALLO rc={} (0x{:08X}) ruta={} elevado={} stderr={:?} stdout={:?}",
+            rc,
+            rc as u32,
+            ruta,
+            crate::config::es_admin(),
+            &err.chars().take(200).collect::<String>(),
+            &out.chars().take(200).collect::<String>()
+        )]);
         return decidir_instaladas(&locales, None);
     }
     let paquetes = parsear_salida_upgrade(&out);

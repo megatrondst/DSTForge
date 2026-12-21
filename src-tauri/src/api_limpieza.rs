@@ -1281,7 +1281,14 @@ fn limpiar_cache_wu(it: &Value) -> Value {
     let mut lineas = vec![format!("[{marca}] WU-CACHE | inicio | {nombre} | {ruta}")];
 
     let rc_stop = servicio_wu("stop");
-    lineas.push(format!("[{marca}] WU-CACHE | net stop {SERVICIO_WU} | rc={rc_stop}"));
+    // v2.1 (I11): rc=2 de `net stop` significa «el servicio ya estaba
+    // detenido»: se audita como ÉXITO, no como advertencia.
+    let estado_stop = if rc_stop == 2 {
+        format!("rc={rc_stop} (ya detenido: éxito)")
+    } else {
+        format!("rc={rc_stop}")
+    };
+    lineas.push(format!("[{marca}] WU-CACHE | net stop {SERVICIO_WU} | {estado_stop}"));
     let (liberado, borrados, om_p, om_u) = vaciar_contenido(ruta);
     if liberado > 0 || borrados > 0 {
         resultado = "eliminado";

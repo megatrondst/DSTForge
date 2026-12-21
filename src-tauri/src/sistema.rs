@@ -1295,6 +1295,52 @@ fn limpiar_salida(texto: &str) -> String {
     lineas.join("\n").trim().to_string()
 }
 
+/// v2.1 (I11): porcentaje de un tick de la barra de progreso de DISM
+/// («[=====…64.3%…    ]»). None si la línea no es un tick de progreso.
+fn pct_de_tick_progreso(linea: &str) -> Option<f64> {
+    let s = linea.trim();
+    if !s.contains('%') || !(s.contains('=') || s.starts_with('[')) {
+        return None;
+    }
+    let idx = s.find('%')?;
+    let bytes = s.as_bytes();
+    let mut start = idx;
+    while start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.') {
+        start -= 1;
+    }
+    if start == idx {
+        return None;
+    }
+    s[start..idx].trim().parse::<f64>().ok()
+}
+
+/// v2.1 (I11): versión del volcado de DISM/SFC para el LOG: en vez de cada
+/// tick \r de la barra de progreso, se conserva solo el primer tick de cada
+/// hito (10/50/90/100 %) y el resto de líneas con contenido. La UI sigue
+/// recibiendo la salida completa; solo se acota dstforge_log.txt.
+fn log_hitos_progreso(texto: &str) -> String {
+    const HITOS: [f64; 4] = [10.0, 50.0, 90.0, 100.0];
+    let mut lineas: Vec<String> = Vec::new();
+    let mut cumplidos = [false; HITOS.len()];
+    for chunk in texto.split(['\r', '\n']) {
+        let t = chunk.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Some(pct) = pct_de_tick_progreso(t) {
+            for (i, h) in HITOS.iter().enumerate() {
+                if pct >= *h && !cumplidos[i] {
+                    cumplidos[i] = true;
+                    lineas.push(format!("PROGRESO | {pct:.1}% (hito {h:.0}%)"));
+                }
+            }
+            continue;
+        }
+        lineas.push(t.to_string());
+    }
+    lineas.join("\n")
+}
+
 /// Copia del estado actual con la duración transcurrida (si está activo).
 pub fn estado_mantenimiento() -> Value {
     let estado = {
@@ -1386,12 +1432,12 @@ fn hilo_mantenimiento(accion: &str) {
         g.salida = salida.clone();
         g.error = if error.is_empty() { None } else { Some(error.clone()) };
     }
+    // v2.1 (I11): el LOG recibe solo los hitos 10/50/90/100 % de la barra de
+    // progreso, no cada tick \r (g.salida conserva la salida completa para la UI).
     let cola_salida: String = if salida.is_empty() {
         "(sin salida)".to_string()
     } else {
-        let chars: Vec<char> = salida.chars().collect();
-        let desde = chars.len().saturating_sub(2000);
-        chars[desde..].iter().collect()
+        log_hitos_progreso(&salida)
     };
     api_common::escribir_log(&[
         format!(
@@ -1563,11 +1609,19 @@ fn purgar_windows_update() -> Value {
             .join("Download")
     };
     // Si el servicio ya estaba detenido, `net stop` falla: no es fatal.
-    let _ = crate::red::ejecutar_proceso_publico(
+    // v2.1 (I11): rc=2 = «ya detenido» → se audita como ÉXITO.
+    let rc_stop = crate::red::ejecutar_proceso_publico(
         "net",
         &["stop", "wuauserv"],
         Duration::from_secs(60),
-    );
+    )
+    .0;
+    if rc_stop == 2 {
+        api_common::escribir_log(&[format!(
+            "[{}] WU-PURGA | net stop wuauserv | rc=2 (ya detenido: éxito)",
+            api_common::marca_local()
+        )]);
+    }
     let mut eliminados = 0usize;
     let mut errores = 0usize;
     if carpeta.is_dir() {
@@ -1797,12 +1851,12 @@ fn hilo_reparar_sistema() {
         g.salida = salida.clone();
         g.error = if error.is_empty() { None } else { Some(error) };
     }
+    // v2.1 (I11): el LOG recibe solo los hitos 10/50/90/100 % de la barra de
+    // progreso, no cada tick \r (g.salida conserva la salida completa para la UI).
     let cola_salida: String = if salida.is_empty() {
         "(sin salida)".to_string()
     } else {
-        let chars: Vec<char> = salida.chars().collect();
-        let desde = chars.len().saturating_sub(2000);
-        chars[desde..].iter().collect()
+        log_hitos_progreso(&salida)
     };
     api_common::escribir_log(&[
         format!(
