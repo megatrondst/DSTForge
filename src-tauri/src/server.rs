@@ -1696,6 +1696,18 @@ mod pruebas {
         }
         let ruta = ui_prefs::ruta_ui_prefs();
         let _guardar = RestaurarOriginal(ruta.clone(), std::fs::read(&ruta).ok());
+        // v2.5: SEMILLA determinista. El ui_prefs.json real del usuario puede
+        // contener cualquier combinación de claves (tras una prueba manual ya
+        // trae `minimizar_a_bandeja: true`), y las aserciones de «default» del
+        // POST parcial dependerían de él. Se escribe un JSON HEREDADO conocido
+        // (6 claves, sin `bienvenida_vista` ni `minimizar_a_bandeja`) antes de
+        // medir: así la prueba es reproducible en cualquier máquina y además
+        // cubre la ruta de archivo antiguo.
+        std::fs::write(
+            &ruta,
+            r#"{"idioma":"es","posicion_pestanas":"arriba","transparencia":true,"modo_ui":"normal","auto_escanear":true}"#,
+        )
+        .expect("no se pudo sembrar el ui_prefs.json de la prueba");
 
         // POST completo con valores conocidos → 200 y eco con las 7 claves.
         let (codigo, cuerpo) = post(
