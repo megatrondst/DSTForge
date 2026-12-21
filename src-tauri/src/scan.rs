@@ -1118,21 +1118,45 @@ mod recolector_win32 {
     /// léxicamente (colapsa `\\`, resuelve `.`/`..`, quita separadores finales
     /// salvo la raíz de unidad) porque el prefijo `\\?\` exige componentes
     /// canónicos. UNC (`\\servidor\share`) mapea a `\\?\UNC\servidor\share\*`.
-    /// El prefijo se usa SOLO en la syscall: las rutas guardadas quedan limpias.
-    fn patron_busqueda(raiz: &str) -> String {
+    /// Un prefijo verbatim ya presente en la entrada (`\\?\C:\...` o
+    /// `\\?\UNC\...`) NO se duplica. El prefijo se usa SOLO en la syscall:
+    /// las rutas guardadas quedan limpias.
+    pub(super) fn patron_busqueda(raiz: &str) -> String {
         let s = raiz.replace('/', "\\");
-        let mut out = String::with_capacity(s.len() + 8);
+        // Prefijo UNC/verbatim y resto a normalizar, SIN duplicar `\\?\` si la
+        // entrada ya venía verbatim.
+        let mut unc = false;
         let mut resto = s.as_str();
+        if s.starts_with("\\\\?\\") {
+            // Ya verbatim (prefijo de 4 bytes `\\?\`): `\\?\C:\...` (unidad
+            // local) o `\\?\UNC\...` (red).
+            if s[4..].starts_with("UNC\\") {
+                unc = true;
+                resto = &s[8..]; // tras `\\?\UNC\`
+            } else {
+                resto = &s[4..]; // tras `\\?\`
+            }
+        } else if s.starts_with("\\\\") {
+            // UNC: el doble backslash inicial se consume aquí.
+            unc = true;
+            resto = &s[2..];
+        }
         let raiz_unidad =
-            s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
-        if s.starts_with("\\\\") {
-            // UNC: \\?\UNC\ + resto sin el doble backslash inicial.
-            out.push_str(r"\\?\UNC");
-            resto = &s[2..];
+            resto.len() >= 2
+                && resto.as_bytes()[0].is_ascii_alphabetic()
+                && resto.as_bytes()[1] == b':';
+        let mut out = String::with_capacity(s.len() + 8);
+        if unc {
+            // `\\?\UNC\` con su barra final: sin ella, el nombre UNC se
+            // pegaba al servidor (`\\?\UNCservidor\...`), ruta inválida.
+            out.push_str(r"\\?\UNC\");
         } else if raiz_unidad {
-            out.push_str(&s[..2]);
+            // Ruta local absoluta: prefijo verbatim `\\?\` (rutas largas
+            // >260 chars), exactamente el contrato documentado de arriba.
+            out.push_str(r"\\?\");
+            out.push_str(&resto[..2]);
             out.push('\\');
-            resto = &s[2..];
+            resto = &resto[2..];
         }
         let mut partes: Vec<&str> = Vec::new();
         for parte in resto.split('\\') {
@@ -1189,42 +1213,47 @@ mod recolector_win32 {
         }
         let _busqueda = HandleBusqueda(handle); // FindClose garantizado al salir
         let mut hijos: Vec<(String, String, bool, u64, u32)> = Vec::new();
+        // Patrón do-while: la primera vuelta procesa el `data` devuelto por
+        // `FindFirstFileExW` (en raíces de unidad Windows NO devuelve `.` ni
+        // `..`, así que leer antes de procesar perdía el primer archivo).
+        // `FindNextFileW` se llama AL FINAL del cuerpo: cualquier rama que
+        // omite la entrada debe caer igualmente hasta ahí para no repetir el
+        // mismo `data` infinitamente.
         loop {
-            // SAFETY: `handle` sigue vivo mientras `_busqueda` y `data` son
-            // válidos; `FindNextFileW` rellena `data` por completo.
-            let Ok(sig) = (unsafe { FindNextFileW(handle, &mut data) }) else {
-                break; // ERROR_NO_MORE_FILES o fin de búsqueda
-            };
-            let _ = sig;
             let attrs = data.dwFileAttributes;
             // Reparse point (junction/symlink/mount): ni se cuenta ni se desciende.
-            if attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                continue;
-            }
-            // `.` y `..` se descartan sobre el slice UTF-16 ANTES de convertir.
-            let nombre = utf16_a_string(&data.cFileName);
-            if nombre == "." || nombre == ".." {
-                continue;
-            }
-            let es_dir = attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
-            let ruta_hijo = if ruta.ends_with('\\') {
-                format!("{ruta}{nombre}")
-            } else {
-                format!("{ruta}\\{nombre}")
-            };
-            if es_dir {
-                // Carpetas del sistema sin permiso (Recovery, $Recycle.Bin…):
-                // no se desciende ni se registran (idéntico a Python).
-                if nombre.starts_with('$') {
-                    continue;
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
+                // `.` y `..` se descartan sobre el slice UTF-16 ANTES de convertir.
+                let nombre = utf16_a_string(&data.cFileName);
+                if nombre != "." && nombre != ".." {
+                    let es_dir = attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+                    let ruta_hijo = if ruta.ends_with('\\') {
+                        format!("{ruta}{nombre}")
+                    } else {
+                        format!("{ruta}\\{nombre}")
+                    };
+                    if es_dir {
+                        // Carpetas del sistema sin permiso (Recovery,
+                        // $Recycle.Bin…): no se desciende ni se registran
+                        // (idéntico a Python).
+                        if !nombre.starts_with('$') {
+                            hijos.push((nombre, ruta_hijo, true, 0, attrs));
+                        }
+                    } else {
+                        // Tamaño y atributos DIRECTO del struct: cero syscalls extra.
+                        let tam =
+                            ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
+                        hijos.push((nombre, ruta_hijo, false, tam, attrs));
+                    }
                 }
-                hijos.push((nombre, ruta_hijo, true, 0, attrs));
-            } else {
-                // Tamaño y atributos DIRECTO del struct: cero syscalls extra.
-                let tam =
-                    ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
-                hijos.push((nombre, ruta_hijo, false, tam, attrs));
             }
+            // SAFETY: `handle` sigue vivo mientras `_busqueda` y `data` son
+            // válidos; `FindNextFileW` rellena `data` por completo para la
+            // siguiente vuelta. Error => ERROR_NO_MORE_FILES o fin de búsqueda.
+            let Ok(sig) = (unsafe { FindNextFileW(handle, &mut data) }) else {
+                break;
+            };
+            let _ = sig;
         }
         Some(hijos)
     }
@@ -1944,9 +1973,11 @@ fn escanear(
             }
         }
         // Contenedores Steam: los juegos ya salen en «Aplicaciones y juegos».
-        if dl.ends_with("\\steamapps\\")
-            || dl.ends_with("\\steamapps\\common\\")
-            || dl.ends_with("\\steamapps\\downloading\\")
+        // `dl` es `ruta_clave` (minúsculas Y SIN separador final), así que la
+        // comparación debe ir sin la barra final o el filtro nunca hace match.
+        if dl.ends_with("\\steamapps")
+            || dl.ends_with("\\steamapps\\common")
+            || dl.ends_with("\\steamapps\\downloading")
         {
             return false;
         }
@@ -2160,8 +2191,9 @@ fn leer_bibliotecas_steam(ruta_vdf: &Path) -> Vec<String> {
 /// True si la ruta empieza por unidad (`C:\...`, `C:/...` o UNC `\\servidor\`).
 fn es_ruta_absoluta(ruta: &str) -> bool {
     let b: Vec<char> = ruta.chars().take(4).collect();
-    (b.len() >= 2 && b[1] == ':' && b[2] == '\\')
-        || (b.len() >= 2 && b[1] == ':' && b[2] == '/')
+    // `b.len() >= 3`: con `"C:"` (VDF corrupto de Steam) el `b[2]` delgado
+    // saltaba fuera del slice y panic-eaba (profile con `panic = "abort"`).
+    (b.len() >= 3 && b[1] == ':' && (b[2] == '\\' || b[2] == '/'))
         || ruta.starts_with("\\\\")
 }
 
@@ -2936,5 +2968,41 @@ mod pruebas {
         assert_eq!(discos[0]["letra"], json!("C:\\"));
         // Entrada que no es objeto: sin snapshot (el escritor es no-op).
         assert!(snapshot_ligera(&json!([])).is_none());
+    }
+
+    /// IMP-06: rutas cortas tipo `"C:"` (VDF corrupto de Steam) no deben
+    /// panic-ear con el slice de 4 chars; solo `unidad:` + separador es
+    /// absoluto (o UNC `\\servidor\`).
+    #[test]
+    fn es_ruta_absoluta_rutas_cortas_sin_panic() {
+        assert!(!es_ruta_absoluta(""));
+        assert!(!es_ruta_absoluta("C"));
+        assert!(!es_ruta_absoluta("C:"));
+        assert!(es_ruta_absoluta("C:\\"));
+        assert!(es_ruta_absoluta("C:/x"));
+        assert!(es_ruta_absoluta("\\\\servidor\\share"));
+        assert!(!es_ruta_absoluta("relativo\\C:\\x"));
+    }
+
+    /// IMP-07: el patrón lleva `\\?\` en rutas locales absolutas, no lo
+    /// duplica si la entrada ya es verbatim, y mapea UNC a `\\?\UNC\`.
+    #[cfg(windows)]
+    #[test]
+    fn patron_busqueda_prefijo_verbatim_sin_duplicar() {
+        use super::recolector_win32::patron_busqueda;
+        // Ruta local normalizada: recibe el prefijo verbatim.
+        assert_eq!(patron_busqueda(r"C:\foo"), r"\\?\C:\foo\*");
+        // Ya verbatim: sin doble prefijo.
+        assert_eq!(patron_busqueda(r"\\?\C:\foo"), r"\\?\C:\foo\*");
+        assert_eq!(patron_busqueda(r"\\?\C:\foo\"), r"\\?\C:\foo\*");
+        // UNC plano y UNC ya verbatim: `\\?\UNC\` una sola vez.
+        assert_eq!(
+            patron_busqueda(r"\\servidor\share"),
+            r"\\?\UNC\servidor\share\*"
+        );
+        assert_eq!(
+            patron_busqueda(r"\\?\UNC\servidor\share"),
+            r"\\?\UNC\servidor\share\*"
+        );
     }
 }

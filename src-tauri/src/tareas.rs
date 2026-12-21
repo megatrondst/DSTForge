@@ -171,6 +171,50 @@ pub fn ruta_respaldo_tareas() -> std::path::PathBuf {
     config::directorio_datos().join(ARCHIVO_RESPALDO)
 }
 
+/// Desanida recursivamente entradas legacy: una entrada que es a su vez un
+/// objeto con clave `"respaldos"` (anidamiento del bug viejo, ver abajo) se
+/// expande para recuperar sus entradas reales. Los objetos con `"respaldos"`
+/// que NO son arreglo se conservan tal cual.
+fn desanidar_legados(lista: &[Value]) -> Vec<Value> {
+    let mut salida: Vec<Value> = Vec::new();
+    for e in lista {
+        if let Some(Value::Array(interno)) = e.get("respaldos") {
+            salida.extend(desanidar_legados(interno));
+        } else {
+            salida.push(e.clone());
+        }
+    }
+    salida
+}
+
+/// Lectura tolerante del respaldo (ausente/corrupto => lista vacía, NUNCA
+/// panics). Extrae la clave `"respaldos"` del objeto canónico
+/// `{"respaldos": [...]}`; un arreglo directo también se acepta (compat).
+///
+/// CRI-05: antes el lector pasaba el objeto raíz por `a_lista`, que lo
+/// envolvía como UN único elemento; cada escritura anidaba el documento
+/// entero (`{"respaldos": [{"respaldos": [...]}, nueva]}`) y el `retain`
+/// de deduplicación nunca encontraba `id_completo` en la superficie. Aquí se
+/// extrae el arreglo real y se desanidan las entradas legacy ya persistidas
+/// (migración transparente en memoria: no se re-escribe el archivo anidado).
+pub fn leer_respaldo_tareas(ruta_archivo: &std::path::Path) -> Vec<Value> {
+    let Ok(texto) = std::fs::read_to_string(ruta_archivo) else {
+        return Vec::new(); // ausente/ilegible: sin respaldos previos
+    };
+    let Some(valor) = api_common::extraer_json_lista(&texto) else {
+        return Vec::new(); // JSON irreconocible: lista vacía
+    };
+    let base: Vec<Value> = match &valor {
+        Value::Object(_) => match valor.get("respaldos") {
+            Some(Value::Array(lista)) => lista.clone(),
+            _ => Vec::new(), // objeto sin «respaldos» arreglo: vacío
+        },
+        Value::Array(lista) => lista.clone(), // compat: arreglo directo
+        _ => Vec::new(),
+    };
+    desanidar_legados(&base)
+}
+
 /// Guarda el estado PREVIO de la tarea (reversibilidad 100%) en `ruta_archivo`
 /// con escritura atómica: archivo `.tmp` + rename. Conserva entradas previas
 /// de OTRAS tareas; la entrada de esta tarea se reemplaza (misma `id_completo`
@@ -186,15 +230,11 @@ pub fn escribir_respaldo_tareas(
     nombre: &str,
     habilitada_previa: bool,
 ) -> Result<(), String> {
-    // Lectura tolerante del respaldo anterior (ausente/corrupto => lista vacía).
-    let previo = std::fs::read_to_string(ruta_archivo)
-        .ok()
-        .as_deref()
-        .and_then(api_common::extraer_json_lista);
-    let mut respaldo: Vec<Value> = match previo {
-        Some(valor) => api_common::a_lista(Some(&valor)),
-        None => Vec::new(),
-    };
+    // Lectura tolerante del respaldo anterior (ausente/corrupto => lista
+    // vacía). CRI-05: extrae el arreglo real de `"respaldos"` y desanida las
+    // entradas legacy, así el `retain` de abajo deduplica de verdad y el
+    // archivo se reescribe SIEMPRE con un único nivel `{"respaldos": [...]}`.
+    let mut respaldo: Vec<Value> = leer_respaldo_tareas(ruta_archivo);
     respaldo.retain(|e| e.get("id_completo").and_then(Value::as_str) != Some(id_completo));
     respaldo.push(json!({
         "id_completo": id_completo,
@@ -217,6 +257,43 @@ pub fn escribir_respaldo_tareas(
     std::fs::rename(&tmp, ruta_archivo)
         .map_err(|e| format!("No se pudo renombrar el respaldo: {e}"))?;
     Ok(())
+}
+
+/// Restaura el estado PREVIO de cada entrada del respaldo en el archivo real
+/// (`ruta_respaldo_tareas`), reutilizando `cambiar_estado_tarea` (que consulta
+/// el estado actual, respalda y aplica Enable/Disable con idempotencia: si la
+/// tarea ya está en el estado pedido, no toca nada).
+///
+/// Devuelve `(total_entradas, restauradas, errores)`. NUNCA paniquea:
+/// respaldo ausente/corrupto => `(0, 0, [])`. Cada error por entrada se
+/// acumula sin abortar el resto (lo consume `deshacer_todo_dstforge`).
+pub fn restaurar_tareas_respaldadas() -> (usize, usize, Vec<String>) {
+    let entradas = leer_respaldo_tareas(&ruta_respaldo_tareas());
+    let total = entradas.len();
+    let mut restauradas = 0usize;
+    let mut errores: Vec<String> = Vec::new();
+    for e in &entradas {
+        let ruta = e.get("ruta").and_then(Value::as_str).unwrap_or("");
+        let nombre = e.get("nombre").and_then(Value::as_str).unwrap_or("");
+        let Some(habilitada) = e.get("habilitada_previa").and_then(Value::as_bool) else {
+            continue; // entrada sin estado previo legible: se omite
+        };
+        if ruta.is_empty() || nombre.is_empty() {
+            continue;
+        }
+        match cambiar_estado_tarea(ruta, nombre, habilitada) {
+            Ok((codigo, _valor)) if (200..300).contains(&codigo) => restauradas += 1,
+            Ok((_, valor)) => {
+                let detalle = valor
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("cambio rechazado");
+                errores.push(format!("{ruta}{nombre}: {detalle}"));
+            }
+            Err(e) => errores.push(format!("{ruta}{nombre}: {e}")),
+        }
+    }
+    (total, restauradas, errores)
 }
 
 // ---------------------------------------------------------------------------
@@ -674,6 +751,71 @@ mod tests {
             .expect("entrada de \\X\\T");
         assert_eq!(x["habilitada_previa"], true);
         assert!(x["fecha"].as_str().map(|s| !s.is_empty()).unwrap_or(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CRI-05: varias escrituras secuenciales deben dejar SIEMPRE un único
+    /// nivel `{"respaldos": [...]}` con una entrada plana por tarea (antes,
+    /// cada lectura envolvía el objeto entero y anulaba el `retain`).
+    #[test]
+    fn respaldo_persiste_un_solo_nivel_sin_anidamiento() {
+        let dir =
+            std::env::temp_dir().join(format!("dstforge_tareas_nivel_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ruta = dir.join(ARCHIVO_RESPALDO);
+        escribir_respaldo_tareas(&ruta, "\\A\\T1", "\\A\\", "T1", true).unwrap();
+        escribir_respaldo_tareas(&ruta, "\\B\\T2", "\\B\\", "T2", false).unwrap();
+        escribir_respaldo_tareas(&ruta, "\\C\\T3", "\\C\\", "T3", true).unwrap();
+
+        let texto = std::fs::read_to_string(&ruta).unwrap();
+        let valor: Value = serde_json::from_str(&texto).unwrap();
+        let respaldos = valor["respaldos"].as_array().expect("«respaldos» es un arreglo");
+        assert_eq!(respaldos.len(), 3, "3 entradas planas, sin anidamiento");
+        for e in respaldos {
+            assert!(e.get("respaldos").is_none(), "entrada anidada: {e}");
+            assert!(e.get("id_completo").and_then(Value::as_str).is_some());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CRI-05 (migración transparente): un respaldo legacy anidado
+    /// `{"respaldos": [{"respaldos": [entrada]}, nueva]}` se lee plano y, al
+    /// re-escribirse, persiste todas las entradas en un solo nivel.
+    #[test]
+    fn respaldo_migra_json_legacy_anidado_en_lectura() {
+        let dir =
+            std::env::temp_dir().join(format!("dstforge_tareas_legacy_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ruta = dir.join(ARCHIVO_RESPALDO);
+        let legacy = json!({
+            "respaldos": [
+                { "respaldos": [
+                    { "id_completo": "\\Vieja\\T", "ruta": "\\Vieja\\", "nombre": "T",
+                      "habilitada_previa": true, "fecha": "2025-01-01 00:00" }
+                ] },
+                { "id_completo": "\\Nueva\\T", "ruta": "\\Nueva\\", "nombre": "T",
+                  "habilitada_previa": false, "fecha": "2025-01-02 00:00" }
+            ]
+        });
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&ruta, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+
+        // La lectura desanida: 2 entradas reales, ninguna anidada.
+        let leido = leer_respaldo_tareas(&ruta);
+        assert_eq!(leido.len(), 2);
+        assert!(leido.iter().all(|e| e.get("respaldos").is_none()));
+
+        // Re-escritura (con otra tarea nueva): JSON final plano de un nivel.
+        escribir_respaldo_tareas(&ruta, "\\Otra\\T", "\\Otra\\", "T", true).unwrap();
+        let valor: Value =
+            serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap()).unwrap();
+        let respaldos = valor["respaldos"].as_array().expect("arreglo de un único nivel");
+        assert_eq!(respaldos.len(), 3, "2 legacy + 1 nueva, todas planas");
+        assert!(respaldos.iter().all(|e| e.get("respaldos").is_none()));
+        assert!(
+            respaldos.iter().any(|e| e["id_completo"] == "\\Vieja\\T"),
+            "la entrada legacy se conserva sin perderse"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

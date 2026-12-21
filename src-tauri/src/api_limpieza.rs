@@ -2209,7 +2209,10 @@ pub async fn api_papelera_archivo(
 ///   1) restaura los tweaks respaldados a su estado original exacto
 ///      (dstforge_tweaks_backup.json) con `ajustes::restaurar_todo()`;
 ///   2) rehabilita las entradas de inicio que DSTForge deshabilitó
-///      (dstforge_startup_backup.json) una a una, con su origen exacto.
+///      (dstforge_startup_backup.json) una a una, con su origen exacto;
+///   3) restaura el estado previo de las tareas del Programador
+///      (dstforge_tareas_backup.json) con `tareas::restaurar_tareas_respaldadas()`
+///      (reutiliza `cambiar_estado_tarea`; sin archivo => nada que hacer).
 ///
 /// Nunca lanza; devuelve el resumen `{"ok", "dry_run", ...}` para el
 /// endpoint HTTP (DSTForge-RS no tiene modo simulación: `dry_run: false`).
@@ -2261,6 +2264,13 @@ fn deshacer_todo_dstforge() -> Value {
         }
     }
 
+    // 2c) Tareas del Programador: estado previo de cada entrada respaldada.
+    //     `restaurar_tareas_respaldadas` nunca paniquea (respaldo ausente =>
+    //     (0, 0, [])) y acumula errores por entrada sin abortar el resto.
+    let (n_tareas, tareas_restauradas, errores_tareas) =
+        crate::tareas::restaurar_tareas_respaldadas();
+    errores.extend(errores_tareas);
+
     let mut partes: Vec<String> = Vec::new();
     if n_tweaks > 0 {
         partes.push(format!("{n_tweaks} ajuste(s) restaurados"));
@@ -2269,6 +2279,11 @@ fn deshacer_todo_dstforge() -> Value {
         partes.push(format!(
             "{habilitados} de {} entrada(s) de inicio rehabilitadas",
             entradas_inicio.len()
+        ));
+    }
+    if n_tareas > 0 {
+        partes.push(format!(
+            "{tareas_restauradas} de {n_tareas} tarea(s) restauradas"
         ));
     }
     let mut mensaje = if partes.is_empty() {
@@ -2281,8 +2296,11 @@ fn deshacer_todo_dstforge() -> Value {
         mensaje = format!("{mensaje} — incidencias: {junta}");
     }
     let mut linea = format!(
-        "[{marca}] DESHECHO | tweaks={n_tweaks} | inicio_habilitados={habilitados}/{}",
-        entradas_inicio.len()
+        "[{marca}] DESHECHO | tweaks={n_tweaks} | inicio_habilitados={}/{} | tareas_restauradas={}/{}",
+        habilitados,
+        entradas_inicio.len(),
+        tareas_restauradas,
+        n_tareas
     );
     if !errores.is_empty() {
         let junta: String = errores.join("; ").chars().take(300).collect();
@@ -2298,6 +2316,8 @@ fn deshacer_todo_dstforge() -> Value {
         "tweaks_respaldados": n_tweaks,
         "inicio_respaldados": entradas_inicio.len(),
         "inicio_habilitados": habilitados,
+        "tareas_respaldados": n_tareas,
+        "tareas_restauradas": tareas_restauradas,
         "errores": errores.iter().take(20).collect::<Vec<_>>(),
         "mensaje": mensaje,
     })

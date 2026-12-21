@@ -16,12 +16,13 @@ pub const NOMBRE_CARPETA_APPDATA: &str = "DSTForge";
 
 /// Archivos de datos/respaldos que detecta `GET /api/datos/info`
 /// (los que existen se listan; `startup_disabled/` se añade aparte).
-pub const ARCHIVOS_DATOS: [&str; 6] = [
+pub const ARCHIVOS_DATOS: [&str; 7] = [
     "dstforge_log.txt",
     "dstforge.lock.json",
     "dstforge_history.json",
     "dstforge_startup_backup.json",
     "dstforge_tweaks_backup.json",
+    "dstforge_tareas_backup.json",
     "dstforge_last_scan.json",
 ];
 
@@ -306,13 +307,15 @@ fn walk_startup_disabled(carpeta: &Path, prefijo: &str, salida: &mut Vec<(String
 }
 
 /// `(nombre_dentro_del_zip, ruta)` de los respaldos que existen ahora:
-/// dstforge_startup_backup.json, dstforge_tweaks_backup.json, dstforge_history.json
-/// y el contenido de `startup_disabled/` (si existe).
+/// dstforge_startup_backup.json, dstforge_tweaks_backup.json,
+/// dstforge_tareas_backup.json, dstforge_history.json y el contenido de
+/// `startup_disabled/` (si existe).
 pub fn respaldos_existentes() -> Vec<(String, PathBuf)> {
     let mut encontrados: Vec<(String, PathBuf)> = Vec::new();
     for ruta in [
         ruta_respaldo_inicio(),
         ruta_respaldos_tweaks(),
+        crate::tareas::ruta_respaldo_tareas(),
         ruta_historial(),
     ] {
         if ruta.is_file() {
@@ -386,7 +389,7 @@ pub fn zip_respaldos() -> Option<(Vec<u8>, String)> {
 /// Texto del README_RESTAURAR.txt incluido en el ZIP del entorno de IA.
 /// Réplica fiel de `README_RESTAURAR_IA` de core/config.py (incluidos los
 /// tokens literales `%%USERPROFILE%%` y barras invertidas).
-pub const README_RESTAURAR_IA: &str = "DSTForge — Respaldo del entorno de IA local\n=========================================\n\nEste ZIP contiene SOLO configuración (JSON/MD): perfiles de OpenCode,\npresets de lanzamiento de Strata y sus lanzadores JSON. NO incluye modelos\n(.gguf), instaladores ni binarios: el peso es mínimo a propósito.\n\nTRAS FORMATEAR WINDOWS — ORDEN DE RESTAURACIÓN\n----------------------------------------------\n1. Instalar Node.js LTS:      winget install --id OpenJS.NodeJS.LTS --exact\n2. Instalar OpenCode:         npm i -g @opencode/cli\n3. Instalar Gemini CLI:       npm i -g @google/gemini-cli\n4. Instalar Strata y Antigravity con winget (o sus instaladores oficiales):\n   winget search strata   ->  winget install --id <ID> --exact\n   winget search antigravity -> winget install --id <ID> --exact\n\nRESTAURAR ESTOS ARCHIVOS\n------------------------\n- opencode.json y AGENTS.md  ->  %%USERPROFILE%\\.config\\opencode\\\n- launch-presets\\*.json      ->  %%APPDATA%\\Strata\\launch-presets\\\n- launch\\*.json              ->  %%LOCALAPPDATA%\\Strata\\launch\\\n\nComprueba con:  opencode --version   y   gemini --version\n";
+pub const README_RESTAURAR_IA: &str = "DSTForge — Respaldo del entorno de IA local\n=========================================\n\nEste ZIP contiene SOLO configuración (JSON/MD): perfiles de OpenCode,\npresets de lanzamiento de Strata y sus lanzadores JSON. NO incluye modelos\n(.gguf), instaladores ni binarios: el peso es mínimo a propósito.\n\nTRAS FORMATEAR WINDOWS — ORDEN DE RESTAURACIÓN\n----------------------------------------------\n1. Instalar Node.js LTS:      winget install --id OpenJS.NodeJS.LTS --exact\n2. Instalar OpenCode:         npm i -g @opencode/cli\n3. Instalar Gemini CLI:       npm i -g @google/gemini-cli\n4. Instalar Strata y Antigravity con winget (o sus instaladores oficiales):\n   winget search strata   ->  winget install --id <ID> --exact\n   winget search antigravity -> winget install --id <ID> --exact\n\nRESTAURAR ESTOS ARCHIVOS\n------------------------\n- opencode.json y AGENTS.md  ->  %USERPROFILE%\\.config\\opencode\\\n- launch-presets\\*.json      ->  %%APPDATA%\\Strata\\launch-presets\\\n- launch\\*.json              ->  %%LOCALAPPDATA%\\Strata\\launch\\\n\nComprueba con:  opencode --version   y   gemini --version\n";
 
 /// `*.json` de `carpeta` como `(nombre_en_zip, ruta)`; [] si la carpeta no
 /// existe o es ilegible.
