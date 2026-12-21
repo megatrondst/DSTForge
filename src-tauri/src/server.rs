@@ -38,6 +38,7 @@ use crate::reportes;
 use crate::sistema;
 use crate::tareas;
 use crate::ui_prefs;
+use crate::versiones;
 use crate::winsat;
 use crate::scan::{EstadoEscaneo, Lanzar};
 
@@ -340,6 +341,14 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         .route("/api/red/accion", post(red::api_accion))
         .route("/api/red/dns_aplicar", post(red::api_dns_aplicar))
         .route("/api/red/dns_restaurar", post(red::api_dns_restaurar))
+        // v2.5: comprobación MANUAL de nuevas versiones en GitHub Releases.
+        // NUNCA se llama al arrancar ni en segundo plano: sólo cuando el
+        // usuario pulsa «Comprobar actualizaciones» en Ajustes.
+        .route(
+            "/api/app/comprobar_actualizacion",
+            post(versiones::api_comprobar_actualizacion),
+        )
+        .route("/api/app/abrir_release", post(versiones::api_abrir_release))
         .with_state(estado)
 }
 
@@ -1807,6 +1816,64 @@ mod pruebas {
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["codigo"], "token_invalido");
         // (El archivo original del usuario se restaura al salir vía el guard.)
+    }
+
+    /// v2.5: las dos rutas de comprobación de versiones existen y pasan por el
+    /// gate CSRF (403 `token_invalido` con token malo / `origen_bloqueado` con
+    /// Origin ajeno), y `POST /api/app/abrir_release` rechaza con 400 toda URL
+    /// fuera de `https://github.com/megatrondst/DSTForge/…` SIN abrir nada.
+    /// No se prueba el camino con red (evita depender de Internet en el test).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn router_comprobar_actualizacion_gated() {
+        const TOKEN: &str = "token-versiones-601";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // Gate CSRF: sin token válido → 403 token_invalido (la ruta existe).
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/app/comprobar_actualizacion",
+            "incorrecto",
+            "{}",
+        )
+        .await;
+        assert_eq!(codigo, 403, "comprobar_actualizacion sin token → 403");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        // Origin ajeno con token válido → 403 origen_bloqueado.
+        let (codigo, cuerpo) = post_con_cabeceras(
+            puerto,
+            "/api/app/comprobar_actualizacion",
+            &[("Origin", "https://evil.example")],
+            TOKEN,
+            "{}",
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "origen_bloqueado");
+
+        // abrir_release: gate CSRF también.
+        let (codigo, _) = post(puerto, "/api/app/abrir_release", "malo", r#"{"url":""}"#).await;
+        assert_eq!(codigo, 403, "abrir_release sin token → 403");
+
+        // abrir_release con URL ajena: 400 y NADA abierto.
+        for url in [
+            r#"{"url":"https://github.com.ejil.com/megatrondst/DSTForge/releases/tag/v2.1.0"}"#,
+            r#"{"url":"http://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"}"#,
+            r#"{"url":"https://github.com/megatrondst/Otro/releases/tag/v1"}"#,
+            r#"{"url":"https://github.com/megatrondst/DSTForge"}"#,
+            r#"{}"#,
+        ] {
+            let (codigo, _) = post(puerto, "/api/app/abrir_release", TOKEN, url).await;
+            assert_eq!(codigo, 400, "URL ajena debe dar 400: {url}");
+        }
+
+        // La allowlist pura coincide con la del backend de validación.
+        assert!(versiones::url_release_valida(
+            "https://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"
+        ));
+        assert!(!versiones::url_release_valida("https://github.com/megatrondst/DSTForge/"));
     }
 
     /// v2.0.x (cobertura crítica): TODAS las rutas POST destructivas pasan por

@@ -2359,7 +2359,10 @@ pub(crate) fn abrir_url_valida(url: &str) -> bool {
 /// «open»), el MISMO patrón que `api_common::solicitar_elevacion_uac` pero
 /// con el verbo «open» y la URL como archivo. Devuelve Ok(()) si el shell
 /// aceptó la apertura (HINSTANCE > 32). Nunca lanza.
-fn shell_abrir_url(url: &str) -> Result<(), String> {
+// v2.5: `pub(crate)` para reutilizarlo desde `versiones::api_abrir_release`
+// (abrir el Release de GitHub en el navegador predeterminado tras validar la
+// URL contra la allowlist estricta del repositorio oficial).
+pub(crate) fn shell_abrir_url(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;

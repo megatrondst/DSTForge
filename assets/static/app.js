@@ -1085,6 +1085,19 @@ const I18N={
     cfg_no:"no",
     cfg_omitidos_admin:"Omitidos por falta de administrador: {lista}. Ejecuta DSTForge como administrador para aplicarlos.",
     cfg_errores:"Errores: ",
+    // v2.5: acerca de y actualizaciones (comprobación MANUAL, nunca automática)
+    about_title:"Acerca de y actualizaciones",
+    about_sub:"Versión instalada de DSTForge y comprobación opcional de releases en GitHub.",
+    about_version_lbl:"Versión instalada",
+    about_offline_note:"DSTForge es 100% offline por defecto: nunca se conecta a Internet al arrancar ni en segundo plano. Esta comprobación sólo ocurre cuando pulsas «Comprobar actualizaciones».",
+    about_check_btn:"Comprobar actualizaciones",
+    about_checking:"Comprobando…",
+    about_al_dia:"Al día: esta es la última versión publicada.",
+    about_nueva:"Nueva versión disponible: {version}",
+    about_nueva_publicada:"Publicada el {fecha}",
+    about_error:"No se pudo comprobar: ",
+    about_abrir:"Abrir el Release en el navegador",
+    about_abrir_err:"No se pudo abrir el navegador: ",
     // v2.3: perfiles rápidos
     perfiles_title:"Perfiles rápidos",
     perfiles_sub:"Conjuntos de ajustes de 1 clic. Cada cambio respalda su estado original exacto: «Restaurar valores originales» revierte el perfil.",
@@ -2137,6 +2150,19 @@ const I18N={
     cfg_no:"no",
     cfg_omitidos_admin:"Skipped for lack of administrator rights: {lista}. Run DSTForge as administrator to apply them.",
     cfg_errores:"Errors: ",
+    // v2.5: about and updates (MANUAL check, never automatic)
+    about_title:"About and updates",
+    about_sub:"Installed DSTForge version and optional release check on GitHub.",
+    about_version_lbl:"Installed version",
+    about_offline_note:"DSTForge is 100% offline by default: it never connects to the Internet at startup or in the background. This check only runs when you press «Check for updates».",
+    about_check_btn:"Check for updates",
+    about_checking:"Checking…",
+    about_al_dia:"Up to date: this is the latest published version.",
+    about_nueva:"New version available: {version}",
+    about_nueva_publicada:"Published on {fecha}",
+    about_error:"Could not check: ",
+    about_abrir:"Open the release in your browser",
+    about_abrir_err:"Could not open the browser: ",
     // v2.3: quick profiles
     perfiles_title:"Quick profiles",
     perfiles_sub:"One-click tweak sets. Each change backs up its exact original state: «Restore original values» reverses the profile.",
@@ -7003,6 +7029,7 @@ function renderAjustes(){
   cont.appendChild(renderAjustesTweaks());
   cont.appendChild(renderAjustesBloatware());
   cont.appendChild(renderAjustesConfig());
+  cont.appendChild(renderAjustesVersiones());
   cont.appendChild(renderAjustesDatos());
   // Carga diferida: solo si aún no se han cargado (evita repetir peticiones
   // al re-renderizar tras una acción). Los errores se guardan en el propio
@@ -7903,6 +7930,126 @@ async function aplicarImport(){
     AJUSTES.ocupadoImport=false;
     try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
   }
+}
+
+// ---- v2.5: Tarjeta «Acerca de y actualizaciones» (comprobación MANUAL) -------
+// El servidor consulta GitHub Releases SOLO cuando el usuario pulsa el botón
+// (POST /api/app/comprobar_actualizacion: curl.exe con --max-time 10 y, si no
+// existe, PowerShell Invoke-RestMethod con -TimeoutSec 12). NUNCA al arrancar
+// ni en segundo plano: la promesa 100% offline por defecto se mantiene.
+// «Abrir el Release» pasa por POST /api/app/abrir_release, que vuelve a
+// validar la URL contra https://github.com/megatrondst/DSTForge/ antes de
+// abrirla en el navegador predeterminado.
+const VERSIONES={estado:null,ocupado:false,msgAbrir:null};
+/// Versión de la app: se lee de /api/info (ya consultado al arrancar).
+function versionActualApp(){
+  const v=SISTEMA&&SISTEMA.info?SISTEMA.info.version:null;
+  return (typeof v==="string"&&v)?v:null;
+}
+/// Formatea el `published_at` (RFC 3339) en el idioma activo; "" si no parsea.
+function fmtPublicado(iso){
+  if(!iso)return "";
+  const d=new Date(iso);
+  if(isNaN(d.getTime()))return "";
+  try{ return d.toLocaleString(LOC_IDIOMA()); }catch(e){ return d.toLocaleString(); }
+}
+async function comprobarActualizaciones(btn){
+  if(VERSIONES.ocupado)return;
+  VERSIONES.ocupado=true; VERSIONES.msgAbrir=null;
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
+  try{
+    const r=await api("/api/app/comprobar_actualizacion",{});
+    VERSIONES.estado=(r&&typeof r==="object")?r:{ok:false,error:"Respuesta inesperada del servidor"};
+  }catch(err){
+    VERSIONES.estado={ok:false,error:String(err&&err.message?err.message:err)};
+  }finally{
+    VERSIONES.ocupado=false;
+    try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+  }
+}
+async function abrirRelease(url){
+  if(!url)return;
+  VERSIONES.msgAbrir=null;
+  try{
+    const r=await api("/api/app/abrir_release",{url:url});
+    if(!(r&&r.ok))VERSIONES.msgAbrir="\u26a0 "+TR("about_abrir_err")+((r&&r.error)||"");
+  }catch(err){
+    VERSIONES.msgAbrir="\u26a0 "+TR("about_abrir_err")+String(err&&err.message?err.message:err);
+  }
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+}
+function renderAjustesVersiones(){
+  const t=document.createElement("section");
+  t.className="tarjeta"; t.id="ajustesVersionesTarjeta";
+  const h2=document.createElement("h2"); h2.textContent=TR("about_title");
+  t.appendChild(h2);
+  const sub=document.createElement("div"); sub.className="subtitulo";
+  sub.textContent=TR("about_sub"); t.appendChild(sub);
+
+  // Versión instalada (local: no requiere red).
+  const filaVer=document.createElement("div"); filaVer.className="sistema-cab";
+  const lbl=document.createElement("div"); lbl.className="subtitulo";
+  lbl.textContent=TR("about_version_lbl")+": ";
+  const val=document.createElement("strong");
+  val.textContent="v"+(versionActualApp()||"\u2014");
+  filaVer.appendChild(lbl); filaVer.appendChild(val);
+  t.appendChild(filaVer);
+  if(!(SISTEMA&&SISTEMA.info&&SISTEMA.info.version)){
+    // Sin /api/info aún: se pide una vez y se repinta (local, sin Internet).
+    (async()=>{
+      try{ SISTEMA.info=await apiGet("/api/info",8000); }
+      catch(e){ /* se queda el guion largo */ }
+      try{ if(TAB==="ajustes")renderTabs(); }catch(e2){ /* idem */ }
+    })();
+  }
+
+  // Nota explícita de que NUNCA hay conexión automática.
+  const nota=document.createElement("div"); nota.className="sistema-estado";
+  nota.textContent=TR("about_offline_note"); t.appendChild(nota);
+
+  const estado=VERSIONES.estado;
+  if(estado){
+    const caja=document.createElement("div");
+    let texto,esError=false;
+    if(estado.ok&&estado.hay_nueva){
+      texto=TR("about_nueva",{version:estado.version_nueva||estado.tag||""});
+      const fecha=fmtPublicado(estado.publicado_en||"");
+      if(fecha)texto+=" — "+TR("about_nueva_publicada",{fecha});
+    }else if(estado.ok){
+      texto="\u2713 "+TR("about_al_dia");
+    }else{
+      texto="\u26a0 "+TR("about_error")+String(estado.error||"");
+      esError=true;
+    }
+    caja.className="sistema-estado"+(esError?" error":"");
+    caja.textContent=texto; t.appendChild(caja);
+    // Abrir el Release: el backend ya validó la URL contra el repo oficial.
+    if(estado.ok&&estado.url){
+      const botones=document.createElement("div"); botones.className="barra-seleccion";
+      botones.style.justifyContent="flex-start";
+      const bAbrir=document.createElement("button"); bAbrir.className="btn btn-mini";
+      bAbrir.id="btnAbrirRelease"; bAbrir.textContent=TR("about_abrir");
+      bAbrir.addEventListener("click",()=>abrirRelease(estado.url));
+      botones.appendChild(bAbrir);
+      t.appendChild(botones);
+    }
+  }
+  if(VERSIONES.msgAbrir){
+    const m=document.createElement("div");
+    m.className="sistema-estado"+(VERSIONES.msgAbrir.charAt(0)==="⚠"?" error":"");
+    m.textContent=VERSIONES.msgAbrir; t.appendChild(m);
+  }
+
+  const botones=document.createElement("div"); botones.className="barra-seleccion";
+  botones.style.justifyContent="flex-start";
+  const bCheck=document.createElement("button"); bCheck.className="btn btn-mini primario";
+  bCheck.id="btnComprobarActualizaciones";
+  bCheck.textContent=VERSIONES.ocupado?TR("about_checking"):TR("about_check_btn");
+  bCheck.disabled=VERSIONES.ocupado;
+  bCheck.addEventListener("click",()=>comprobarActualizaciones(bCheck));
+  botones.appendChild(bCheck);
+  t.appendChild(botones);
+  return t;
 }
 
 // ---- Tarjeta 3b: Limpiador opcional de bloatware (v1.7.0) ------------------
