@@ -721,6 +721,12 @@ fn limpiar_texto(texto: &str) -> String {
 /// Posiciones [p0..p4] de las 5 palabras del encabezado, o None. Busca las
 /// palabras clave en orden ascendente (español o inglés): si alguna falta o
 /// aparece fuera de orden, la línea no es un encabezado de tabla winget.
+///
+/// v2.1.1 CRI-04: `find_at` razona en bytes, así que el cursor avanza en
+/// bytes; las posiciones que se devuelven son ÍNDICES DE CARÁCTER
+/// (`linea[..m.start()].chars().count()`), que es lo que consume
+/// `fila_desde_linea` al cortar por `chars`. Mezclar ambas unidades era lo que
+/// panic-aba con encabezados de acentos o «Versión».
 fn posiciones_cabecera(linea: &str) -> Option<Vec<usize>> {
     let mut posiciones = Vec::with_capacity(5);
     let mut cursor = 0usize;
@@ -729,7 +735,7 @@ fn posiciones_cabecera(linea: &str) -> Option<Vec<usize>> {
             return None;
         }
         let m = rx.find_at(linea, cursor)?;
-        posiciones.push(m.start());
+        posiciones.push(linea[..m.start()].chars().count());
         cursor = m.end();
     }
     Some(posiciones)
@@ -758,19 +764,31 @@ fn id_truncado(pid: &str) -> bool {
 /// None si la línea no es una fila de datos válida (fragmento de spinner,
 /// línea vacía o ID con espacios): los fragmentos sueltos de los spinners no
 /// deben convertirse en paquetes fantasma.
+///
+/// v2.1.1 CRI-04: el corte se hace sobre `chars` (índices de carácter), no
+/// sobre bytes. Un slice `linea[desde..hasta]` panic-aba con
+/// «byte index is not a char boundary» en filas con `™`, `®`, `—`, `…` o
+/// acentos cuando el encabezado desplazaba el límite a mitad de carácter.
 fn fila_desde_linea(linea: &str, pos: &[usize]) -> Option<Value> {
     if linea.trim().is_empty() {
         return None;
     }
-    let largo = linea.len();
-    let mut vals = [""; 5];
+    let chars: Vec<char> = linea.chars().collect();
+    let largo = chars.len();
+    let mut vals: [String; 5] = [
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+    ];
     for k in 0..5 {
         let desde = pos[k].min(largo);
         let hasta = if k + 1 < pos.len() { pos[k + 1].min(largo) } else { largo };
         let hasta = hasta.max(desde);
-        vals[k] = linea[desde..hasta].trim();
+        vals[k] = chars[desde..hasta].iter().collect::<String>().trim().to_string();
     }
-    let (nombre, pid, v_act, v_disp, origen) = (vals[0], vals[1], vals[2], vals[3], vals[4]);
+    let (nombre, pid, v_act, v_disp, origen) = (vals[0].clone(), vals[1].clone(), vals[2].clone(), vals[3].clone(), vals[4].clone());
     if nombre.is_empty() || pid.is_empty() {
         return None;
     }
@@ -783,8 +801,8 @@ fn fila_desde_linea(linea: &str, pos: &[usize]) -> Option<Value> {
         "version_actual": v_act,
         "version_disponible": v_disp,
         "origen": origen,
-        "version_desconocida": version_desconocida(v_act),
-        "id_truncado": id_truncado(pid),
+        "version_desconocida": version_desconocida(&v_act),
+        "id_truncado": id_truncado(&pid),
     }))
 }
 
@@ -1285,7 +1303,7 @@ fn mapear_app_registry(display: &str, publisher: &str) -> Option<&'static str> {
 fn ids_registry_uninstall() -> Vec<String> {
     use windows::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
-        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_SZ, REG_VALUE_TYPE,
+        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_SZ, REG_SAM_FLAGS, REG_VALUE_TYPE,
     };
     use windows::core::{PCWSTR, PWSTR};
 
@@ -1375,14 +1393,23 @@ fn ids_registry_uninstall() -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for (raiz, subruta, wow64) in RAICES {
         let raiz_wide: Vec<u16> = (*subruta).encode_utf16().chain(std::iter::once(0)).collect();
-        let opciones = if *wow64 { KEY_WOW64_64KEY.0 } else { 0 };
+        // v2.1.1 CRI-06: `ulOptions` (3.º argumento) debía ir a 0; el flag
+        // KEY_WOW64_64KEY pertenece a `samDesired` (4.º argumento). Pasarlo en
+        // ulOptions hacía que RegOpenKeyExW devolviera ERROR_INVALID_PARAMETER
+        // (87) en HKLM Uninstall y en WOW6432Node, y la detección por Registro
+        // se quedaba sin IDs.
+        let sam = if *wow64 {
+            REG_SAM_FLAGS(KEY_READ.0 | KEY_WOW64_64KEY.0)
+        } else {
+            KEY_READ
+        };
         let mut hk = HKEY::default();
         let rc = unsafe {
             RegOpenKeyExW(
                 *raiz,
                 PCWSTR::from_raw(raiz_wide.as_ptr()),
-                opciones,
-                KEY_READ,
+                0,
+                sam,
                 &mut hk,
             )
         };
@@ -2383,10 +2410,12 @@ pub(crate) fn shell_abrir_url(url: &str) -> Result<(), String> {
         let operacion = wide("open");
         let archivo = wide(url);
         unsafe {
-            // Mismo patrón que solicitar_elevacion_uac: COM apartment-threaded;
-            // el HRESULT se ignora a propósito (si COM ya estaba inicializado,
-            // ShellExecuteW funciona igual).
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            // Mismo patrón que solicitar_elevacion_uac: COM apartment-threaded.
+            // IMP-14: el HRESULT se guarda y `CoUninitialize` solo se llama si
+            // fue `is_ok()` (S_OK/S_FALSE), de modo que un
+            // RPC_E_CHANGED_MODE no desbalancea el conteo de COM. ShellExecuteW
+            // funciona igual en los tres casos.
+            let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             let hinstance = ShellExecuteW(
                 None,
                 PCWSTR::from_raw(operacion.as_ptr()),
@@ -2395,10 +2424,12 @@ pub(crate) fn shell_abrir_url(url: &str) -> Result<(), String> {
                 PCWSTR::null(),
                 SW_SHOWNORMAL,
             );
-            CoUninitialize();
+            if hr.is_ok() {
+                CoUninitialize();
+            }
             if hinstance.0 as i32 <= 32 {
                 return Err(format!(
-                    "El shell no pudo abrir la URL (código {}",
+                    "El shell no pudo abrir la URL (código {})",
                     hinstance.0 as i32
                 ));
             }
@@ -2995,20 +3026,22 @@ mod pruebas {
         assert!(!es_version_no_determinada(0, ""));
     }
 
-    // Límites de columna (bytes) del encabezado, como `_CORTES` del test de
-    // referencia Python: las posiciones de las cinco palabras clave definen
-    // los cortes de cada celda de las filas.
+    // Límites de columna del encabezado, como `_CORTES` del test de referencia
+    // Python: las posiciones de las cinco palabras clave definen los cortes de
+    // cada celda de las filas.
     const CORTES: [usize; 5] = [0, 24, 56, 72, 88];
 
     /// Construye una fila alineando cada celda al inicio de su columna
-    /// (réplica de `_linea` del test Python). Rellena por BYTES para que el
-    /// corte del parser (`linea[desde..hasta]`) coincida con el encabezado.
+    /// (réplica de `_linea` del test Python). v2.1.1 CRI-04: rellena por
+    /// CARACTERES (`chars().count()`), porque el parser corta por índices de
+    /// carácter; rellenar por bytes desplazaba las celdas en cuanto una fila
+    /// llevaba «™», «®», «…» o acentos.
     fn linea(cols: &[&str]) -> String {
         let mut s = String::new();
         for (i, c) in cols.iter().enumerate() {
             s.push_str(c);
             if i + 1 < CORTES.len() {
-                while s.len() < CORTES[i + 1] {
+                while s.chars().count() < CORTES[i + 1] {
                     s.push(' ');
                 }
             }
@@ -3046,6 +3079,55 @@ mod pruebas {
         assert!(paquetes[1]["id"] == "Git.Git");
         // El separador «---» no se convierte en paquete fantasma.
         assert!(paquetes.iter().all(|p| p["id"] != "---"));
+    }
+
+    /// v2.1.1 CRI-04: encabezado español + filas con multibyte en nombre y
+    /// versión. Antes de la corrección: `posiciones_cabecera` devolvía bytes,
+    /// `fila_desde_linea` cortaba con `linea[desde..hasta]` y cualquier
+    /// límite a mitad de carácter panic-aba con «byte index is not a char
+    /// boundary». Debe extraer los cinco campos exactos, sin panic.
+    #[test]
+    fn parser_multibyte_sin_panic_y_campos_completos() {
+        let cab = cab_es(); // Nombre / Id / Versión / Disponible / Origen
+        let fila_a = linea(&["Firefox™ Navegador", "Mozilla.Firefox", "1.2.3—beta", "134.0.1", "winget"]);
+        let fila_b = linea(&["Café® Editor…", "Editor.Cafe", "2.1.0-rc1…", "2.2.0", "winget"]);
+        let texto = format!(
+            "{}\r\n{}\r\n{}\r\n{}\r\n\r\n2 actualizaciones disponibles.\r\n",
+            cab,
+            "-".repeat(100),
+            fila_a,
+            fila_b
+        );
+
+        let paquetes = parsear_salida_upgrade(&texto);
+        assert_eq!(paquetes.len(), 2, "se esperan 2 paquetes: {paquetes:?}");
+
+        assert_eq!(paquetes[0]["nombre"], "Firefox™ Navegador");
+        assert_eq!(paquetes[0]["id"], "Mozilla.Firefox");
+        assert_eq!(paquetes[0]["version_actual"], "1.2.3—beta");
+        assert_eq!(paquetes[0]["version_disponible"], "134.0.1");
+        assert_eq!(paquetes[0]["origen"], "winget");
+
+        assert_eq!(paquetes[1]["nombre"], "Café® Editor…");
+        assert_eq!(paquetes[1]["id"], "Editor.Cafe");
+        assert_eq!(paquetes[1]["version_actual"], "2.1.0-rc1…");
+        assert_eq!(paquetes[1]["version_disponible"], "2.2.0");
+        assert_eq!(paquetes[1]["origen"], "winget");
+    }
+
+    /// El corte de celdas por índices de carácter no debe panicear aunque el
+    /// límite del encabezado caiga a mitad de un carácter multibyte.
+    #[test]
+    fn corte_de_celdas_tolera_limites_multibyte() {
+        let cab = cab_es();
+        let cortes = posiciones_cabecera(&cab).expect("encabezado");
+        // Nombre multibyte que desborda su columna: el corte por caracteres
+        // devuelve la columna completa (24 chars), nunca un panic.
+        let fila = format!("{}fin", "Ancho™®—…áéíóúñ".repeat(3));
+        let paquete = fila_desde_linea(&fila, &cortes).expect("fila válida");
+        let nombre = paquete["nombre"].as_str().unwrap();
+        assert_eq!(nombre.chars().count(), cortes[1] - cortes[0]);
+        assert!(paquete["id"].as_str().is_some());
     }
 
     #[test]

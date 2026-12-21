@@ -78,8 +78,28 @@ pub fn ejecutar_con_sondeo(
         }
     };
 
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    // v2.1.1 CRI-02: los dos pipes se drenan en hilos propios desde el
+    // momento del spawn. Con la lectura diferida hasta `try_wait` Some, un
+    // hijo que escribía más de ~4 KB (el buffer del pipe de Windows) bloqueaba
+    // su escritura, el bucle nunca veía exit y todo terminaba en timeout.
+    let lector_stdout = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let lector_stderr = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
     let inicio = Instant::now();
     loop {
         let estado = match child.try_wait() {
@@ -87,24 +107,21 @@ pub fn ejecutar_con_sondeo(
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                // Se juntan los lectores antes de salir: ningún hilo huérfano.
+                let out = lector_stdout.join().unwrap_or_default();
+                let err = lector_stderr.join().unwrap_or_default();
                 return SalidaProceso {
                     codigo: -1,
-                    stdout: String::new(),
-                    stderr: String::new(),
+                    stdout: String::from_utf8_lossy(&out).to_string(),
+                    stderr: String::from_utf8_lossy(&err).to_string(),
                     agotado: false,
                     fallo: Some(e.to_string()),
                 };
             }
         };
         if let Some(estado) = estado {
-            let mut out = Vec::new();
-            if let Some(mut pipe) = stdout.take() {
-                let _ = pipe.read_to_end(&mut out);
-            }
-            let mut err = Vec::new();
-            if let Some(mut pipe) = stderr.take() {
-                let _ = pipe.read_to_end(&mut err);
-            }
+            let out = lector_stdout.join().unwrap_or_default();
+            let err = lector_stderr.join().unwrap_or_default();
             return SalidaProceso {
                 codigo: estado.code().unwrap_or(-1),
                 stdout: String::from_utf8_lossy(&out).to_string(),
@@ -116,10 +133,13 @@ pub fn ejecutar_con_sondeo(
         if inicio.elapsed() >= timeout {
             let _ = child.kill();
             let _ = child.wait();
+            // Al morir el hijo se cierran los pipes y los lectores terminan.
+            let out = lector_stdout.join().unwrap_or_default();
+            let err = lector_stderr.join().unwrap_or_default();
             return SalidaProceso {
                 codigo: -1,
-                stdout: String::new(),
-                stderr: String::new(),
+                stdout: String::from_utf8_lossy(&out).to_string(),
+                stderr: String::from_utf8_lossy(&err).to_string(),
                 agotado: true,
                 fallo: None,
             };
@@ -498,11 +518,12 @@ pub fn copiar_portapapeles(texto: &str) -> bool {
         if copiar_cf_unicode(texto) {
             return true;
         }
-        // Respaldo: Set-Clipboard por PowerShell (sin consola). El texto se
-        // pasa en la línea de comandos escapando comillas dobles.
-        let escapado = texto.replace('"', "`\"").replace('\r', " `r`n").replace('\n', "`n");
-        let script = format!("Set-Clipboard -Value \"{escapado}\"");
-        return ps_ejecutar(&script, Duration::from_secs(10)).is_ok();
+        // v2.1.1 CRI-01: respaldo por PowerShell SIN consola. El texto ya no
+        // se interpola en la línea de comandos (donde `$(...)`, `$var` y el
+        // backtick se expandían y el escaping de comillas no cubría todo): se
+        // pasa por stdin con UTF-8 y PowerShell lo lee íntegro desde
+        // [Console]::In, sin límite de comandos ni expansión de variables.
+        return respaldo_set_clipboard_stdin(texto);
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -511,9 +532,85 @@ pub fn copiar_portapapeles(texto: &str) -> bool {
     }
 }
 
+/// Respaldo del portapapeles vía `powershell.exe Set-Clipboard` leyendo el
+/// texto desde stdin (v2.1.1 CRI-01). Sin ventana de consola, con timeout de
+/// 10 s. Nunca panic: ante cualquier fallo devuelve false.
+#[cfg(target_os = "windows")]
+fn respaldo_set_clipboard_stdin(texto: &str) -> bool {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    use std::process::Stdio;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const TIMEOUT: Duration = Duration::from_secs(10);
+
+    // `[Console]::In.ReadToEnd()` consume hasta EOF: el texto llega íntegro
+    // por pipe (UTF-8), sin pasar por la línea de comandos.
+    let mut child = match Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+
+    // Escribir y cerrar stdin en un hilo aparte: si PowerShell aún no lee, el
+    // pipe puede llenarse y `write_all` se bloquearía con el hijo vivo.
+    let datos = texto.to_string(); // el hilo necesita valores propios ('static)
+    let pipe_stdin = child.stdin.take();
+    let escritor = std::thread::spawn(move || {
+        if let Some(mut pipe) = pipe_stdin {
+            let _ = pipe.write_all(datos.as_bytes());
+            let _ = pipe.flush();
+        }
+    }); // soltar el pipe cierra stdin → EOF para PowerShell.
+
+    let inicio = Instant::now();
+    loop {
+        let estado = match child.try_wait() {
+            Ok(estado) => estado,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = escritor.join();
+                return false;
+            }
+        };
+        if let Some(estado) = estado {
+            let _ = escritor.join();
+            return estado.success();
+        }
+        if inicio.elapsed() >= TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = escritor.join();
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(SONDEO_MS));
+    }
+}
+
 /// Vía nativa: OpenClipboard → EmptyClipboard → GlobalAlloc(MOVEABLE) →
 /// SetClipboardData(CF_UNICODETEXT) → CloseClipboard. Nunca panic: ante el
 /// mínimo fallo devuelve false.
+///
+/// v2.1.1 IMP-14: `OpenClipboard` se reintenta hasta 5 veces (el portapapeles
+/// puede estar ocupado unos ms por otro proceso) y todo camino de fallo tras
+/// `GlobalAlloc` libera la memoria con `GlobalFree`. Cuando
+/// `SetClipboardData` devuelve éxito el portapapeles pasa a ser propiedad de
+/// Windows y la memoria NO se libera aquí.
 #[cfg(target_os = "windows")]
 fn copiar_cf_unicode(texto: &str) -> bool {
     use std::ffi::c_void;
@@ -532,6 +629,7 @@ fn copiar_cf_unicode(texto: &str) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn GlobalAlloc(flags: u32, size: usize) -> *mut c_void;
+        fn GlobalFree(handle: *mut c_void) -> *mut c_void;
         fn GlobalLock(handle: *mut c_void) -> *mut c_void;
         fn GlobalUnlock(handle: *mut c_void) -> i32;
     }
@@ -545,7 +643,19 @@ fn copiar_cf_unicode(texto: &str) -> bool {
     let tamano = unidades.len() * ancho as usize;
 
     unsafe {
-        if OpenClipboard(std::ptr::null_mut()) == 0 {
+        // Reintento corto: otro proceso puede tener el portapapeles abierto
+        // durante pocos ms (5 intentos x 15 ms de espera).
+        let mut abierto = false;
+        for intento in 0..5 {
+            if OpenClipboard(std::ptr::null_mut()) != 0 {
+                abierto = true;
+                break;
+            }
+            if intento < 4 {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }
+        if !abierto {
             return false;
         }
         let resultado = (|| {
@@ -558,13 +668,18 @@ fn copiar_cf_unicode(texto: &str) -> bool {
             }
             let destino = GlobalLock(memoria) as *mut u16;
             if destino.is_null() {
+                // IMP-14: sin GlobalFree esta memoria MOVEABLE se fuga.
+                GlobalFree(memoria);
                 return false;
             }
             std::ptr::copy_nonoverlapping(unidades.as_ptr(), destino, unidades.len());
             GlobalUnlock(memoria);
             if SetClipboardData(CF_UNICODETEXT, memoria).is_null() {
+                // Siguiendo siendo propiedad nuestra, la liberamos.
+                GlobalFree(memoria);
                 return false;
             }
+            // Éxito: desde aquí la propiedad es del portapapeles, NO liberar.
             true
         })();
         CloseClipboard();
@@ -841,11 +956,13 @@ pub fn solicitar_elevacion_uac() -> i32 {
         let parametros: Vec<u16> = Vec::new(); // sin parámetros (app empaquetada)
 
         unsafe {
-            // Apartment-threaded + OLE1 DDE deshabilitado. El HRESULT se
-            // ignora a propósito: si COM ya estaba inicializado en este
-            // hilo (S_FALSE/RPC_E_CHANGED_MODE), ShellExecuteW funciona
-            // igual; el `CoUninitialize` final empareja solo esta init.
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            // Apartment-threaded + OLE1 DDE deshabilitado. IMP-14: el
+            // HRESULT se guarda y el `CoUninitialize` solo se llama si fue
+            // `is_ok()` (S_OK o S_FALSE = esta llamada owns una inicialización
+            // que hay que cerrar). Con RPC_E_CHANGED_MODE el hilo ya estaba
+            // inicializado en otro modelo y un `CoUninitialize` desbalanceaba
+            // el conteo de referencias de COM. ShellExecuteW funciona igual.
+            let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             let hinstance = ShellExecuteW(
                 None,
                 PCWSTR::from_raw(operacion.as_ptr()),
@@ -862,7 +979,9 @@ pub fn solicitar_elevacion_uac() -> i32 {
                 },
                 SW_SHOWNORMAL,
             );
-            CoUninitialize();
+            if hr.is_ok() {
+                CoUninitialize();
+            }
             // HINSTANCE es un puntero: > 32 = éxito, <= 32 = fallo/cancelado.
             hinstance.0 as i32
         }
@@ -984,6 +1103,39 @@ mod pruebas {
         assert_eq!(params.get("rondas").map(String::as_str), Some("5"));
         let params = parse_query(Some("a+b=1"));
         assert_eq!(params.get("a b").map(String::as_str), Some("1"));
+    }
+
+    /// v2.1.1 CRI-02: salida de >16 KB (muy por encima del buffer del pipe de
+    /// Windows). Antes el hilo hijo se bloqueaba al escribir y el bucle de
+    /// sondeo solo agotaba el timeout; con los lectores concurrentes debe
+    /// terminar con código 0, sin `agotado` y con toda la salida capturada.
+    #[test]
+    fn sondeo_captura_salida_grande_sin_deadlock() {
+        use std::process::Command;
+
+        // PowerShell escribe 16 líneas de 1 KB (16 KB + saltos) por stdout.
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "1..16 | ForEach-Object { ('x' * 1024) }",
+        ]);
+        let salida = ejecutar_con_sondeo(&mut cmd, Duration::from_secs(60), None);
+
+        assert!(!salida.agotado, "el sondeo no debería agotar el timeout");
+        assert_eq!(salida.fallo, None);
+        assert_eq!(salida.codigo, 0, "stderr: {}", salida.stderr);
+        let lineas: Vec<&str> = salida.stdout.lines().collect();
+        assert_eq!(lineas.len(), 16, "líneas capturadas: {}", lineas.len());
+        for linea in &lineas {
+            assert_eq!(linea.len(), 1024);
+        }
+        // Total exacto: 16 KB de datos más el separador de línea.
+        let esperado: usize = 16 * (1024 + 2);
+        assert!(salida.stdout.len() >= 16 * 1024 && salida.stdout.len() <= esperado);
     }
 
     #[test]
