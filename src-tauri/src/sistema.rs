@@ -995,7 +995,7 @@ pub fn toggle_inicio(
             return (
                 false,
                 format!(
-                    "Ya existe un archivo con el mismo nombre en la ruta original ({ruta_original}); muévelo o rómbalo antes de habilitar"
+                    "Ya existe un archivo con el mismo nombre en la ruta original ({ruta_original}); muévelo o renómbralo antes de habilitar"
                 ),
             );
         }
@@ -1224,6 +1224,51 @@ fn mant_estado() -> &'static Mutex<EstadoMantenimiento> {
     &MANT_ESTADO
 }
 
+/// MEN-01: reserva el hueco de mantenimiento de forma ATÓMICA respecto a
+/// otras tareas. Toma `MANT_LOCK` (serialización externa) y, ya dentro,
+/// comprueba `MANT_ESTADO.activo` y escribe el estado inicial, de modo que
+/// la comprobación y la transición a `activo = true` ocurren con la misma
+/// llave tomada: dos peticiones concurrentes no pueden pasar ambas el
+/// filtro de «ocupado» ni arrancar dos tareas en paralelo.
+///
+/// Devuelve `Ok(())` si quedó reservada, o `Err(etiqueta)` con la tarea que
+/// ya estaba en curso.
+fn reservar_mantenimiento(accion: &str, etiqueta: &str) -> Result<(), String> {
+    let _lock = MANT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
+    if g.activo {
+        return Err(if g.etiqueta.is_empty() {
+            g.accion.clone().unwrap_or_default()
+        } else {
+            g.etiqueta.clone()
+        });
+    }
+    *g = EstadoMantenimiento {
+        activo: true,
+        accion: Some(accion.to_string()),
+        etiqueta: etiqueta.to_string(),
+        inicio: Some(ahora_epoch()),
+        fin: None,
+        duracion_s: None,
+        codigo: None,
+        ok: None,
+        salida: String::new(),
+        error: None,
+    };
+    Ok(())
+}
+
+/// LIBERA el hueco reservado por `reservar_mantenimiento` cuando el hilo no
+/// llega a ejecutarse (fallo de spawn): sin esto la UI quedaría «ocupada»
+/// de forma permanente.
+fn liberar_mantenimiento() {
+    let _lock = MANT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
+    if g.activo {
+        *g = EstadoMantenimiento::default();
+    }
+}
+
 /// v2.1 (I11): porcentaje de un tick de la barra de progreso de DISM
 /// («[=====…64.3%…    ]»). None si la línea no es un tick de progreso.
 fn pct_de_tick_progreso(linea: &str) -> Option<f64> {
@@ -1309,21 +1354,24 @@ fn hilo_mantenimiento(accion: &str) {
     {
         let mut g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
         if g.activo {
-            // Defensa en profundidad: otra tarea ya tomó el estado.
-            return;
+            // El hueco ya fue reservado por `reservar_mantenimiento` en el
+            // llamador (misma acción/etiqueta): no se reescribe el estado.
+        } else {
+            // Defensa en profundidad: si nadie reservó el hueco, se reclama
+            // aquí con los mismos valores.
+            *g = EstadoMantenimiento {
+                activo: true,
+                accion: Some(accion.clone()),
+                etiqueta: etiqueta.clone(),
+                inicio: Some(ahora_epoch()),
+                fin: None,
+                duracion_s: None,
+                codigo: None,
+                ok: None,
+                salida: String::new(),
+                error: None,
+            };
         }
-        *g = EstadoMantenimiento {
-            activo: true,
-            accion: Some(accion.clone()),
-            etiqueta: etiqueta.clone(),
-            inicio: Some(ahora_epoch()),
-            fin: None,
-            duracion_s: None,
-            codigo: None,
-            ok: None,
-            salida: String::new(),
-            error: None,
-        };
     }
     let marca = api_common::marca_local();
     api_common::escribir_log(&[
@@ -1528,8 +1576,26 @@ fn limpiar_cache_iconos() -> Value {
 /// elementos en esta acción de rescate, o `vaciar_contenido` con
 /// clasificación de permisos/en uso desde api_limpieza) y reinicia wuauserv
 /// SIEMPRE. Audita los dos pasos del servicio en dstforge_log.txt y devuelve
-/// (rc_stop, rc_start, resultado de `purgar`).
-pub(crate) fn purgar_wu_con_servicio<T>(purgar: impl FnOnce() -> T) -> (i32, i32, T) {
+/// un `ResultadoWu` con campos NOMBRADOS (IMP-04): la tupla posicional
+/// `(rc_stop, rc_start, T)` llevaba el código de `net stop` leído como el de
+/// `net start` en `purgar_windows_update`.
+pub(crate) struct ResultadoWu<T> {
+    /// Código de `net stop wuauserv` (2 = ya estaba detenido: éxito).
+    pub(crate) rc_stop: i32,
+    /// Código de `net start wuauserv` (0 = reiniciado correctamente).
+    pub(crate) rc_start: i32,
+    /// Datos devueltos por el `purgar` del llamador.
+    pub(crate) datos: T,
+}
+
+/// ¿Falló el reinicio del servicio wuauserv? (IMP-04) Depende SOLO de
+/// `rc_start`: un `rc_stop != 0` (servicio ya detenido) no es fallo de
+/// reinicio.
+fn fallo_reinicio_wu<T>(resultado: &ResultadoWu<T>) -> bool {
+    resultado.rc_start != 0
+}
+
+pub(crate) fn purgar_wu_con_servicio<T>(purgar: impl FnOnce() -> T) -> ResultadoWu<T> {
     const SERVICIO: &str = "wuauserv";
     // Si el servicio ya estaba detenido, `net stop` falla con rc=2: no es fatal.
     // v2.1 (I11): rc=2 = «ya detenido» → se audita como ÉXITO.
@@ -1559,7 +1625,11 @@ pub(crate) fn purgar_wu_con_servicio<T>(purgar: impl FnOnce() -> T) -> (i32, i32
         "[{}] WU | net start {SERVICIO} | rc={rc_start}",
         api_common::marca_local()
     )]);
-    (rc_stop, rc_start, resultado)
+    ResultadoWu {
+        rc_stop,
+        rc_start,
+        datos: resultado,
+    }
 }
 
 fn purgar_windows_update() -> Value {
@@ -1578,7 +1648,7 @@ fn purgar_windows_update() -> Value {
             .join("Download")
     };
     // v2.2 I2: el stop/purge/start vive en purgar_wu_con_servicio (único).
-    let (rc_start, _rc_stop, (eliminados, errores)) = purgar_wu_con_servicio(|| {
+    let resultado = purgar_wu_con_servicio(|| {
         let mut eliminados = 0usize;
         let mut errores = 0usize;
         if carpeta.is_dir() {
@@ -1599,11 +1669,15 @@ fn purgar_windows_update() -> Value {
         }
         (eliminados, errores)
     });
-    if rc_start != 0 {
+    let (eliminados, errores) = resultado.datos;
+    // IMP-04: el fallo de reinicio se evalúa sobre `rc_start` (antes se leía
+    // el `rc_stop` en esa posición, así que un «ya detenido» (rc=2) se
+    // reportaba como servicio no reiniciado).
+    if fallo_reinicio_wu(&resultado) {
         return json!({
             "ok": false,
             "mensaje": "Se purgó la caché pero el servicio de Windows Update no se reinició.",
-            "detalle": format!("net start devolvió el código {rc_start}"),
+            "detalle": format!("net start devolvió el código {}", resultado.rc_start),
         });
     }
     if errores > 0 {
@@ -1746,21 +1820,22 @@ fn purgar_ram_standby() -> Value {
 fn hilo_reparar_sistema() {
     {
         let mut g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
-        if g.activo {
-            return; // otra tarea de mantenimiento ya está en curso
+        if !g.activo {
+            // Defensa en profundidad: el hueco normal lo reserva
+            // `reservar_mantenimiento` en el llamador (bajo MANT_LOCK).
+            *g = EstadoMantenimiento {
+                activo: true,
+                accion: Some("reparar_sistema".to_string()),
+                etiqueta: "Reparación del sistema (DISM RestoreHealth + SFC /scannow)".to_string(),
+                inicio: Some(ahora_epoch()),
+                fin: None,
+                duracion_s: None,
+                codigo: None,
+                ok: None,
+                salida: String::new(),
+                error: None,
+            };
         }
-        *g = EstadoMantenimiento {
-            activo: true,
-            accion: Some("reparar_sistema".to_string()),
-            etiqueta: "Reparación del sistema (DISM RestoreHealth + SFC /scannow)".to_string(),
-            inicio: Some(ahora_epoch()),
-            fin: None,
-            duracion_s: None,
-            codigo: None,
-            ok: None,
-            salida: String::new(),
-            error: None,
-        };
     }
     let marca = api_common::marca_local();
     api_common::escribir_log(&[
@@ -1896,15 +1971,18 @@ fn reparar_sistema_rescate() -> Value {
             "detalle": "",
         });
     }
-    let ocupado = {
-        let g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
-        g.activo
-    };
-    if ocupado {
+    // MEN-01: `reservar_mantenimiento` toma MANT_LOCK antes de comprobar
+    // MANT_ESTADO y lo mantiene tomado durante la transición a
+    // `activo = true`: entre comprobar y lanzar el hilo ya no cabe otra
+    // tarea de mantenimiento (antes esa ventana permitía dos en paralelo).
+    if let Err(ocupada) = reservar_mantenimiento(
+        "reparar_sistema",
+        "Reparación del sistema (DISM RestoreHealth + SFC /scannow)",
+    ) {
         return json!({
             "ok": false,
             "mensaje": "Ya hay una tarea de mantenimiento o reparación en curso; espera a que termine.",
-            "detalle": "",
+            "detalle": ocupada,
         });
     }
     let lanzado = std::thread::Builder::new()
@@ -1912,6 +1990,8 @@ fn reparar_sistema_rescate() -> Value {
         .spawn(hilo_reparar_sistema)
         .is_ok();
     if !lanzado {
+        // Sin hilo que ejecute la reparación: se libera el hueco reservado.
+        liberar_mantenimiento();
         return json!({
             "ok": false,
             "mensaje": "No se pudo iniciar la reparación en segundo plano.",
@@ -2054,30 +2134,22 @@ pub async fn api_mantenimiento_iniciar(
             }),
         );
     }
-    // MANT_LOCK serializa comprobación + lanzamiento: dos peticiones
-    // concurrentes no pueden pasar ambas el filtro de «ocupado».
-    let _mant_g = MANT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let ocupado = {
-        let g = mant_estado().lock().unwrap_or_else(|e| e.into_inner());
-        if g.activo {
-            Some(
-                if g.etiqueta.is_empty() {
-                    g.accion.clone().unwrap_or_default()
-                } else {
-                    g.etiqueta.clone()
-                },
-            )
-        } else {
-            None
-        }
-    };
-    if let Some(ocupado) = ocupado {
+    // MEN-01: la comprobación de «ocupado» y la transición a `activo = true`
+    // ocurren dentro de `reservar_mantenimiento` con MANT_LOCK tomada: dos
+    // peticiones concurrentes no pueden pasar ambas el filtro.
+    let etiqueta = MANTENIMIENTO_ACCIONES
+        .iter()
+        .find(|a| a.0 == accion.as_str())
+        .map(|a| a.2)
+        .unwrap_or("");
+    if let Err(ocupada) = reservar_mantenimiento(&accion, etiqueta) {
         return api_common::json_error(
             409,
-            &format!("Ya hay una tarea de mantenimiento en curso: {ocupado}"),
+            &format!("Ya hay una tarea de mantenimiento en curso: {ocupada}"),
         );
     }
     if !config::es_admin() {
+        liberar_mantenimiento();
         return api_common::json_error(
             403,
             "SFC y DISM requieren privilegios de administrador; ejecuta DSTForge como administrador",
@@ -2297,5 +2369,33 @@ mod pruebas {
     fn escapa_comillas_simiples() {
         assert_eq!(escapa_ps("O'Brien"), "O''Brien");
         assert_eq!(escapa_ps("normal"), "normal");
+    }
+
+    /// IMP-04: los códigos del servicio viajan con nombre; un `net stop`
+    /// fallido (rc=2, servicio ya detenido) con `net start` correcto NO se
+    /// interpreta como fallo de reinicio.
+    #[test]
+    fn resultado_wu_no_confunde_stop_con_start() {
+        let ya_detenido = ResultadoWu {
+            rc_stop: 2,
+            rc_start: 0,
+            datos: (3usize, 0usize),
+        };
+        assert!(!fallo_reinicio_wu(&ya_detenido));
+        assert_eq!(ya_detenido.datos, (3, 0));
+
+        let sin_reinicio = ResultadoWu::<()> {
+            rc_stop: 0,
+            rc_start: 1062,
+            datos: (),
+        };
+        assert!(fallo_reinicio_wu(&sin_reinicio));
+
+        let todo_ok = ResultadoWu {
+            rc_stop: 0,
+            rc_start: 0,
+            datos: (1usize, 2usize),
+        };
+        assert!(!fallo_reinicio_wu(&todo_ok));
     }
 }

@@ -610,9 +610,12 @@ fn seccion_meta(datos: &Value) -> String {
             })),
         ),
     ];
+    // IMP-09: `campo_kv` ya escapa su valor, así que aquí se pasa el texto
+    // SIN pre-escapar; con `esc_valor` el valor se escapaba dos veces y en
+    // Modo Privacidad se veía «&lt;USUARIO&gt;» literal en el reporte.
     let campos: String = filas
         .iter()
-        .map(|(etq, valor)| campo_kv(etq, &esc_valor(valor.as_ref())))
+        .map(|(etq, valor)| campo_kv(etq, &str_o_vacio(valor.as_ref())))
         .collect();
     // Nota opcional del usuario: destacada en la cabecera. El valor pasa por
     // esc() (html.escape quote=True): XSS imposible aunque la nota contenga
@@ -657,6 +660,18 @@ fn str_o_vacio(valor: Option<&Value>) -> String {
         Some(Value::Number(n)) => n.to_string(),
         Some(Value::Bool(b)) => b.to_string(),
         Some(otro) => otro.to_string(),
+    }
+}
+
+/// ¿Hay alerta de `critical_warning`? (IMP-09) El valor que emite
+/// `nvme_smart.rs` es el byte SMART de la página 0 (un ENTERO): la alerta
+/// salta si es distinto de 0. Se tolera un bool para lecturas ya
+/// normalizadas; ausente o no numérico => sin alerta.
+fn critical_warning_alerta(valor: Option<&Value>) -> bool {
+    match valor {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => v.as_u64().map(|n| n != 0).unwrap_or(false),
+        None => false,
     }
 }
 
@@ -761,11 +776,9 @@ fn seccion_discos(datos: &Value) -> String {
             None => GUION.to_string(),
         };
         let mut alertas: Vec<String> = Vec::new();
-        if d
-            .get("critical_warning")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+        // IMP-09: nvme_smart emite `critical_warning` como entero (u8 de la
+        // página SMART), no como bool: con `as_bool()` la alerta nunca saltaba.
+        if critical_warning_alerta(d.get("critical_warning")) {
             alertas.push("critical_warning".to_string());
         }
         if let Some(err) = d.get("errores_medios").and_then(Value::as_i64) {
@@ -1498,6 +1511,35 @@ mod pruebas {
         // Y el HTML también se genera (con el aviso correspondiente)
         let html = renderizar_reporte_html(&datos);
         assert!(html.contains("No se pudieron leer los eventos"));
+    }
+
+    /// IMP-09: `campo_kv` escapa UNA sola vez (el llamador ya no pre-escapa),
+    /// así que «<USUARIO>» sale como entidad sin el doble escape que en el
+    /// Modo Privacidad mostraba «&lt;USUARIO&gt;» literal.
+    #[test]
+    fn campo_kv_escapa_una_sola_vez() {
+        let valor = str_o_vacio(Some(&json!("<USUARIO>")));
+        assert_eq!(valor, "<USUARIO>");
+        let html = campo_kv("Usuario", &valor);
+        assert!(html.contains("<div class=\"val\">&lt;USUARIO&gt;</div>"), "{html}");
+        assert!(!html.contains("&amp;lt;"), "doble escape: {html}");
+        // Comparación con el camino antiguo (pre-escape + escape interno).
+        let doble = campo_kv("Usuario", &esc_valor(Some(&json!("<USUARIO>"))));
+        assert!(doble.contains("&amp;lt;USUARIO&amp;gt;"), "{doble}");
+    }
+
+    /// IMP-09: `critical_warning` llega como entero desde `nvme_smart.rs`;
+    /// la alerta debe salir con 1 (y no con 0).
+    #[test]
+    fn critical_warning_entero_activa_la_alerta() {
+        assert!(critical_warning_alerta(Some(&json!(1))));
+        assert!(critical_warning_alerta(Some(&json!(0x11))));
+        assert!(!critical_warning_alerta(Some(&json!(0))));
+        assert!(!critical_warning_alerta(Some(&json!(null))));
+        assert!(!critical_warning_alerta(None));
+        // Tolerado para lecturas ya normalizadas a bool.
+        assert!(critical_warning_alerta(Some(&json!(true))));
+        assert!(!critical_warning_alerta(Some(&json!(false))));
     }
 
     #[test]

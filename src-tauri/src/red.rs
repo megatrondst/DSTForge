@@ -384,36 +384,24 @@ fn info_red_ipconfig() -> Value {
     info
 }
 
-/// Aplica la corrección de origen DNS sobre una `info` cruda (netsh
-/// dnsservers, equivalente a `_corregir_origen_dns`).
-fn corregir_origen_dns(info: &mut Value) {
-    let Some(adaptador) = info.get("nombre").and_then(Value::as_str) else {
-        return;
-    };
-    let (rc, out, _err) = ejecutar_proceso(
-        "netsh",
-        &[
-            "interface",
-            "ip",
-            "show",
-            "dnsservers",
-            &format!("name={adaptador}"),
-        ],
-        Duration::from_secs(30),
-    );
-    if rc != 0 || out.trim().is_empty() {
-        return;
-    }
-    let texto = out.replace('\r', "\n");
-    // Etiquetas de bloque (es/en, en minúsculas; AAL `_parsear_bloques_dnsservers`
-    // detecta «static»/«estatic» -> estática y «dhcp» -> DHCP; la lista de
-    // servidores es compartida). Prioridad de AAL `_modo_dns_bloque`:
-    // etiqueta estática CON servidores > etiqueta DHCP > etiqueta estática sin
-    // servidores > IPs sueltas (estático) > indeterminado.
+/// Modo DNS a partir de la salida cruda de `netsh interface ip show
+/// dnsservers`: `Some(false)` = estático con servidores, `Some(true)` =
+/// DHCP, `None` = indeterminado.
+///
+/// Etiquetas de bloque (es/en, en minúsculas; AAL
+/// `_parsear_bloques_dnsservers` las detecta; la lista de servidores es
+/// compartida). Prioridad de AAL `_modo_dns_bloque`: etiqueta estática CON
+/// servidores > etiqueta DHCP > etiqueta estática sin servidores > IPs sueltas
+/// (estático) > indeterminado.
+///
+/// IMP-13: en español las etiquetas llevan tilde («Estática»,
+/// «Estáticamente»), y «estatic» no casa con «estática»: se comprueban las
+/// dos formas, con y sin tilde.
+fn modo_dns_desde_netsh(texto: &str) -> Option<bool> {
     let mut static_label = false;
     let mut dhcp_label = false;
     let mut servidores: Vec<String> = Vec::new();
-    for linea in texto.lines() {
+    for linea in texto.replace('\r', "\n").lines() {
         let bruta = linea.trim();
         if bruta.is_empty() {
             continue;
@@ -425,7 +413,11 @@ fn corregir_origen_dns(info: &mut Value) {
             continue;
         }
         let mut etiqueta = false;
-        if baja.contains("static") || baja.contains("estatic") {
+        if baja.contains("static")
+            || baja.contains("estatic")
+            || baja.contains("estátic")
+            || baja.contains("estática")
+        {
             static_label = true;
             etiqueta = true;
         } else if baja.contains("dhcp") {
@@ -446,7 +438,7 @@ fn corregir_origen_dns(info: &mut Value) {
             }
         }
     }
-    let modo = if static_label && !servidores.is_empty() {
+    if static_label && !servidores.is_empty() {
         Some(false) // estático con servidores -> dns_dhcp = false
     } else if dhcp_label {
         Some(true)
@@ -456,7 +448,30 @@ fn corregir_origen_dns(info: &mut Value) {
         Some(false)
     } else {
         None
+    }
+}
+
+/// Aplica la corrección de origen DNS sobre una `info` cruda (netsh
+/// dnsservers, equivalente a `_corregir_origen_dns`).
+fn corregir_origen_dns(info: &mut Value) {
+    let Some(adaptador) = info.get("nombre").and_then(Value::as_str) else {
+        return;
     };
+    let (rc, out, _err) = ejecutar_proceso(
+        "netsh",
+        &[
+            "interface",
+            "ip",
+            "show",
+            "dnsservers",
+            &format!("name={adaptador}"),
+        ],
+        Duration::from_secs(30),
+    );
+    if rc != 0 || out.trim().is_empty() {
+        return;
+    }
+    let modo = modo_dns_desde_netsh(&out);
     // Sobrescribe dns_origen/dns_dhcp con el origen REAL de netsh
     // («Estático (manual)» / «DHCP»); ante indeterminado se conserva la
     // heurística de normalizar_info_red. Nunca lanza.
@@ -1101,31 +1116,13 @@ fn resumen_ping(out: &str) -> Option<(i64, i64)> {
     }
 }
 
-/// `GET /api/red/estabilidad?host=8.8.8.8&n=10&timeout=2` (equivalente a
-/// `medir_estabilidad`, líneas 750-801).
-pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQuery) -> axum::response::Response {
-    let params = api_common::parse_query(query.as_deref());
-    let host = params.get("host").map(String::as_str).unwrap_or("").trim().to_string();
-    let n = params
-        .get("n")
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(10)
-        .clamp(4, 60);
-    let timeout_ms = params
-        .get("timeout")
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(2000)
-        .clamp(500, 10000);
-
-    // Host simple (nombre/IPv4/IPv6 sin caracteres raros): se pasa como
-    // argumento aislado, nunca por shell.
-    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '_') {
-        return api_common::json_resp(json!({
-            "ok": true,
-            "estabilidad": { "host": host, "error": "Host no válido para el ping" },
-        }));
-    }
-
+/// Medición de estabilidad (BLOQUEANTE): `ping -n` + estadísticas (promedio,
+/// min, max, jitter y pérdida). Devuelve el objeto `estabilidad`.
+///
+/// IMP-12: es trabajo bloqueante (el `ping` puede tardar decenas de
+/// segundos), así que el handler lo ejecuta dentro de
+/// `api_common::bloqueante` y no en el hilo del runtime de Tokio.
+fn medir_estabilidad(host: String, n: i64, timeout_ms: i64) -> Value {
     let timeout_seg = (timeout_ms / 1000).max(1);
     let (_rc, out, _err) = ejecutar_proceso(
         "ping",
@@ -1166,7 +1163,7 @@ pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQ
     if rtts.is_empty() {
         // Ping fallido (host inalcanzable, firewall...): error amable, sin 500.
         estabilidad["error"] = json!("No se recibió ninguna respuesta del host");
-        return api_common::json_resp(json!({ "ok": true, "estabilidad": estabilidad }));
+        return estabilidad;
     }
     let promedio = rtts.iter().sum::<f64>() / rtts.len() as f64;
     let min = rtts.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -1182,6 +1179,45 @@ pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQ
     estabilidad["min"] = json!((min * 100.0).round() / 100.0);
     estabilidad["max"] = json!((max * 100.0).round() / 100.0);
     estabilidad["jitter"] = json!((jitter * 100.0).round() / 100.0);
+    estabilidad
+}
+
+/// `GET /api/red/estabilidad?host=8.8.8.8&n=10&timeout=2` (equivalente a
+/// `medir_estabilidad`, líneas 750-801).
+pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQuery) -> axum::response::Response {
+    let params = api_common::parse_query(query.as_deref());
+    let host = params.get("host").map(String::as_str).unwrap_or("").trim().to_string();
+    let n = params
+        .get("n")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(10)
+        .clamp(4, 60);
+    let timeout_ms = params
+        .get("timeout")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(2000)
+        .clamp(500, 10000);
+
+    // Host simple (nombre/IPv4/IPv6 sin caracteres raros): se pasa como
+    // argumento aislado, nunca por shell.
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '_') {
+        return api_common::json_resp(json!({
+            "ok": true,
+            "estabilidad": { "host": host, "error": "Host no válido para el ping" },
+        }));
+    }
+
+    // IMP-12: el ping se ejecuta en el hilo de bloqueo (spawn_blocking), no
+    // bloqueando el worker de Tokio que atiende el runtime.
+    let host_error = host.clone();
+    let estabilidad =
+        match api_common::bloqueante(move || medir_estabilidad(host, n, timeout_ms)).await {
+            Ok(valor) => valor,
+            Err(e) => json!({
+                "host": host_error,
+                "error": format!("No se pudo medir la estabilidad: {e}"),
+            }),
+        };
     api_common::json_resp(json!({ "ok": true, "estabilidad": estabilidad }))
 }
 
@@ -1630,9 +1666,17 @@ fn accion_red(accion: &str) -> Value {
     })
 }
 
+/// MEN-02: 403 estructurado con `codigo: "requiere_admin"` para las acciones
+/// de red mutantes que necesitan elevación (mismo patrón que
+/// `ajustes::api_punto_restauracion`).
+fn respuesta_requiere_admin(mensaje: &str) -> axum::response::Response {
+    api_common::json_error_codigo(403, "requiere_admin", mensaje)
+}
+
 /// `POST /api/red/accion`: limpieza rápida de red (flushdns | renovar_ip |
 /// winsock). CSRF validado por `seguridad_post`; acción inválida -> 400 con
-/// `{"error": "Acción no válida: ..."}`. Respuesta `{ok, resultado}`.
+/// `{"error": "Acción no válida: ..."}`. Sin administrador -> 403
+/// `{codigo: "requiere_admin"}`. Respuesta `{ok, resultado}`.
 pub async fn api_accion(
     axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
     headers: axum::http::HeaderMap,
@@ -1651,6 +1695,13 @@ pub async fn api_accion(
     let Some(etiqueta) = accion_etiqueta(&accion) else {
         return api_common::json_error(400, &format!("Acción no válida: {accion}"));
     };
+    // MEN-02: chequeo temprano (flushdns, renovar_ip y winsock reset
+    // necesitan elevación).
+    if !crate::config::es_admin() {
+        return respuesta_requiere_admin(
+            "Las acciones de red requieren privilegios de administrador. Ejecuta DSTForge como administrador.",
+        );
+    }
     let accion_ejecutar = accion.clone();
     let resultado = api_common::bloqueante(move || accion_red(&accion_ejecutar))
         .await
@@ -1684,6 +1735,13 @@ pub async fn api_dns_aplicar(
 ) -> axum::response::Response {
     if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
         return resp;
+    }
+    // MEN-02: netsh interface ip set dns exige elevación; se comprueba antes
+    // de validar/lanzar nada.
+    if !crate::config::es_admin() {
+        return respuesta_requiere_admin(
+            "Aplicar un DNS estático requiere privilegios de administrador. Ejecuta DSTForge como administrador.",
+        );
     }
     let cuerpo = api_common::cuerpo_json(&body);
     let texto_campo = |clave: &str| {
@@ -1737,6 +1795,12 @@ pub async fn api_dns_restaurar(
 ) -> axum::response::Response {
     if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
         return resp;
+    }
+    // MEN-02: volver a DHCP también modify el adaptador (netsh) con elevación.
+    if !crate::config::es_admin() {
+        return respuesta_requiere_admin(
+            "Restaurar el DNS requiere privilegios de administrador. Ejecuta DSTForge como administrador.",
+        );
     }
     let cuerpo = api_common::cuerpo_json(&body);
     let nombre = cuerpo
@@ -1892,6 +1956,47 @@ mod pruebas {
         let (ok, mensaje) = aplicar_dns("1.1.1.1", "Wi-Fi", "256.1.1.1");
         assert!(!ok);
         assert_eq!(mensaje, "Dirección DNS secundaria no válida: 256.1.1.1");
+    }
+
+    /// IMP-13: la detección del bloque estático reconoce las etiquetas en
+    /// español con tilde («Estática», «Estáticamente»), no solo «estatic».
+    #[test]
+    fn modo_dns_reconoce_estatico_en_espanol_con_tilde() {
+        // Español: «Configuration: Estática» + servidores.
+        let estatica = "Configuration:      Estática\nServer 1:        1.1.1.1\nServer 2:        8.8.8.8\r\n";
+        assert_eq!(modo_dns_desde_netsh(estatica), Some(false));
+
+        // «Configuración TCP/IP: Estáticamente asignada» (adjetivo con tilde).
+        let estaticamente =
+            "Configuración TCP/IP: Estáticamente\r\n   Servidores DNS: 9.9.9.9\r\n";
+        assert_eq!(modo_dns_desde_netsh(estaticamente), Some(false));
+
+        // Sin tilde («estatic») sigue funcionando.
+        assert_eq!(
+            modo_dns_desde_netsh("Configuration:    Static\r\n   Server 1: 1.1.1.1\r\n"),
+            Some(false)
+        );
+
+        // En inglés, «Static» (mayúsculas) -> estático.
+        assert_eq!(
+            modo_dns_desde_netsh("Configuration:    Static\n   Server 1: 8.8.8.8\r\n"),
+            Some(false)
+        );
+
+        // DHCP en español e inglés.
+        assert_eq!(
+            modo_dns_desde_netsh("Configuration:    DHCP\r\n"),
+            Some(true)
+        );
+
+        // Etiqueta estática sin servidores -> indeterminado.
+        assert_eq!(modo_dns_desde_netsh("Configuration:    Estática\r\n"), None);
+
+        // «Registrarse con qué sufijo» no cuenta como etiqueta.
+        assert_eq!(
+            modo_dns_desde_netsh("Register with which suffix: Primary only\r\n"),
+            None
+        );
     }
 
     #[test]

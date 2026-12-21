@@ -168,7 +168,7 @@ fn script_reg_leer(ruta: &str, nombre_ps: &str) -> String {
         "$ErrorActionPreference='Stop';\
 try {{\
 $item = Get-Item -LiteralPath '{ruta}' -ErrorAction Stop;\
-if (-not $item.GetValueNames() -contains '{nombre_ps}') {{ 'NOTFOUND' }}\
+if ($item.GetValueNames() -notcontains '{nombre_ps}') {{ 'NOTFOUND' }}\
 else {{\
 $k = $item.GetValueKind('{nombre_ps}');\
 $v = $item.GetValue('{nombre_ps}');\
@@ -206,7 +206,7 @@ fn script_reg_borrar(ruta: &str, nombre_ps: &str) -> String {
         "$ErrorActionPreference='Stop';\
 try {{\
 if (-not (Test-Path -LiteralPath '{ruta}')) {{ 'OK'; exit }}\
-if (-not (Get-Item -LiteralPath '{ruta}' -ErrorAction Stop).GetValueNames() -contains '{nombre_ps}') {{ 'OK'; exit }}\
+if ((Get-Item -LiteralPath '{ruta}' -ErrorAction Stop).GetValueNames() -notcontains '{nombre_ps}') {{ 'OK'; exit }}\
 Remove-ItemProperty -LiteralPath '{ruta}' -Name '{nombre_ps}' -ErrorAction Stop;\
 'OK'\
 }} {CATCH_REG}",
@@ -2172,6 +2172,16 @@ pub async fn api_restauracion_crear(
 ) -> Response {
     if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
         return resp;
+    }
+    // MEN-02: chequeo temprano de administrador, igual que en
+    // `api_punto_restauracion`: sin elevación no se lanza el hilo (Checkpoint-Computer
+    // exige admin) y el 403 llega estructurado con `codigo: "requiere_admin"`.
+    if !config::es_admin() {
+        return api_common::json_error_codigo(
+            403,
+            "requiere_admin",
+            "Crear un punto de restauración requiere privilegios de administrador. Ejecuta DSTForge como administrador.",
+        );
     }
     let valor = api_common::cuerpo_json(&body);
     let descripcion = valor

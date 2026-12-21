@@ -767,9 +767,11 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
         }));
     }
 
-    // 9) Volcados de fallos (CrashDumps): requiere Administrador para leerse.
+    // 9) Volcados de fallos (CrashDumps): `%LOCALAPPDATA%` del usuario
+    // corriente, así que NO requiere Administrador (MEN-02: el flag True
+    // marcaba la carpeta del usuario como needing elevación).
     if !local.is_empty() {
-        agregar("Volcados de fallos (CrashDumps)", &format!("{local}\\CrashDumps"), true);
+        agregar("Volcados de fallos (CrashDumps)", &format!("{local}\\CrashDumps"), false);
     }
 
     // 10) Caché de Delivery Optimization (solo si la ruta es accesible).
@@ -1226,8 +1228,9 @@ fn limpiar_cache_wu(it: &Value) -> Value {
     let ruta = it["ruta"].as_str().unwrap_or("");
     let marca = api_common::marca_local();
 
-    let (rc_stop, rc_start, (liberado, borrados, om_p, om_u)) =
-        crate::sistema::purgar_wu_con_servicio(|| vaciar_contenido(ruta));
+    let purga = crate::sistema::purgar_wu_con_servicio(|| vaciar_contenido(ruta));
+    let (rc_stop, rc_start) = (purga.rc_stop, purga.rc_start);
+    let (liberado, borrados, om_p, om_u) = purga.datos;
 
     let mut resultado = "error";
     if liberado > 0 || borrados > 0 {
@@ -2316,7 +2319,9 @@ fn deshacer_todo_dstforge() -> Value {
         "tweaks_respaldados": n_tweaks,
         "inicio_respaldados": entradas_inicio.len(),
         "inicio_habilitados": habilitados,
-        "tareas_respaldados": n_tareas,
+        // Clave coherente con «tareas_restauradas» (la anterior,
+        // «tareas_respaldados», no la leía el proyecto ni app.js).
+        "tareas_respaldadas": n_tareas,
         "tareas_restauradas": tareas_restauradas,
         "errores": errores.iter().take(20).collect::<Vec<_>>(),
         "mensaje": mensaje,

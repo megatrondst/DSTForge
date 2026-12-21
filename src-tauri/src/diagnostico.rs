@@ -143,6 +143,21 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Abre una subclave HIJO en solo lectura (IMP-08): `RegQueryValueExW` solo
+/// acepta un handle de clave o una subruta relativa a una clave ya abierta,
+/// y la ruta «0001\DriverDesc» no se resuelve contra el manejador padre en
+/// todos los casos; se abre la subclave y se consulta sobre su handle.
+fn abrir_subclave(padre: HKEY, subclave: &str) -> Option<HKEY> {
+    let ruta = wide(subclave);
+    let mut clave: HKEY = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(padre, ruta.as_ptr(), 0, KEY_READ, &mut clave) };
+    if rc == 0 {
+        Some(clave)
+    } else {
+        None
+    }
+}
+
 /// Abre una subclave de HKLM en solo lectura; `None` ante cualquier fallo.
 fn abrir_hklm(subclave: &str) -> Option<HKEY> {
     let ruta = wide(subclave);
@@ -440,8 +455,11 @@ fn normalizar_edicion_win11(edicion: &str, build: &str) -> String {
 // ---------------------------------------------------------------------------
 
 /// Constantes de BatteryFlag / ACLineStatus / BatteryLifePercent (winnt.h).
-const AC_BATERIA: u8 = 0; // ACLineStatus: funcionando con batería
-const BATERIA_CARGANDO: u8 = 0x20; // BatteryFlag: carga en curso
+// IMP-08: ACLineStatus 1 = «en línea» (alimentación AC). Con 0 («funcionando
+// con batería») la carga nunca se detectaba. BATERIA_CARGANDO es el flag
+// documentado de MSDN para SYSTEM_POWER_STATUS.BatteryFlag: 8 (0x08), no 0x20.
+const AC_LINEA: u8 = 1; // ACLineStatus: alimentación AC (en línea)
+const BATERIA_CARGANDO: u8 = 0x08; // BatteryFlag: carga en curso
 const BATERIA_SIN_BATERIA: u8 = 0x80; // BatteryFlag: escritorio sin batería
 const PERCENTAGE_UNKNOWN: u8 = 0xFF; // BatteryLifePercent: desconocido
 
@@ -449,7 +467,8 @@ const PERCENTAGE_UNKNOWN: u8 = 0xFF; // BatteryLifePercent: desconocido
 /// (BatteryFlag, BatteryLifePercent, ACLineStatus) -> {presente, porcentaje,
 /// cargando}. Escritorio (flag 128, `BATERIA_SIN_BATERIA`) => presente:false
 /// y porcentaje:null; porcentaje 255 (`PERCENTAGE_UNKNOWN`) => null;
-/// «cargando» solo con ACLineStatus=batería Y flag de carga en curso. Sin
+/// «cargando» solo con ACLineStatus=AC (`AC_LINEA`, valor 1) Y el flag de
+/// carga en curso (`BATERIA_CARGANDO`, 0x08). Sin
 /// FFI ni Registro: testeable directamente (el plan «Ahorro de energía» se
 /// añade aparte en `leer_bateria`).
 fn normalizar_bateria(bandera: u8, percent: u8, ac: u8) -> Value {
@@ -466,7 +485,7 @@ fn normalizar_bateria(bandera: u8, percent: u8, ac: u8) -> Value {
     } else {
         json!(percent.min(100))
     };
-    let cargando = ac == AC_BATERIA && bandera & BATERIA_CARGANDO != 0;
+    let cargando = ac == AC_LINEA && bandera & BATERIA_CARGANDO != 0;
     json!({
         "presente": presente,
         "porcentaje": porcentaje,
@@ -502,8 +521,10 @@ fn leer_bateria() -> Value {
     valor
 }
 
-/// GUID del plan de energía «Ahorro de energía» (Power saver) de Windows.
-const GUID_PLAN_AHORRO: &str = "ac559467-e29b-41d4-a716-446655fc5000";
+/// GUID del plan de energía «Ahorro de energía» (Power saver) de Windows
+/// (IMP-08: el GUID estándar es este; el anterior no coincidía con ningún
+/// plan real, así que `ahorro_energia` siempre salía false).
+const GUID_PLAN_AHORRO: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 
 /// Subclaves de solo lectura del Registro para el resumen de hardware.
 const CLAVE_POWER_SCHEMES: &str =
@@ -591,8 +612,16 @@ fn leer_gpus() -> Vec<String> {
         if !sub.chars().all(|c| c.is_ascii_digit()) || sub.is_empty() {
             continue;
         }
-        // DriverDesc se consulta como subruta relativa: «0001\DriverDesc».
-        let desc = leer_valor_sz(base, &format!("{sub}\\DriverDesc"))
+        // IMP-08: se abre la subclave del adaptador («0001»), se consulta
+        // «DriverDesc» sobre ese handle hijo y se cierra.
+        let desc = abrir_subclave(base, &sub)
+            .and_then(|hijo| {
+                let valor = leer_valor_sz(hijo, "DriverDesc");
+                unsafe {
+                    RegCloseKey(hijo);
+                }
+                valor
+            })
             .map(|v| v.trim().to_string())
             .unwrap_or_default();
         if !desc.is_empty() && !nombres.contains(&desc) {
@@ -1413,18 +1442,32 @@ mod pruebas {
         assert_eq!(v2["porcentaje"], json!(100));
     }
 
+    /// IMP-08: la carga se detecta con ACLineStatus=1 (AC) y el flag de
+    /// carga documentado (0x08), no con ACLineStatus=0 ni con 0x20.
     #[test]
-    fn bateria_cargando_solo_con_ac_bateria_y_flag_carga() {
-        // Flag de carga + ACLineStatus=batería (0) => cargando:true.
-        let v = normalizar_bateria(0x20, 50, 0);
+    fn bateria_cargando_solo_con_ac_linea_y_flag_carga() {
+        // Flag de carga (0x08) + enchufado (ACLineStatus=1) => cargando:true.
+        let v = normalizar_bateria(0x08, 50, 1);
         assert_eq!(v["cargando"], true);
-        // Flag de carga + enchufado (ACLineStatus=1) => cargando:false.
-        let v2 = normalizar_bateria(0x20, 50, 1);
+        // Flag de carga + funcionando con batería (ACLineStatus=0) => false.
+        let v2 = normalizar_bateria(0x08, 50, 0);
         assert_eq!(v2["cargando"], false);
-        // Sin flag de carga + batería => cargando:false.
-        let v3 = normalizar_bateria(0x01, 50, 0);
+        // Sin flag de carga + enchufado => false.
+        let v3 = normalizar_bateria(0x01, 50, 1);
         assert_eq!(v3["cargando"], false);
+        // El flag 0x20 (el que se usaba antes) ya no marca carga.
+        let v4 = normalizar_bateria(0x20, 50, 1);
+        assert_eq!(v4["cargando"], false);
         // Percent normal se conserva.
         assert_eq!(v["porcentaje"], json!(50));
+    }
+
+    /// IMP-08: GUID del plan «Ahorro de energía» (Power saver) de Windows.
+    #[test]
+    fn guid_plan_ahorro_es_el_estandar() {
+        assert_eq!(
+            GUID_PLAN_AHORRO,
+            "a1841308-3541-4fab-bc81-f71556f20b4a"
+        );
     }
 }
