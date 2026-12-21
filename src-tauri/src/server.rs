@@ -297,6 +297,12 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             "/api/ajustes/tweaks/restaurar_todo",
             post(ajustes::api_tweaks_restaurar_todo),
         )
+        // v2.3: perfiles reversibles de 1 clic (catálogo cerrado sobre TWEAKS).
+        .route("/api/ajustes/perfiles", get(ajustes::api_ajustes_perfiles))
+        .route(
+            "/api/ajustes/perfiles/aplicar",
+            post(ajustes::api_ajustes_perfiles_aplicar),
+        )
         // v2.3: exportar/importar configuración versionada (.json).
         .route("/api/config/exportar", get(ajustes::api_config_exportar))
         .route("/api/config/importar", post(ajustes::api_config_importar))
@@ -1336,6 +1342,92 @@ mod pruebas {
             valor["error"]
         );
         // Nunca debe confundirse con un problema de permisos.
+        assert_ne!(valor["codigo"], "requiere_admin");
+    }
+
+    /// v2.3: GET /api/ajustes/perfiles devuelve el catálogo cerrado (3
+    /// perfiles con sus tweaks, cuáles requieren admin y cuántos ya están
+    /// activos) y POST /api/ajustes/perfiles/aplicar respeta los gates CSRF
+    /// (403 token_invalido / origen_bloqueado) y rechaza con 400 un perfil
+    /// inexistente (el gate ya pasó: el catálogo decide, no los permisos).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn router_perfiles_gates_y_catalogo() {
+        const TOKEN: &str = "token-perfiles-303";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // 1) GET perfiles: 200 con los 3 perfiles del catálogo.
+        let (codigo, cuerpo) = get(puerto, "/api/ajustes/perfiles").await;
+        assert_eq!(codigo, 200, "GET /api/ajustes/perfiles debe responder 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["ok"], true);
+        assert_eq!(valor["reversible"], true);
+        let perfiles = valor["perfiles"].as_array().expect("perfiles es array");
+        assert_eq!(perfiles.len(), 3);
+        let ids: Vec<&str> = perfiles
+            .iter()
+            .map(|p| p["id"].as_str().unwrap_or(""))
+            .collect();
+        assert!(ids.contains(&"gaming") && ids.contains(&"privacidad") && ids.contains(&"equilibrado"));
+        // gaming incluye hags con requiere_admin=true; equilibrado es 100% HKCU.
+        let gaming = perfiles.iter().find(|p| p["id"] == "gaming").unwrap();
+        let hags = gaming["ajustes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "hags")
+            .expect("gaming incluye hags");
+        assert_eq!(hags["requiere_admin"], true);
+        assert!(gaming["requieren_admin"].as_u64().unwrap_or(0) >= 1);
+        let equilibrado = perfiles.iter().find(|p| p["id"] == "equilibrado").unwrap();
+        assert_eq!(equilibrado["requieren_admin"], 0);
+        for p in perfiles {
+            assert!(p["ya_activos"].as_u64().is_some());
+            assert!(p["nombre_i18n"].as_str().unwrap_or("").starts_with("perfil_"));
+        }
+
+        // 2) POST aplicar sin token: 403 token_invalido.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            "malo",
+            r#"{"id":"gaming"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        // 3) POST aplicar con Origin externo: 403 origen_bloqueado (CSRF).
+        let (codigo, cuerpo) = post_con_cabeceras(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            &[("Origin", "https://evil.example")],
+            TOKEN,
+            r#"{"id":"gaming"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 403);
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "origen_bloqueado");
+
+        // 4) Perfil inexistente con headers válidos: 400 del catálogo.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ajustes/perfiles/aplicar",
+            TOKEN,
+            r#"{"id":"perfil_fantasma"}"#,
+        )
+        .await;
+        assert_eq!(codigo, 400, "perfil inexistente debe dar 400 (gate superado)");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert!(
+            valor["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Perfil desconocido"),
+            "el 400 debe citar el catálogo: {:?}",
+            valor["error"]
+        );
         assert_ne!(valor["codigo"], "requiere_admin");
     }
 

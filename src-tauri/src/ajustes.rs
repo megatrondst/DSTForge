@@ -2274,6 +2274,219 @@ pub async fn api_tweaks_restaurar_todo(
 }
 
 // ---------------------------------------------------------------------------
+// v2.3: perfiles reversibles de 1 clic (catálogo CERRADO sobre TWEAKS)
+// ---------------------------------------------------------------------------
+// Criterio de diseño: cada perfil solo FIJA estados explícitos de tweaks del
+// catálogo (nunca toca los no listados, así aplicar un perfil jamás fuerza
+// un rechazo no deseado); cada cambio pasa por `toggle_tweak`, que respalda
+// el estado original exacto antes del primer cambio, de modo que
+// «Restaurar todo» (dstforge_tweaks_backup.json) revierte el perfil entero.
+// Criterio documentado para «gaming»: NO se toca `desactivar_copilot` —
+// ocultar Copilot es una decisión personal ajena al rendimiento y fijarlo a
+// false escribiría un valor que quizá no existía. «equilibrado» es el perfil
+// suave: 100% HKCU, sin admin, sin tocar HAGS, efectos visuales ni Copilot.
+
+/// Un cambio de perfil: id del tweak (debe existir en TWEAKS) + estado a fijar.
+struct CambioPerfil {
+    id: &'static str,
+    activar: bool,
+}
+
+/// Perfil rápido: conjunto cerrado de cambios aplicables con un clic.
+/// Las etiquetas viven en el frontend (claves i18n ES/EN) para mantener la
+/// paridad exacta de la interfaz.
+struct Perfil {
+    id: &'static str,
+    nombre_i18n: &'static str,
+    descripcion_i18n: &'static str,
+    cambios: &'static [CambioPerfil],
+}
+
+/// Catálogo CERRADO de perfiles (solo ids válidos de TWEAKS).
+const PERFILES: &[Perfil] = &[
+    Perfil {
+        id: "gaming",
+        nombre_i18n: "perfil_gaming",
+        descripcion_i18n: "perfil_gaming_desc",
+        cambios: &[
+            CambioPerfil { id: "modo_juego", activar: true },
+            CambioPerfil { id: "hags", activar: true },
+            CambioPerfil { id: "reducir_efectos_visuales", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+        ],
+    },
+    Perfil {
+        id: "privacidad",
+        nombre_i18n: "perfil_privacidad",
+        descripcion_i18n: "perfil_privacidad_desc",
+        cambios: &[
+            CambioPerfil { id: "telemetria_basica", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+            CambioPerfil { id: "sin_historial_actividad", activar: true },
+            CambioPerfil { id: "desactivar_copilot", activar: true },
+            CambioPerfil { id: "desactivar_recall", activar: true },
+        ],
+    },
+    // Perfil suave: 100% HKCU (sin admin), sin tocar HAGS, efectos visuales
+    // ni Copilot (criterio documentado arriba).
+    Perfil {
+        id: "equilibrado",
+        nombre_i18n: "perfil_equilibrado",
+        descripcion_i18n: "perfil_equilibrado_desc",
+        cambios: &[
+            CambioPerfil { id: "modo_juego", activar: true },
+            CambioPerfil { id: "busqueda_web", activar: true },
+            CambioPerfil { id: "sugerencias_inicio", activar: true },
+            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+        ],
+    },
+];
+
+/// `GET /api/ajustes/perfiles`: catálogo de perfiles con sus cambios, cuáles
+/// requieren admin y cuántos ajustes ya están activos (según estado actual).
+pub async fn api_ajustes_perfiles() -> Response {
+    let estado = match api_common::bloqueante(estado_tweaks).await {
+        Ok(v) => v,
+        Err(e) => {
+            return api_common::json_error(500, &format!("No se pudo leer el estado de los ajustes: {e}"));
+        }
+    };
+    let admin = config::es_admin();
+    let perfiles: Vec<Value> = PERFILES
+        .iter()
+        .map(|perfil| {
+            let mut ajustes = Vec::new();
+            let mut ya_activos = 0usize;
+            let mut requieren_admin = 0usize;
+            for cambio in perfil.cambios {
+                let activo_actual = estado
+                    .iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(cambio.id))
+                    .and_then(|t| t.get("activado").and_then(Value::as_bool))
+                    .unwrap_or(false);
+                if activo_actual {
+                    ya_activos += 1;
+                }
+                let req_admin = tweak_requiere_admin(cambio.id);
+                if req_admin {
+                    requieren_admin += 1;
+                }
+                ajustes.push(json!({
+                    "id": cambio.id,
+                    "activar": cambio.activar,
+                    "requiere_admin": req_admin,
+                    "activo_actual": activo_actual,
+                }));
+            }
+            json!({
+                "id": perfil.id,
+                "nombre_i18n": perfil.nombre_i18n,
+                "descripcion_i18n": perfil.descripcion_i18n,
+                "ajustes": ajustes,
+                "total": perfil.cambios.len(),
+                "requieren_admin": requieren_admin,
+                "ya_activos": ya_activos,
+            })
+        })
+        .collect();
+    api_common::json_resp(json!({
+        "ok": true,
+        "perfiles": perfiles,
+        "admin": admin,
+        // Reversibilidad: «Restaurar todo» revierte cualquier perfil aplicado
+        // desde dstforge_tweaks_backup.json.
+        "reversible": true,
+    }))
+}
+
+/// `POST /api/ajustes/perfiles/aplicar` `{id}`: aplica el perfil vía
+/// `toggle_tweak` (respaldo automático por tweak). Los tweaks que exigen
+/// admin sin elevación se OMITEN (omitidos_admin con aviso) sin bloquear el
+/// resto del perfil. Perfil inexistente → 400.
+pub async fn api_ajustes_perfiles_aplicar(
+    State(estado): State<std::sync::Arc<crate::server::EstadoServidor>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if let Some(resp) = crate::server::seguridad_post(&estado, &headers) {
+        return resp;
+    }
+    let valor = api_common::cuerpo_json(&body);
+    let perfil_id = valor
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let Some(perfil) = PERFILES.iter().find(|p| p.id == perfil_id) else {
+        let cortado: String = perfil_id.chars().take(80).collect();
+        return api_common::json_error(400, &format!("Perfil desconocido: {cortado}"));
+    };
+    let admin = config::es_admin();
+    let cambios: Vec<(&str, bool)> = perfil
+        .cambios
+        .iter()
+        .map(|c| (c.id, c.activar))
+        .collect();
+    let (aplicados, omitidos_admin, errores) =
+        match api_common::bloqueante(move || {
+            let mut aplicados = 0usize;
+            let mut omitidos: Vec<String> = Vec::new();
+            let mut errs: Vec<String> = Vec::new();
+            for (id, activar) in cambios {
+                if tweak_requiere_admin(id) && !admin {
+                    omitidos.push(id.to_string());
+                    continue;
+                }
+                let (ok, mensaje) = toggle_tweak(id, activar);
+                if ok {
+                    aplicados += 1;
+                } else {
+                    errs.push(format!("{id}: {mensaje}"));
+                }
+            }
+            (aplicados, omitidos, errs)
+        })
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => (0, Vec::new(), vec![format!("No se pudo aplicar el perfil: {e}")]),
+        };
+    let mut mensaje = format!("Perfil «{perfil_id}» aplicado ({aplicados} ajustes).");
+    if !omitidos_admin.is_empty() {
+        mensaje.push_str(&format!(
+            " Omitidos por falta de administrador: {} (ejecuta DSTForge como administrador para aplicarlos).",
+            omitidos_admin.join(", ")
+        ));
+    }
+    if !errores.is_empty() {
+        mensaje.push_str(&format!(" Errores: {}", errores.join("; ")));
+    }
+    let marca = api_common::marca_local();
+    api_common::escribir_log(&[
+        format!("=== Ajustes {marca} — Perfiles ==="),
+        format!(
+            "[{marca}] {} | {} | aplicados={aplicados} omitidos_admin={}",
+            if errores.is_empty() { "PERFIL" } else { "PERFIL_CON_ERRORES" },
+            perfil_id,
+            omitidos_admin.len()
+        ),
+    ]);
+    api_common::json_resp(json!({
+        "ok": errores.is_empty(),
+        "perfil": perfil_id,
+        "aplicados": aplicados,
+        "omitidos_admin": omitidos_admin,
+        "errores": errores,
+        "mensaje": mensaje,
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // v2.3: exportar/importar configuración (.json) versionado
 // ---------------------------------------------------------------------------
 // Formato versionado y ESTRICTO: solo se acepta `schema_version == 1`, el
@@ -2884,6 +3097,67 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         }))
         .unwrap();
         assert_eq!(plan.tweaks.len(), 2);
+    }
+
+    // -- v2.3: perfiles reversibles ----------------------------------------
+
+    #[test]
+    fn catalogo_perfiles_cerrado() {
+        assert_eq!(PERFILES.len(), 3);
+        // Ids de perfil únicos y no vacíos.
+        let mut ids: Vec<&str> = PERFILES.iter().map(|p| p.id).collect();
+        ids.sort_unstable();
+        let antes = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), antes, "ids de perfiles duplicados");
+        // TODOS los cambios apuntan a ids reales del catálogo cerrado TWEAKS.
+        for p in PERFILES {
+            assert!(p.cambios.len() >= 2, "el perfil {} debe tocar >=2 tweaks", p.id);
+            for c in p.cambios {
+                assert!(
+                    TWEAKS.iter().any(|t| t.id == c.id),
+                    "perfil {} referencia el tweak inexistente {}",
+                    p.id,
+                    c.id
+                );
+            }
+            // Sin ids duplicados dentro del mismo perfil.
+            let mut ids_p: Vec<&str> = c_ids(p);
+            ids_p.sort_unstable();
+            let n = ids_p.len();
+            ids_p.dedup();
+            assert_eq!(ids_p.len(), n, "tweaks duplicados en el perfil {}", p.id);
+        }
+        // «equilibrado» es el perfil suave: 100% sin admin.
+        let eq = PERFILES.iter().find(|p| p.id == "equilibrado").expect("equilibrado");
+        assert!(
+            eq.cambios.iter().all(|c| !tweak_requiere_admin(c.id)),
+            "equilibrado no debe exigir admin"
+        );
+        // Criterio documentado: «gaming» NO toca desactivar_copilot.
+        let gaming = PERFILES.iter().find(|p| p.id == "gaming").expect("gaming");
+        assert!(
+            !gaming.cambios.iter().any(|c| c.id == "desactivar_copilot"),
+            "gaming no debe tocar Copilot (criterio documentado)"
+        );
+        // Los perfiles con admin lo declaran: gaming (hags) y privacidad
+        // (telemetría + historial de actividad).
+        let con_admin = |id: &str| {
+            PERFILES
+                .iter()
+                .find(|p| p.id == id)
+                .expect("perfil")
+                .cambios
+                .iter()
+                .any(|c| tweak_requiere_admin(c.id))
+        };
+        assert!(con_admin("gaming"));
+        assert!(con_admin("privacidad"));
+    }
+
+    /// Ids de tweaks de un perfil (helper de test).
+    fn c_ids(p: &Perfil) -> Vec<&str> {
+        p.cambios.iter().map(|c| c.id).collect()
     }
 
     #[test]
