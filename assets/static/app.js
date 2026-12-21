@@ -48,7 +48,7 @@ function aplicarModoUi(modo){
 // instancia elevada (webview_admin con data_directory separado) no comparten
 // localStorage, así que el servidor es la única fuente de verdad. `auto_escanear`
 // se lee EXCLUSIVAMENTE de GET /api/ui/preferencias (nunca de localStorage).
-const PREFS={idioma:"es",posicion_pestanas:"arriba",transparencia:true,modo_ui:"normal",auto_escanear:true,bienvenida_vista:false};
+const PREFS={idioma:"es",posicion_pestanas:"arriba",transparencia:true,modo_ui:"normal",auto_escanear:true,bienvenida_vista:false,minimizar_a_bandeja:false};
 // Flag en memoria (único por instancia): el auto-escaneo se lanza como máximo
 // una vez por arranque, aunque exista caché reciente (dstforge_last_scan.json).
 let autoScanLanzado=false;
@@ -83,6 +83,9 @@ const I18N={
     opt_auto_escanear:"Escanear al iniciar",
     opt_auto_escanear_rec:"(Recomendado)",
     opt_auto_escanear_nota:"Lanza «Escanear todos los discos» automáticamente al abrir la app.",
+    // v2.5: bandeja del sistema opcional
+    opt_bandeja:"Minimizar a la bandeja",
+    opt_bandeja_nota:"Al cerrar la ventana, DSTForge sigue abierto en la bandeja. Clic izquierdo para abrirlo; «Salir» del menú para cerrar de verdad.",
     // Pestañas
     tab_resumen:"Resumen",
     tab_limpieza:"Limpieza",
@@ -1132,6 +1135,9 @@ const I18N={
     opt_auto_escanear:"Scan on startup",
     opt_auto_escanear_rec:"(Recommended)",
     opt_auto_escanear_nota:"Runs \"Scan all drives\" automatically when the app opens.",
+    // v2.5: optional system tray mode
+    opt_bandeja:"Minimize to tray",
+    opt_bandeja_nota:"When you close the window, DSTForge stays open in the tray. Left-click to open it; use \"Exit\" in the menu to close it for real.",
     // Tabs
     tab_resumen:"Summary",
     tab_limpieza:"Cleanup",
@@ -2207,6 +2213,8 @@ async function cargarPreferencias(){
       if(r.modo_ui==="normal"||r.modo_ui==="avanzado")PREFS.modo_ui=r.modo_ui;
       if(typeof r.auto_escanear==="boolean")PREFS.auto_escanear=r.auto_escanear;
       if(typeof r.bienvenida_vista==="boolean")PREFS.bienvenida_vista=r.bienvenida_vista;
+      // v2.5: bandeja del sistema opcional (arranca en false).
+      if(typeof r.minimizar_a_bandeja==="boolean")PREFS.minimizar_a_bandeja=r.minimizar_a_bandeja;
     }
   }catch(e){ /* sin servidor accesible: defaults */ }
 }
@@ -2217,7 +2225,7 @@ async function guardarPreferencias(parcial){
   try{
     const r=await api("/api/ui/preferencias",parcial||{});
     if(r&&typeof r==="object"){
-      for(const k of ["idioma","posicion_pestanas","transparencia","modo_ui","auto_escanear","bienvenida_vista"]){
+      for(const k of ["idioma","posicion_pestanas","transparencia","modo_ui","auto_escanear","bienvenida_vista","minimizar_a_bandeja"]){
         if(r[k]!==undefined)PREFS[k]=r[k];
       }
     }
@@ -2247,6 +2255,11 @@ function sincronizarControlesOpciones(){
     });
     const ct=$("chkTransparencia"); if(ct)ct.checked=!!PREFS.transparencia;
     const ca=$("chkAutoEscanear"); if(ca)ca.checked=!!PREFS.auto_escanear;
+    // v2.5: la bandeja se refleja tanto en el popover como en la tarjeta de
+    // Ajustes (mismo id en los dos sitios: se sincronizan ambos).
+    document.querySelectorAll('input[id="chkMinimizarBandeja"]').forEach(c=>{
+      c.checked=!!PREFS.minimizar_a_bandeja;
+    });
   }catch(e){ /* cosmético */ }
 }
 
@@ -8696,6 +8709,14 @@ function crearBannerBienvenida(){
     if(ca)ca.addEventListener("change",()=>{
       PREFS.auto_escanear=!!ca.checked;
       guardarPreferencias({auto_escanear:PREFS.auto_escanear});
+    });
+    // v2.5: minimizar a la bandeja. El servidor crea/oculta el icono EN VIVO
+    // (mismo en_hilo_principal que el Acrylic): no hace falta reiniciar nada.
+    const cb=$("chkMinimizarBandeja");
+    if(cb)cb.addEventListener("change",()=>{
+      PREFS.minimizar_a_bandeja=!!cb.checked;
+      sincronizarControlesOpciones();
+      guardarPreferencias({minimizar_a_bandeja:PREFS.minimizar_a_bandeja});
     });
   }catch(e){ /* el popover es cosmético: nunca romper el arranque */ }
 })();

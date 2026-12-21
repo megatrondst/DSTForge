@@ -634,13 +634,14 @@ async fn api_historial() -> impl IntoResponse {
 // Preferencias de interfaz (v2.0.x): ui_prefs.json
 // ---------------------------------------------------------------------------
 
-/// Serializa las preferencias al objeto JSON con las 5 claves snake_case
-/// (`idioma`, `posicion_pestanas`, `transparencia`, `modo_ui`, `auto_escanear`).
+/// Serializa las preferencias al objeto JSON con las 7 claves snake_case
+/// (`idioma`, `posicion_pestanas`, `transparencia`, `modo_ui`, `auto_escanear`,
+/// `bienvenida_vista` y `minimizar_a_bandeja`).
 fn prefs_a_json(prefs: &ui_prefs::UiPrefs) -> Value {
     serde_json::to_value(prefs).unwrap_or_else(|_| json!({}))
 }
 
-/// `GET /api/ui/preferencias`: las 5 preferencias de interfaz persistidas.
+/// `GET /api/ui/preferencias`: las 7 preferencias de interfaz persistidas.
 /// Archivo ausente/corrupto → defaults explícitos (nunca 500). El frontend
 /// lee `auto_escanear` SOLO desde aquí (nunca de localStorage) para decidir
 /// el escaneo automático al arrancar.
@@ -695,12 +696,16 @@ async fn api_ui_preferencias_post(
     {
         let hwnd = crate::HWND_PRINCIPAL.load(std::sync::atomic::Ordering::Relaxed);
         let activa = prefs.transparencia;
+        // v2.5: la bandeja sigue EN VIVO la preferencia `minimizar_a_bandeja`
+        // (se crea/oculta sin reiniciar la app).
+        let bandeja = prefs.minimizar_a_bandeja;
         crate::en_hilo_principal(move || {
             if activa {
                 crate::aplicar_acrylic_dwm(hwnd);
             } else {
                 crate::desactivar_acrylic_dwm(hwnd);
             }
+            crate::sincronizar_bandeja(bandeja);
         });
     }
     crate::api_common::json_resp(prefs_a_json(&prefs))
@@ -1462,6 +1467,7 @@ mod pruebas {
             "modo_ui",
             "auto_escanear",
             "bienvenida_vista",
+            "minimizar_a_bandeja",
         ] {
             assert!(prefs.contains_key(clave), "ui_prefs debe incluir {clave}");
         }
@@ -1652,7 +1658,7 @@ mod pruebas {
         ));
     }
 
-    /// Integración de `/api/ui/preferencias`: GET 200 con las 5 claves
+    /// Integración de `/api/ui/preferencias`: GET 200 con las 7 claves
     /// snake_case, POST PARCIAL (solo sobrescribe las claves presentes),
     /// validación estricta → 400 y gate CSRF `seguridad_post` → 403
     /// `token_invalido`. El archivo REAL del usuario se preserva: se guarda su
@@ -1682,7 +1688,7 @@ mod pruebas {
         let ruta = ui_prefs::ruta_ui_prefs();
         let _guardar = RestaurarOriginal(ruta.clone(), std::fs::read(&ruta).ok());
 
-        // POST completo con valores conocidos → 200 y eco con las 5 claves.
+        // POST completo con valores conocidos → 200 y eco con las 7 claves.
         let (codigo, cuerpo) = post(
             puerto,
             "/api/ui/preferencias",
@@ -1697,6 +1703,27 @@ mod pruebas {
         assert_eq!(valor["transparencia"], false);
         assert_eq!(valor["modo_ui"], "avanzado");
         assert_eq!(valor["auto_escanear"], false);
+        // v2.5: la clave nueva arranca en false y el POST completo no la envía.
+        assert_eq!(
+            valor["minimizar_a_bandeja"], false,
+            "minimizar_a_bandeja ausente → default false"
+        );
+
+        // v2.5: activar la bandeja (cambio en vivo) y comprobar el eco.
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"minimizar_a_bandeja":true}"#,
+        )
+        .await;
+        assert_eq!(codigo, 200, "POST de minimizar_a_bandeja debe dar 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["minimizar_a_bandeja"], true);
+        assert_eq!(
+            valor["idioma"], "en",
+            "el resto de claves se conserva en el POST parcial"
+        );
 
         // POST PARCIAL `{"modo_ui":"normal","auto_escanear":true}`: solo esas
         // dos claves cambian; el resto se conserva (persistencia real).
@@ -1723,17 +1750,22 @@ mod pruebas {
             valor["auto_escanear"], true,
             "auto_escanear presente → se actualiza"
         );
+        assert_eq!(
+            valor["minimizar_a_bandeja"], true,
+            "minimizar_a_bandeja ausente → se conserva (v2.5)"
+        );
 
-        // GET refleja el estado persistido en disco (mismas 6 claves, v2.1
-        // incluye `bienvenida_vista`).
+        // GET refleja el estado persistido en disco (7 claves: las 5 históricas
+        // + `bienvenida_vista` (v2.1) + `minimizar_a_bandeja` (v2.5)).
         let (codigo, cuerpo) = get(puerto, "/api/ui/preferencias").await;
         assert_eq!(codigo, 200, "GET debe dar 200");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         let obj = valor.as_object().unwrap();
-        assert_eq!(obj.len(), 6, "el GET devuelve exactamente las 6 claves");
+        assert_eq!(obj.len(), 7, "el GET devuelve exactamente las 7 claves");
         assert_eq!(valor["idioma"], "en");
         assert_eq!(valor["modo_ui"], "normal");
         assert_eq!(valor["auto_escanear"], true);
+        assert_eq!(valor["minimizar_a_bandeja"], true);
 
         // Validación estricta → 400 sin mutar el estado.
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"idioma":"fr"}"#).await;
@@ -1741,6 +1773,17 @@ mod pruebas {
         let (codigo, _) =
             post(puerto, "/api/ui/preferencias", TOKEN, r#"{"auto_escanear":1}"#).await;
         assert_eq!(codigo, 400, "bool no estricto debe dar 400");
+        let (codigo, _) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"minimizar_a_bandeja":"sí"}"#,
+        )
+        .await;
+        assert_eq!(
+            codigo, 400,
+            "minimizar_a_bandeja no bool debe dar 400 (v2.5)"
+        );
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#""hola""#).await;
         assert_eq!(codigo, 400, "cuerpo no-objeto debe dar 400");
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"modo_ui":"expert"}"#).await;
