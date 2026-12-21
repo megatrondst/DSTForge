@@ -1106,7 +1106,7 @@ mod pruebas {
         let (codigo, cuerpo) = get(puerto, "/api/info").await;
         assert_eq!(codigo, 200);
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
-        assert_eq!(valor["version"], "2.0.0");
+        assert_eq!(valor["version"], "2.1.0");
         assert_eq!(valor["puerto"], puerto);
         assert_eq!(
             valor["admin"],

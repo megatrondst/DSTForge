@@ -1,6 +1,11 @@
 # DSTForge
 
-**v2.0.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.1.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+
+**Novedades en v2.1.0:** perfiles rápidos de optimización, exportar e importar
+preferencias en `.json`, integración con el Programador de tareas de Windows,
+icono opcional en la bandeja del sistema, comprobación manual de versiones en
+GitHub Releases y botón para copiar el registro de actividad.
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -33,7 +38,7 @@ de terceros como `window-vibrancy`.
 
 ## Arquitectura
 
-Backend en Rust (`src-tauri/src/`), organizado en 17 módulos:
+Backend en Rust (`src-tauri/src/`), organizado en 18 módulos:
 
 | Módulo | Responsabilidad |
 |---|---|
@@ -52,8 +57,10 @@ Backend en Rust (`src-tauri/src/`), organizado en 17 módulos:
 | `winsat.rs` | Evaluación de rendimiento con `winsat`. |
 | `nvme_smart.rs` | Lectura de datos SMART de discos NVMe. |
 | `reportes.rs` | Generación de informes y reportes. |
+| `tareas.rs` | Listado y gestión del Programador de tareas de Windows. |
+| `versiones.rs` | Comprobación manual de versiones en GitHub Releases. |
 | `config.rs` | Configuración persistente de la aplicación. |
-| `ui_prefs.rs` | Preferencias de interfaz (idioma, modo, etc.). |
+| `ui_prefs.rs` | Preferencias de interfaz (idioma, modo, bandeja, etc.). |
 
 ## Desarrollo
 
@@ -81,12 +88,14 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.0.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.1.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad
 
 - **Sin telemetría**: DSTForge no envía datos a ningún sitio. Todo ocurre en tu equipo.
+- **Única salida opcional a internet**: la comprobación de versiones en *Ajustes* es
+  **manual** (nunca al iniciar ni en segundo plano) y solo consulta GitHub Releases.
 - **Escaneo de solo lectura**: el análisis nunca modifica ni borra archivos.
 - **Tweaks reversibles**: cada ajuste aplicado queda registrado y se puede revertir
   desde la pestaña *Ajustes*.
