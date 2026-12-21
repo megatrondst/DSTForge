@@ -234,9 +234,9 @@ $filas=@(Get-ScheduledTask | ForEach-Object {
     State=[string]$t.State;
     Author=[string]$t.Author;
     RunLevel=$rl;
-    LastRunTime= if($info){ $info.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' };
-    LastTaskResult= if($info){ [int]$info.LastTaskResult } else { 0 };
-    NextRunTime= if($info){ $info.NextRunTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
+    LastRunTime= if($info -and $info.LastRunTime){ $info.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' };
+    LastTaskResult= if($info -and $null -ne $info.LastTaskResult){ [long]$info.LastTaskResult } else { 0 };
+    NextRunTime= if($info -and $info.NextRunTime){ $info.NextRunTime.ToString('yyyy-MM-dd HH:mm:ss') } else { '' }
   }
 });
 $filas | ConvertTo-Json -Depth 3 -Compress"#;
@@ -831,6 +831,17 @@ mod tests {
         assert_eq!(codigo, 200, "GET de tareas debe dar 200");
         let valor: Value = serde_json::from_str(&texto).unwrap();
         assert_eq!(valor["ok"], true, "GET debe devolver ok:true");
+        // ?incluir_sistema=1 debe devolver MÁS tareas (las de Windows incluidas).
+        let (codigo2, texto2) = get(puerto, "/api/sistema/tareas?incluir_sistema=1").await;
+        assert_eq!(codigo2, 200);
+        let valor2: Value = serde_json::from_str(&texto2).unwrap();
+        let con_sistema = valor2["tareas"].as_array().unwrap();
+        assert!(
+            con_sistema.iter().any(|t| t["es_sistema"].as_bool() == Some(true)),
+            "?incluir_sistema=1 debe incluir \\Microsoft\\Windows\\ ({} vs {})",
+            con_sistema.len(),
+            valor["tareas"].as_array().unwrap().len()
+        );
         let tareas = valor["tareas"].as_array().expect("tareas: arreglo");
         assert!(
             tareas
