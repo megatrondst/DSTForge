@@ -680,6 +680,34 @@ const I18N={
     estado_th:"Estado",
     accion_th:"Acci\u00f3n",
     inicio_loading:"Consultando las entradas de inicio\u2026",
+    // v2.4: gestor del Programador de tareas (tarjeta de la pestaña Sistema).
+    tareas_title:"Programador de tareas",
+    tareas_buscar_ph:"Buscar por nombre o autor\u2026",
+    tareas_solo_activas:"Solo activas",
+    tareas_todas:"Todas",
+    tareas_mostrar_windows:"Mostrar tareas de Windows (solo lectura)",
+    tareas_actualizar:"Actualizar",
+    tareas_loading:"Consultando las tareas programadas\u2026",
+    tareas_no_data:"Sin datos: pulsa «Actualizar».",
+    tareas_empty:"No hay tareas programadas para este filtro.",
+    tareas_err:"No se pudo listar las tareas programadas: ",
+    tareas_nombre_th:"Nombre",
+    tareas_ruta_th:"Ruta",
+    tareas_autor_th:"Autor",
+    tareas_ultima_ejec_th:"\u00daltima ejecuci\u00f3n",
+    tareas_resultado_th:"Resultado",
+    tareas_habilitar:"Habilitar",
+    tareas_deshabilitar:"Deshabilitar",
+    tareas_solo_lectura:"Solo lectura",
+    tareas_estado_ready:"Lista",
+    tareas_estado_running:"En ejecuci\u00f3n",
+    tareas_estado_disabled:"Deshabilitada",
+    tareas_sistema_tip:"Tarea del n\u00facleo de Windows: solo lectura.",
+    tareas_admin_tip:"Esta tarea suele requerir Modo administrador.",
+    tareas_resultado_ok_tip:"\u00daltima ejecuci\u00f3n correcta (c\u00f3digo 0).",
+    tareas_admin_note:"\u26a0 Sin privilegios de administrador: habilitar o deshabilitar algunas tareas puede requerir elevar DSTForge a Modo administrador.",
+    tareas_confirm_des:"\u00bfDeshabilitar la tarea «{n}» de {r}?\nEl estado previo se guarda en {f} y el cambio es 100% reversible.",
+    tareas_contador:"tarea(s)",
     discos_crit_alert:"\u26a0 Alerta cr\u00edtica NVMe (0x",
     discos_crit_tail:"): revisa el estado y respalda tus datos.</div>",
     discos_smart_src_tip:"Fuente de las m\u00e9tricas SMART",
@@ -1695,6 +1723,34 @@ const I18N={
     estado_th:"Status",
     accion_th:"Action",
     inicio_loading:"Querying the startup entries\u2026",
+    // v2.4: Task Scheduler manager card (Sistema tab).
+    tareas_title:"Task Scheduler",
+    tareas_buscar_ph:"Search by name or author\u2026",
+    tareas_solo_activas:"Active only",
+    tareas_todas:"All",
+    tareas_mostrar_windows:"Show Windows tasks (read-only)",
+    tareas_actualizar:"Refresh",
+    tareas_loading:"Querying the scheduled tasks\u2026",
+    tareas_no_data:"No data: click \"Refresh\".",
+    tareas_empty:"No scheduled tasks match this filter.",
+    tareas_err:"Could not list the scheduled tasks: ",
+    tareas_nombre_th:"Name",
+    tareas_ruta_th:"Path",
+    tareas_autor_th:"Author",
+    tareas_ultima_ejec_th:"Last run",
+    tareas_resultado_th:"Result",
+    tareas_habilitar:"Enable",
+    tareas_deshabilitar:"Disable",
+    tareas_solo_lectura:"Read-only",
+    tareas_estado_ready:"Ready",
+    tareas_estado_running:"Running",
+    tareas_estado_disabled:"Disabled",
+    tareas_sistema_tip:"Windows core task: read-only.",
+    tareas_admin_tip:"This task usually requires administrator mode.",
+    tareas_resultado_ok_tip:"Last run succeeded (code 0).",
+    tareas_admin_note:"\u26a0 Without administrator privileges: enabling or disabling some tasks may require elevating DSTForge to administrator mode.",
+    tareas_confirm_des:"Disable task \"{n}\" in {r}?\nThe previous state is saved in {f} and the change is 100% reversible.",
+    tareas_contador:"task(s)",
     discos_crit_alert:"\u26a0 Critical NVMe alert (0x",
     discos_crit_tail:"): check the status and back up your data.</div>",
     discos_smart_src_tip:"Source of the SMART metrics",
@@ -4154,7 +4210,7 @@ function renderRedEstabilidad(cont){
 // Independiente del escaneo: se puede usar sin haber escaneado discos.
 // Estado persistente de la pestaña: sobrevive a los re-renderizados parciales
 // (buscador, toggle de inicio, polling de mantenimiento) sin repetir peticiones.
-const SISTEMA={inicio:null,discos:null,mant:null,filtro:"",filtroOrigen:"todos",cargandoInicio:false,cargandoDiscos:false,ocupadoInicioId:null,msgInicio:null,msgDiscos:null,msgMant:null,pollTimer:null,diag:null,cargandoDiag:false,msgDiag:null,msgRescate:null,ocupadoRescate:null,procesos:null,cargandoProcesos:false,agruparProcesos:true,autoProcesos:false,procTimer:null,ocupadoProceso:null,msgProcesos:null,servicios:null,cargandoServicios:false,ocupadoServicio:null,msgServicios:null,reportePrivacidad:false,reporteNota:"",modoJuego:false,ocupadoModoJuego:null,ocupadoReporte:null,msgReporte:null,info:null,cargandoInfo:false,elevando:false,msgElevar:null,winsat:null,cargandoWinsat:false,winsatTarea:null,winsatPollTimer:null,msgWinsat:null,winsatDetalles:false,gaming:null,cargandoGaming:false,msgGaming:null};
+const SISTEMA={inicio:null,discos:null,mant:null,filtro:"",filtroOrigen:"todos",cargandoInicio:false,cargandoDiscos:false,ocupadoInicioId:null,msgInicio:null,msgDiscos:null,msgMant:null,pollTimer:null,diag:null,cargandoDiag:false,msgDiag:null,msgRescate:null,ocupadoRescate:null,procesos:null,cargandoProcesos:false,agruparProcesos:true,autoProcesos:false,procTimer:null,ocupadoProceso:null,msgProcesos:null,servicios:null,cargandoServicios:false,ocupadoServicio:null,msgServicios:null,reportePrivacidad:false,reporteNota:"",modoJuego:false,ocupadoModoJuego:null,ocupadoReporte:null,msgReporte:null,info:null,cargandoInfo:false,elevando:false,msgElevar:null,winsat:null,cargandoWinsat:false,winsatTarea:null,winsatPollTimer:null,msgWinsat:null,winsatDetalles:false,gaming:null,cargandoGaming:false,msgGaming:null,tareas:null,cargandoTareas:false,filtroTareas:"",soloActivasTareas:false,mostrarWindowsTareas:false,msgTareas:null,ocupadoTareaId:null};
 // Catálogo de tareas de mantenimiento — debe empatar con MANTENIMIENTO_ACCIONES
 // en el backend Rust (src-tauri/src/sistema.rs).
 // «lento» marca las acciones que piden confirmación (tardan varios minutos).
@@ -4976,6 +5032,7 @@ function renderSistema(){
   renderRescateCard(cont);
   renderGamingCard(cont);
   renderSistemaInicio(cont);
+  renderSistemaTareas(cont);
   renderServiciosCard(cont);
   cont.appendChild(renderMantCard());
   // Carga diferida: solo si aún no se han cargado (evita repetir peticiones al
@@ -4983,6 +5040,7 @@ function renderSistema(){
   // así que no producen bucles de reintento.
   if(!SISTEMA.diag&&!SISTEMA.cargandoDiag)cargarDiagnostico();
   if(!SISTEMA.inicio&&!SISTEMA.cargandoInicio)cargarInicio();
+  if(!SISTEMA.tareas&&!SISTEMA.cargandoTareas)cargarTareas();
   if(!SISTEMA.discos&&!SISTEMA.cargandoDiscos)cargarDiscos();
   if(!SISTEMA.info&&!SISTEMA.cargandoInfo)cargarInfo();
   if(!SISTEMA.winsat&&!SISTEMA.cargandoWinsat)cargarWinSAT();
@@ -4997,6 +5055,7 @@ function renderSistema(){
 function alAbrirSistema(){
   if(!SISTEMA.diag&&!SISTEMA.cargandoDiag)cargarDiagnostico();
   if(!SISTEMA.inicio&&!SISTEMA.cargandoInicio)cargarInicio();
+  if(!SISTEMA.tareas&&!SISTEMA.cargandoTareas)cargarTareas();
   if(!SISTEMA.discos&&!SISTEMA.cargandoDiscos)cargarDiscos();
   if(!SISTEMA.procesos&&!SISTEMA.cargandoProcesos)cargarProcesos(true);
   if(!SISTEMA.servicios&&!SISTEMA.cargandoServicios)cargarServicios();
@@ -5224,6 +5283,154 @@ async function toggleInicio(btn,id,nombre,ambito,estado,origen){
   }catch(err){
     SISTEMA.msgInicio=TR("error")+(err&&err.message?err.message:String(err));
     SISTEMA.ocupadoInicioId=null;
+    renderTabs();
+  }
+}
+// ---- Sección 1b: Programador de tareas (v2.4) --------------------------------
+// Misma estructura visual que «Programas al iniciar Windows»: buscador por
+// nombre/autor, filtro Solo activas / Todas, checkbox «Mostrar tareas de
+// Windows (solo lectura)» y respaldo reversible en dstforge_tareas_backup.json.
+// Las tareas \Microsoft\Windows\ salen con badge «Sistema» y botón de solo
+// lectura (el backend además las bloquea con 403 ante cualquier toggle).
+async function cargarTareas(incluirSistema){
+  SISTEMA.cargandoTareas=true; renderTabs();
+  try{
+    SISTEMA.tareas=await apiGet("/api/sistema/tareas"+(incluirSistema?"?incluir_sistema=1":""),25000);
+  }catch(err){
+    SISTEMA.tareas={ok:false,error:String(err&&err.message?err.message:err)};
+  }finally{ SISTEMA.cargandoTareas=false; renderTabs(); }
+}
+function datosTareasVisibles(){
+  const tc=SISTEMA.tareas;
+  if(!tc||!tc.ok)return [];
+  const f=SISTEMA.filtroTareas;
+  return (tc.tareas||[]).filter(x=>{
+    if(SISTEMA.soloActivasTareas&&!x.habilitada)return false;
+    if(!f)return true;
+    return String(x.nombre||"").toLowerCase().includes(f)||String(x.autor||"").toLowerCase().includes(f);
+  });
+}
+function contadorTareas(){
+  const tc=SISTEMA.tareas;
+  if(!tc||!tc.ok)return "\u2014";
+  const vis=datosTareasVisibles();
+  let txt=TRP("tareas_contador",vis.length,{n:vis.length});
+  const total=(tc.tareas||[]).length;
+  if(vis.length!==total)txt+=" \u00b7 "+vis.length+TR("of_sep")+total;
+  return txt;
+}
+function badgeEstadoTarea(x){
+  const st=String(x.estado||"");
+  if(st==="Ready")return '<span class="badge badge-ok">'+esc(TR("tareas_estado_ready"))+"</span>";
+  if(st==="Running")return '<span class="badge badge-info">'+esc(TR("tareas_estado_running"))+"</span>";
+  if(st.toLowerCase()==="disabled")return '<span class="badge badge-warn">'+esc(TR("tareas_estado_disabled"))+"</span>";
+  return '<span class="badge badge-muted">'+esc(st||"\u2014")+"</span>";
+}
+function filaTareaHtml(x){
+  const ocupado=SISTEMA.ocupadoTareaId===x.id_completo;
+  const badgeSis=x.es_sistema?' <span class="badge badge-info" title="'+esc(TR("tareas_sistema_tip"))+'">'+esc(TR("ambito_sistema"))+"</span>":"";
+  const badgeAdm=(!x.es_sistema&&x.requiere_admin)?' <span class="badge badge-warn" title="'+esc(TR("tareas_admin_tip"))+'">'+esc(TR("modo_administrador"))+"</span>":"";
+  const res=Number(x.ultimo_resultado||0);
+  const badgeRes=res===0
+    ?'<span class="badge badge-ok" title="'+esc(TR("tareas_resultado_ok_tip"))+'">0</span>'
+    :'<span class="badge badge-warn" title="'+esc(TR("tareas_resultado_th"))+'">'+res+"</span>";
+  const hab=x.habilitada!==false;
+  // Tareas de \Microsoft\Windows\: botón deshabilitado «Solo lectura».
+  const btn=x.es_sistema
+    ?'<button class="btn btn-mini" disabled>'+esc(TR("tareas_solo_lectura"))+"</button>"
+    :'<button class="btn btn-mini" data-tarea-id="'+esc(x.id_completo)+'" data-tarea-ruta="'+esc(x.ruta)+'" data-tarea-nombre="'+esc(x.nombre)+'" data-tarea-hab="'+(hab?"1":"0")+'"'+(ocupado?" disabled":"")+">"+(ocupado?TR("aplicando"):(hab?TR("tareas_deshabilitar"):TR("tareas_habilitar")))+"</button>";
+  return "<tr>"+
+    '<td class="td-programa">'+esc(x.nombre)+badgeSis+badgeAdm+"</td>"+
+    '<td class="td-comando" title="'+esc(x.ruta)+'">'+esc(x.ruta)+"</td>"+
+    "<td>"+badgeEstadoTarea(x)+"</td>"+
+    "<td>"+esc(x.autor||"\u2014")+"</td>"+
+    "<td>"+esc(x.ultima_ejecucion||"\u2014")+"</td>"+
+    "<td>"+badgeRes+"</td>"+
+    '<td class="td-accion">'+btn+"</td>"+
+    "</tr>";
+}
+// Repinta SOLO el <tbody> y el contador (el buscador conserva el foco).
+function actualizarTbodyTareas(){
+  const tbody=$("tareasTbody"); if(!tbody)return;
+  const vis=datosTareasVisibles();
+  if(!vis.length){
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">'+(SISTEMA.filtroTareas||SISTEMA.soloActivasTareas?TR("tareas_empty"):TR("tareas_no_data"))+"</td></tr>";
+  }else{
+    tbody.innerHTML=vis.map(filaTareaHtml).join("");
+  }
+  const cont=$("tareasContador"); if(cont)cont.textContent=contadorTareas();
+}
+function renderSistemaTareas(cont){
+  const tc=SISTEMA.tareas;
+  const so=SISTEMA.soloActivasTareas;
+  const t=document.createElement("section");
+  t.className="tarjeta solo-avanzado"; t.id="tarjetaTareas";
+  let h='<div class="sistema-cab"><div class="sistema-cab-izq"><h2>' + TR("tareas_title") + '</h2>'+
+    '<span class="sistema-contador" id="tareasContador">'+esc(contadorTareas())+"</span></div>"+
+    '<div class="sistema-cab-der">'+
+    '<div class="sistema-filtros" id="tareasFiltros">'+
+    '<button type="button" class="filtro-chip'+(so?" activo":"")+'" data-activas="1">'+esc(TR("tareas_solo_activas"))+"</button>"+
+    '<button type="button" class="filtro-chip'+(so?"":" activo")+'" data-activas="0">'+esc(TR("tareas_todas"))+"</button>"+
+    "</div>"+
+    '<label class="tareas-mostrar-windows"><input type="checkbox" id="tareasMostrarWindows"'+(SISTEMA.mostrarWindowsTareas?" checked":"")+"> "+esc(TR("tareas_mostrar_windows"))+"</label>"+
+    '<input type="text" id="tareasBuscador" placeholder="' + esc(TR("tareas_buscar_ph")) + '" value="'+esc(SISTEMA.filtroTareas)+'">'+
+    '<button class="btn btn-mini" id="tareasActualizar">' + TR("tareas_actualizar") + "</button></div></div>";
+  if(tc&&tc.ok&&tc.admin===false){
+    h+='<div class="sistema-aviso">' + TR("tareas_admin_note") + '</div>';
+  }
+  if(SISTEMA.msgTareas){
+    h+='<div class="sistema-estado'+(SISTEMA.msgTareas.charAt(0)==="\u26a0"?" error":"")+'">'+esc(SISTEMA.msgTareas)+"</div>";
+  }
+  h+='<table class="tabla-sistema"><thead><tr><th>' + TR("tareas_nombre_th") + '</th><th>' + TR("tareas_ruta_th") + '</th><th>' + TR("estado_th") + '</th><th>' + TR("tareas_autor_th") + '</th><th>' + TR("tareas_ultima_ejec_th") + '</th><th>' + TR("tareas_resultado_th") + '</th><th class="th-accion">' + TR("accion_th") + '</th></tr></thead><tbody id="tareasTbody"></tbody></table>';
+  t.innerHTML=h;
+  cont.appendChild(t);
+  const tbody=$("tareasTbody");
+  if(SISTEMA.cargandoTareas){
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">' + TR("tareas_loading") + '</td></tr>';
+  }else if(!tc||!tc.ok){
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">'+esc(TR("tareas_err"))+(tc&&tc.error?esc(tc.error):"")+"</td></tr>";
+  }else{
+    actualizarTbodyTareas();
+  }
+  $("tareasBuscador").addEventListener("input",()=>{ SISTEMA.filtroTareas=$("tareasBuscador").value.trim().toLowerCase(); actualizarTbodyTareas(); });
+  $("tareasActualizar").addEventListener("click",()=>{ SISTEMA.msgTareas=null; cargarTareas(SISTEMA.mostrarWindowsTareas); });
+  $("tareasMostrarWindows").addEventListener("change",ev=>{ SISTEMA.mostrarWindowsTareas=ev.target.checked; SISTEMA.msgTareas=null; cargarTareas(SISTEMA.mostrarWindowsTareas); });
+  // Chips Solo activas / Todas: actualizan SOLO el <tbody> y la clase
+  // «activo» del chip (el foco del buscador se conserva intacto).
+  document.querySelectorAll("#tareasFiltros .filtro-chip").forEach(ch=>{
+    ch.addEventListener("click",()=>{
+      SISTEMA.soloActivasTareas=ch.dataset.activas==="1";
+      document.querySelectorAll("#tareasFiltros .filtro-chip").forEach(c=>c.classList.toggle("activo",c===ch));
+      actualizarTbodyTareas();
+    });
+  });
+  // Delegación de eventos: los botones se enlazan por data-id, sin onclick en línea.
+  tbody.addEventListener("click",ev=>{
+    const btn=ev.target.closest("button[data-tarea-id]");
+    if(!btn||btn.disabled)return;
+    toggleTarea(btn,btn.dataset.tareaId,btn.dataset.tareaRuta,btn.dataset.tareaNombre,btn.dataset.tareaHab);
+  });
+}
+async function toggleTarea(btn,idCompleto,ruta,nombre,habilitada){
+  const habilitar=habilitada!=="1";
+  if(!habilitar){
+    // Confirmación explícita antes de deshabilitar: el respaldo previo se
+    // guarda en dstforge_tareas_backup.json (cambio 100% reversible).
+    if(!window.confirm(TR("tareas_confirm_des",{n:nombre,r:ruta,f:"dstforge_tareas_backup.json"})))return;
+  }
+  SISTEMA.ocupadoTareaId=idCompleto;
+  btn.disabled=true;
+  btn.textContent=TR("aplicando");
+  try{
+    const r=await api("/api/sistema/tareas/toggle",{ruta,nombre,habilitar});
+    SISTEMA.msgTareas=(r.ok?"\u2713 ":TR("k"))+(r.mensaje||r.error||"");
+    SISTEMA.ocupadoTareaId=null;
+    await cargarTareas(SISTEMA.mostrarWindowsTareas); // recarga con el estado real
+  }catch(err){
+    // 403 requiere_admin → aviso claro de elevación (mensajeError403);
+    // 403 tarea_sistema / otros → mensaje del backend tal cual.
+    SISTEMA.msgTareas=err&&err.status===403&&err.datos?mensajeError403(err):TR("k")+(err&&err.message?err.message:String(err));
+    SISTEMA.ocupadoTareaId=null;
     renderTabs();
   }
 }

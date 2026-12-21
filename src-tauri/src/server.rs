@@ -36,6 +36,7 @@ use crate::procesos;
 use crate::red;
 use crate::reportes;
 use crate::sistema;
+use crate::tareas;
 use crate::ui_prefs;
 use crate::winsat;
 use crate::scan::{EstadoEscaneo, Lanzar};
@@ -225,6 +226,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         )
         .route("/api/sistema/rescate", post(sistema::api_rescate))
         .route("/api/sistema/estado_gaming", get(sistema::api_estado_gaming))
+        // v2.4: gestor del Programador de tareas (listado + habilitar/
+        // deshabilitar con respaldo reversible en dstforge_tareas_backup.json).
+        .route("/api/sistema/tareas", get(tareas::api_tareas))
+        .route("/api/sistema/tareas/toggle", post(tareas::api_tareas_toggle))
         .route(
             "/api/actualizaciones/listar",
             get(actualizaciones::api_listar),

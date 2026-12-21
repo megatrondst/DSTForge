@@ -191,6 +191,10 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
    heredar width:100%/260px ni padding de los campos de texto; el gap del
    <label> (.sel-todo) los pega justo a la izquierda del texto. */
 .sel-todo input[type="checkbox"],.sistema-cab-der input[type="checkbox"],.act-toggle input[type="checkbox"]{width:auto;flex:none;margin:0}
+/* v2.4: etiqueta «Mostrar tareas de Windows (solo lectura)» en la cabecera
+   de la tarjeta del Programador de tareas (checkbox + texto compacto). */
+.tareas-mostrar-windows{display:flex;align-items:center;gap:6px;font-size:12px;color:#9fb3c8;white-space:nowrap;cursor:pointer;user-select:none}
+.tareas-mostrar-windows:hover{color:#e8eaed}
 /* Aviso ámbar (falta de administrador, condiciones especiales). */
 .sistema-aviso{margin:0 4px 10px;padding:9px 12px;border-radius:9px;background:rgba(255,159,10,.14);border:1px solid rgba(255,159,10,.35);color:#ffbf47;font-size:12.5px}
 /* v2.0.x: aviso de AMDNR guardado en la raíz de Descargas (resumen inferior
