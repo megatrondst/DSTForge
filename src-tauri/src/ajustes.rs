@@ -734,7 +734,11 @@ fn rest_estado() -> &'static Mutex<EstadoRestauracion> {
 /// `a_lista`) y `vssadmin list shadowstorage` (parseo tolerante ES/EN de
 /// «Used/Allocated Shadow Copy Space»). Nunca lanza.
 fn listar_puntos_restauracion() -> Value {
-    let script = "$ErrorActionPreference='SilentlyContinue';\
+    // v2.4: 'Stop' + try/catch — si Get-ComputerRestorePoint falla, el error
+    // REAL sale por stderr con rc != 0 (antes 'SilentlyContinue' lo ocultaba
+    // y la UI mostraba «sin puntos» como si estuviera todo bien).
+    let script = "$ErrorActionPreference='Stop';\
+try {\
 $r=@(Get-ComputerRestorePoint | ForEach-Object { \
 $o=[ordered]@{};\
 $o.SEQ=[long]$_.SequenceNumber;\
@@ -742,7 +746,8 @@ $o.DATE=$_.ConvertToDateTime($_.CreationTime).ToString('yyyy-MM-dd HH:mm:ss');\
 $o.DESC=[string]$_.Description;\
 $o.TIPO=[long]$_.RestorePointType;\
 $o });\
-if($r.Count){ ConvertTo-Json -InputObject $r -Depth 3 -Compress }";
+if($r.Count){ ConvertTo-Json -InputObject $r -Depth 3 -Compress }\
+} catch { Write-Error $_; exit 1 }";
     let (rc, out, err) = sistema::ps_script(script, Duration::from_secs(120));
     let mut puntos = Vec::new();
     let mut error: Option<String> = None;
@@ -911,9 +916,15 @@ fn hilo_crear_punto(descripcion: String) {
         .inicio
         .unwrap_or_else(sistema::ahora_epoch);
     let desc_esc = sistema::escapa_ps(&descripcion);
+    // v2.4: 'Stop' + try/catch para que CUALQUIER fallo real de
+    // Checkpoint-Computer (descripción vacía, Protección del sistema
+    // desactivada, límite de 24 h, permisos) salga con rc != 0 y el texto
+    // de error REAL por stderr, en vez de silenciarse con
+    // 'SilentlyContinue' y reportar falsamente «PUNTO CREADO».
     let script = format!(
-        "$ErrorActionPreference='SilentlyContinue';\
-Checkpoint-Computer -Description '{desc_esc}' -RestorePointType MODIFY_SETTINGS;\
+        "$ErrorActionPreference='Stop';\
+try {{ Checkpoint-Computer -Description '{desc_esc}' -RestorePointType MODIFY_SETTINGS }} \
+catch {{ Write-Error $_; exit 1 }};\
 'HECHO'"
     );
     let (rc, out, err) = sistema::ps_script(&script, Duration::from_secs(600));
@@ -966,11 +977,35 @@ Checkpoint-Computer -Description '{desc_esc}' -RestorePointType MODIFY_SETTINGS;
     }
 }
 
+/// Descripción automática cuando el usuario deja el campo vacío:
+/// «DSTForge v{versión} - DD/MM/YYYY» (la fecha local sale de `marca_local`,
+/// que devuelve «YYYY-MM-DD HH:MM:SS»; se reordena a DD/MM/YYYY).
+fn descripcion_por_defecto() -> String {
+    let marca = api_common::marca_local();
+    let fecha = marca.get(..10).unwrap_or("");
+    let dd_mm_yyyy = match fecha.split_once('-')
+        .and_then(|(y, resto)| resto.split_once('-').map(|(m, d)| (y, m, d)))
+    {
+        Some((y, m, d)) => format!("{d}/{m}/{y}"),
+        None => fecha.to_string(),
+    };
+    format!("DSTForge v{} - {}", env!("CARGO_PKG_VERSION"), dd_mm_yyyy)
+}
+
 /// Valida la descripción y lanza la creación en un hilo. Devuelve
 /// `(ok, codigo_http, mensaje)`: 200 si la tarea arrancó, 409 si ya hay otra
 /// creación en ejecución.
+///
+/// v2.4: si el campo viene vacío, se usa la descripción automática
+/// «DSTForge v… - DD/MM/YYYY» (antes viajaba vacía y Windows la rechazaba,
+/// quedando el punto «creado» solo en papel).
 fn iniciar_crear_punto(descripcion: &str) -> (bool, u16, String) {
-    let desc = saneamiento_descripcion(descripcion);
+    let saneada = saneamiento_descripcion(descripcion);
+    let desc = if saneada.is_empty() {
+        descripcion_por_defecto()
+    } else {
+        saneada
+    };
     let mut g = rest_estado().lock().unwrap_or_else(|e| e.into_inner());
     if g.activo {
         return (
@@ -1252,7 +1287,7 @@ const TWEAKS: &[Tweak] = &[
     },
     Tweak {
         id: "reducir_efectos_visuales",
-        titulo: "Reducir efectos visuales (sin transparency)",
+        titulo: "Reducir efectos visuales (sin transparencia)",
         descripcion: "Desactiva los efectos de transparencia de la interfaz (EnableTransparency=0): Windows responde más rápido con menos animaciones.",
         categoria: "Interfaz",
         requiere_admin: false,
@@ -2921,6 +2956,22 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         assert_eq!(largo.chars().count(), DESC_MAX);
         let con_control = saneamiento_descripcion("a\u{0007}b\u{0001}c");
         assert_eq!(con_control, "abc");
+    }
+
+    /// v2.4: descripción automática «DSTForge v{versión} - DD/MM/YYYY»
+    /// cuando el usuario deja el campo vacío.
+    #[test]
+    fn descripcion_por_defecto_formato_esperado() {
+        let d = descripcion_por_defecto();
+        assert!(d.starts_with("DSTForge v"), "prefijo: {d}");
+        assert!(d.contains(" - "), "separador « - »: {d}");
+        let fecha = d.rsplit_once(" - ").map(|(_, f)| f).unwrap_or("");
+        // DD/MM/YYYY estricto: 2 dígitos / 2 dígitos / 4 dígitos.
+        let partes: Vec<&str> = fecha.split('/').collect();
+        assert_eq!(partes.len(), 3, "fecha DD/MM/YYYY: {fecha}");
+        assert!(partes[0].len() == 2 && partes[0].chars().all(|c| c.is_ascii_digit()), "DD");
+        assert!(partes[1].len() == 2 && partes[1].chars().all(|c| c.is_ascii_digit()), "MM");
+        assert!(partes[2].len() == 4 && partes[2].chars().all(|c| c.is_ascii_digit()), "YYYY");
     }
 
     // -- vssadmin ------------------------------------------------------------
