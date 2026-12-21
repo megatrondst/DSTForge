@@ -13,3 +13,8 @@ Thumbs.db
 
 src-tauri/.repro/
 src-tauri/gen/schemas/
+
+# Trabajo de sesión (no forma parte del repo)
+.claude/
+PLAN_MEJORAS.md
+src-tauri/stderr_auditoria.txt
