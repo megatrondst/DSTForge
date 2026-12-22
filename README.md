@@ -2,12 +2,13 @@
 
 **Español** | [English](README.en.md)
 
-**v2.3.1** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.3.2** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
 
-**Novedades en v2.3.1:**
-- Modularización del frontend JavaScript sin bundler (`assets/static/js/{core,resumen,red,sistema,actualizaciones,ajustes}.js` + `app.js` ligero de arranque), embebidos en el binario y servidos bajo allowlist cerrada (`/static/js/{modulo}`).
-- Saneamiento integral de `cargo clippy` (0 avisos en `--all-targets`) y formato `cargo fmt`, promovidos a **gates bloqueantes** en GitHub Actions junto a `node --check` sobre todos los módulos JS.
-- Mantiene intactas las mejoras de `v2.3.0`: Registro, SCM, procesos, `.lnk`, red IP Helper y WinHTTP 100 % nativos + actualizador in-app SHA-256 *fail-closed* (100 % offline por defecto).
+**Novedades en v2.3.2:**
+- Corrección del reemplazo automático en Windows sin consola (`ping` + verificación exacta de PID).
+- Selección estricta del binario portable `dstforge.exe`, descartando instaladores NSIS en modo *fail-closed*.
+- Limpieza de formato Markdown en las notas de release.
+- Actualización de GitHub Actions a Node.js 24 (`actions/checkout@v7` y `actions/setup-node@v7`).
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -108,7 +109,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.3.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.3.2_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad
