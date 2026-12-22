@@ -2,14 +2,12 @@
 
 [Español](README.md) | **English**
 
-**v2.3.0** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
+**v2.3.1** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
 
-**What's new in v2.3.0:**
-- 100% native Windows Registry access via Win32 (`win_reg.rs`), eliminating PowerShell subprocesses in system tweaks and Windows Startup.
-- Native SCM service management (`win_scm.rs`), process termination (`TerminateProcess`), and COM `.lnk` shortcut resolution (`IShellLinkW`).
-- Native network queries via the IP Helper API (`win_net.rs`) for TCP connections/ports and primary adapter details.
-- Native WinHTTP HTTPS client (`win_http.rs`) without `curl.exe` or PowerShell for public IP, AMDNR, and version checks.
-- Optional in-app updater with strict SHA-256 verification (*fail-closed* via `SHA256SUMS.txt` or GitHub Releases `digest`) and sanitized release notes, keeping 100% offline mode by default.
+**What's new in v2.3.1:**
+- Bundler-free JavaScript frontend modularization (`assets/static/js/{core,resumen,red,sistema,actualizaciones,ajustes}.js` + lightweight bootstrap `app.js`), embedded in the binary and served under a closed allowlist (`/static/js/{modulo}`).
+- Full `cargo clippy` cleanup (0 warnings across `--all-targets`) and `cargo fmt` formatting, promoted to **blocking gates** in GitHub Actions alongside `node --check` across all JS modules.
+- Preserves all `v2.3.0` improvements: 100% native Registry, SCM, processes, `.lnk`, IP Helper networking, and WinHTTP + *fail-closed* SHA-256 in-app updater (100% offline by default).
 
 Repository: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -110,7 +108,7 @@ cargo tauri build
 Verify the integrity of the downloaded installer before running it:
 
 ```powershell
-Get-FileHash DSTForge_2.3.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.3.1_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacy
