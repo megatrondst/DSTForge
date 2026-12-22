@@ -43,6 +43,7 @@ mod sistema;
 mod tareas;
 mod ui_prefs;
 mod versiones;
+mod win_reg;
 mod winsat;
 
 use std::sync::Mutex;

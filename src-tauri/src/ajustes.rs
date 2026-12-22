@@ -18,11 +18,8 @@
 //!   * `GET  /api/ajustes/bloatware`                -> `listar_bloatware_appx()`
 //!   * `POST /api/ajustes/bloatware/quitar`         -> `desinstalar_bloatware_appx()`
 //!
-//! El Registro se accede SIEMPRE vía PowerShell (sin la feature
-//! `Win32_System_Registry`): scripts con `$ErrorActionPreference='Stop'` y
-//! try/catch que emiten marcadores (`OK|…`, `OK`, `NOTFOUND`, `PERMISO`,
-//! `FALLO|msg`), de modo que `red::ejecutar_proceso_publico` (argv aislado,
-//! CREATE_NO_WINDOW) conserva rc + stdout + stderr. Los GUID de plan de
+//! El Registro se accede de forma nativa vía `crate::win_reg` (Win32
+//! `Win32_System_Registry`, sin subprocesos PowerShell). Los GUID de plan de
 //! energía se validan con regex UUID ESTRICTA antes de tocar powercfg y se
 //! pasan SIEMPRE como argumento argv aislado (nunca por shell). Los tweaks y
 //! el bloatware usan catálogos CERRADOS: ningún texto del usuario se interpola
@@ -69,202 +66,18 @@ const CLSID_MENU_CONTEXTUAL: &str = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e
 const DESC_MAX: usize = 120;
 
 // ---------------------------------------------------------------------------
-// Acceso al Registro vía PowerShell (ÚNICO punto de acceso)
+// Acceso nativo al Registro vía `crate::win_reg` (Win32)
 // ---------------------------------------------------------------------------
-
-/// Timeout de los scripts del Registro: son operaciones locales e inmediatas.
-const PS_TIMEOUT_REG: Duration = Duration::from_secs(20);
-
-/// Bloque catch común a todos los scripts del Registro: los tipos de excepción
-/// son independientes del idioma de Windows; el catch genérico additionally
-/// reconoce los mensajes «ruta/valor no encontrado» localizados como respaldo.
-/// v2.0.x: PERMISO lleva el mensaje real de la excepción («PERMISO|detalle»)
-/// para que `mensaje_fallo` NUNCA atribuya a falta de administrador un fallo
-/// técnico (el detalle vía «FALLO|detalle» tampoco se mascará ya).
-const CATCH_REG: &str = "catch [System.Management.Automation.ItemNotFoundException] { 'NOTFOUND' } \
-catch [System.UnauthorizedAccessException] { 'PERMISO|' + $_.Exception.Message } \
-catch [System.Security.SecurityException] { 'PERMISO|' + $_.Exception.Message } \
-catch { if ($_.Exception.Message -match 'cannot find|not found|no se puede encontrar|no se encontró|was not found') { 'NOTFOUND' } else { 'FALLO|' + (($_.Exception.Message -replace \"`r`n|`n|`r\", ' ').Trim()) } }";
-
-/// Ruta PowerShell de una clave (`HKLM:\…` / `HKCU:\…`).
-fn ruta_ps(colmena: &str, subclave: &str) -> String {
-    let raiz = if colmena == "HKLM" { "HKLM:" } else { "HKCU:" };
-    format!("{raiz}\\{subclave}")
-}
-
-/// Interpreta la salida de un script del Registro con protocolo de marcadores.
-/// Devuelve `(marcador, payload)`: el marcador es «OK|», «OK», «NOTFOUND»,
-/// «PERMISO|», «PERMISO», «FALLO|» o «SIN_MARCADOR» (rc ≠ 0 sin salida
-/// reconocible). Los prefijos se prueban de más largo a más corto para que
-/// «PERMISO|detalle» no se confunda con el PERMISO pelado y «OK|json» con el
-/// OK pelado.
-///
-/// v2.0.x (fix FALLO|…|OK): los scripts de escritura/borrado/emisión emiten un
-/// «OK» PELADO (sin «|») y sus callers comparan `marcador == "OK"`; el parser
-/// debe reconocerlo. Se acepta solo como línea EXACTA «OK» (tras trim), para
-/// que texto sucio tipo «OKAY…» no se cuele como éxito; «OK|…» sigue
-/// reconociéndose por prefijo (lectura con JSON).
-fn marker_ps(out: &str, err: &str) -> (String, String) {
-    for linea in out.lines().rev() {
-        let linea = linea.trim();
-        for pref in ["OK|", "FALLO|", "NOTFOUND", "PERMISO|", "PERMISO"] {
-            if linea.starts_with(pref) {
-                return (pref.to_string(), linea[pref.len()..].to_string());
-            }
-        }
-        if linea == "OK" {
-            return ("OK".to_string(), String::new());
-        }
-    }
-    let detalle = err.trim();
-    if !detalle.is_empty() {
-        return ("SIN_MARCADOR".to_string(), detalle.to_string());
-    }
-    ("SIN_MARCADOR".to_string(), out.trim().to_string())
-}
-
-/// Mensaje de fallo normalizado a partir del par (rc, marcador, payload).
-fn mensaje_fallo(rc: i32, marcador: &str, payload: &str) -> String {
-    match marcador {
-        // v2.0.x: NUNCA se afirma «faltan privilegios de administrador» aquí:
-        // un UnauthorizedAccessException también ocurre sin elevación en claves
-        // protegidas y con ACL raras estando elevado. Se reporta el motivo real.
-        "PERMISO" | "PERMISO|" => {
-            if payload.trim().is_empty() {
-                "Windows denegó la operación de Registro (permisos)".to_string()
-            } else {
-                format!("Windows denegó la operación de Registro: {}", payload.trim())
-            }
-        }
-        "FALLO|" => {
-            if payload.is_empty() {
-                format!("PowerShell devolvió el código {rc}")
-            } else {
-                payload.to_string()
-            }
-        }
-        _ => {
-            if payload.is_empty() {
-                format!("PowerShell devolvió el código {rc}")
-            } else {
-                payload.to_string()
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Plantillas de scripts PowerShell del Registro (puras y testeables)
-// ---------------------------------------------------------------------------
-// Todas llevan `$ErrorActionPreference='Stop'` al inicio y `-ErrorAction Stop`
-// en cada cmdlet: ningún error no terminante puede llegar hasta el marcador
-// final. `New-Item` (creación de claves intermedias) va con `-Force` y su
-// objeto de clave se descarta con `| Out-Null` para que stdout SOLO contenga
-// el marcador y `marker_ps` lo reconozca.
-
-/// Script de LECTURA de un valor: emite «OK|{json}» o «NOTFOUND».
-fn script_reg_leer(ruta: &str, nombre_ps: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{\
-$item = Get-Item -LiteralPath '{ruta}' -ErrorAction Stop;\
-if ($item.GetValueNames() -notcontains '{nombre_ps}') {{ 'NOTFOUND' }}\
-else {{\
-$k = $item.GetValueKind('{nombre_ps}');\
-$v = $item.GetValue('{nombre_ps}');\
-$tn = switch ($k) {{ 'String' {{ 'REG_SZ' }} 'ExpandString' {{ 'REG_EXPAND_SZ' }} 'DWord' {{ 'REG_DWORD' }} 'QWord' {{ 'REG_QWORD' }} 'MultiString' {{ 'REG_MULTI_SZ' }} 'Binary' {{ 'REG_BINARY' }} default {{ 'REG_SZ' }} }};\
-if ($k -eq 'Binary') {{ $v = $null }};\
-'OK|' + (@{{ tipo = $tn; valor = $v }} | ConvertTo-Json -Compress)\
-}}\
-}} {CATCH_REG}",
-    )
-}
-
-/// Script de comprobación de existencia de una clave: emite «OK» o el catch.
-fn script_reg_existe(ruta: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{ $null = Get-Item -LiteralPath '{ruta}' -ErrorAction Stop; 'OK' }} {CATCH_REG}",
-    )
-}
-
-/// Script de ESCRITURA de un valor (crea la clave si falta): emite «OK».
-fn script_reg_escribir(ruta: &str, nombre_ps: &str, valor_ps: &str, kind: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{\
-if (-not (Test-Path -LiteralPath '{ruta}')) {{ New-Item -Path '{ruta}' -Force -ErrorAction Stop | Out-Null }};\
-Set-ItemProperty -LiteralPath '{ruta}' -Name '{nombre_ps}' -Value {valor_ps} -Type {kind} -ErrorAction Stop;\
-'OK'\
-}} {CATCH_REG}",
-    )
-}
-
-/// Script de BORRADO de un valor (si la clave/valor faltan: «OK»): emite «OK».
-fn script_reg_borrar(ruta: &str, nombre_ps: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{\
-if (-not (Test-Path -LiteralPath '{ruta}')) {{ 'OK'; exit }}\
-if ((Get-Item -LiteralPath '{ruta}' -ErrorAction Stop).GetValueNames() -notcontains '{nombre_ps}') {{ 'OK'; exit }}\
-Remove-ItemProperty -LiteralPath '{ruta}' -Name '{nombre_ps}' -ErrorAction Stop;\
-'OK'\
-}} {CATCH_REG}",
-    )
-}
-
-/// Script de creación de una clave con su valor por defecto «»: emite «OK».
-fn script_reg_clave_vacia(ruta: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{\
-if (-not (Test-Path -LiteralPath '{ruta}')) {{ New-Item -Path '{ruta}' -Force -ErrorAction Stop | Out-Null }};\
-Set-ItemProperty -LiteralPath '{ruta}' -Name '(default)' -Value '' -Type String -ErrorAction Stop;\
-'OK'\
-}} {CATCH_REG}",
-    )
-}
-
-/// Script de eliminación de una clave y todo su árbol (si no existe: «OK»).
-fn script_reg_eliminar(ruta: &str) -> String {
-    format!(
-        "$ErrorActionPreference='Stop';\
-try {{\
-if (-not (Test-Path -LiteralPath '{ruta}')) {{ 'OK'; exit }}\
-Remove-Item -LiteralPath '{ruta}' -Recurse -Force -ErrorAction Stop;\
-'OK'\
-}} {CATCH_REG}",
-    )
-}
 
 /// Lee un valor del Registro. Devuelve `(existia, tipo_nombre, valor)`.
 /// Nunca lanza: una clave o valor ausente devuelve `(false, None, None)`.
 fn reg_leer_valor(colmena: &str, subclave: &str, nombre: &str) -> (bool, Option<String>, Option<Value>) {
-    let ruta = ruta_ps(colmena, subclave);
-    let nombre_ps = sistema::escapa_ps(nombre);
-    let script = script_reg_leer(&ruta, &nombre_ps);
-    let (rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, payload) = marker_ps(&out, &err);
-    if marcador == "OK|" {
-        if let Ok(v) = serde_json::from_str::<Value>(&payload) {
-            return (
-                true,
-                v.get("tipo").and_then(Value::as_str).map(String::from),
-                v.get("valor").cloned(),
-            );
-        }
-    }
-    let _ = (rc, payload);
-    (false, None, None)
+    crate::win_reg::leer_valor(colmena, subclave, nombre)
 }
 
 /// True si la clave existe (nunca lanza).
 fn reg_existe_clave(colmena: &str, subclave: &str) -> bool {
-    let ruta = ruta_ps(colmena, subclave);
-    let script = script_reg_existe(&ruta);
-    let (_rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, _) = marker_ps(&out, &err);
-    marcador == "OK"
+    crate::win_reg::existe_clave(colmena, subclave)
 }
 
 /// Crea la subclave si falta y escribe el valor (tipo exacto). Devuelve
@@ -276,89 +89,18 @@ fn reg_escribir_valor(
     tipo: &str,
     valor: &Value,
 ) -> (bool, String) {
-    let ruta = ruta_ps(colmena, subclave);
-    let nombre_ps = sistema::escapa_ps(nombre);
-    // El valor se interpola como literal seguro según su tipo: enteros para
-    // DWORD/QWORD, cadena entre comillas simples duplicadas para REG_SZ.
-    // v2.0.x: los literales numéricos/de array van ENTRE PARÉNTESIS porque
-    // Set-ItemProperty los recibe en modo argumento de cmdlet, donde `[long]0`
-    // o `@('a')` serían cadenas literales y fallaría la conversión al tipo.
-    let valor_ps = match tipo {
-        "REG_DWORD" | "REG_QWORD" => match valor.as_i64() {
-            Some(n) => format!("([long]{n})"),
-            None => return (false, format!("El valor de {nombre} no es un entero")),
-        },
-        "REG_MULTI_SZ" => match valor.as_array() {
-            Some(partes) => {
-                let elems: Vec<String> = partes
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|s| format!("'{}'", sistema::escapa_ps(s)))
-                    .collect();
-                format!("(@({}))", elems.join(","))
-            }
-            None => return (false, format!("El valor de {nombre} no es una lista")),
-        },
-        _ => match valor.as_str() {
-            Some(s) => format!("'{}'", sistema::escapa_ps(s)),
-            None => return (false, format!("El valor de {nombre} no es una cadena")),
-        },
-    };
-    let kind = match tipo {
-        "REG_SZ" => "String",
-        "REG_EXPAND_SZ" => "ExpandString",
-        "REG_DWORD" => "DWord",
-        "REG_QWORD" => "QWord",
-        "REG_MULTI_SZ" => "MultiString",
-        "REG_BINARY" => "Binary",
-        _ => "String",
-    };
-    // v2.0.x: Set-ItemProperty/Remove-ItemProperty en lugar de Get-Item +
-    // SetValue/DeleteValue: en algunos equipos el handle que devuelve
-    // Get-Item del proveedor de registro NO permite escritura («Cannot write
-    // to the registry key») aunque la ACL sea FullControl, y ese fallo se
-    // enmascaraba como «Permiso denegado … administrador». New-Item usa -Path
-    // porque -LiteralPath no existe en Windows PowerShell 5.1.
-    let script = script_reg_escribir(&ruta, &nombre_ps, &valor_ps, &kind);
-    let (rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, payload) = marker_ps(&out, &err);
-    if marcador == "OK" {
-        return (true, String::new());
-    }
-    (false, mensaje_fallo(rc, &marcador, &payload))
+    crate::win_reg::escribir_valor(colmena, subclave, nombre, tipo, valor)
 }
 
 /// Elimina un valor de una clave (si la clave/valor faltan: ok). Devuelve
 /// `(ok, mensaje)`; nunca lanza.
 fn reg_borrar_valor(colmena: &str, subclave: &str, nombre: &str) -> (bool, String) {
-    let ruta = ruta_ps(colmena, subclave);
-    let nombre_ps = sistema::escapa_ps(nombre);
-    // v2.0.x: Remove-ItemProperty (ver nota en reg_escribir_valor): DeleteValue
-    // sobre el handle de Get-Item falla con «Cannot write to the registry key»
-    // en equipos donde ese handle no admite escritura.
-    let script = script_reg_borrar(&ruta, &nombre_ps);
-    let (rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, payload) = marker_ps(&out, &err);
-    if marcador == "OK" {
-        return (true, String::new());
-    }
-    (false, mensaje_fallo(rc, &marcador, &payload))
+    crate::win_reg::borrar_valor(colmena, subclave, nombre)
 }
 
 /// Crea la clave con su valor por defecto «» (hack del menú contextual).
 fn reg_escribir_clave_vacia(colmena: &str, subclave: &str) -> (bool, String) {
-    let ruta = ruta_ps(colmena, subclave);
-    // v2.0.x: Set-ItemProperty con el nombre especial «(default)» del proveedor
-    // de registro escribe el valor sin nombre; evita SetValue sobre el handle
-    // de Get-Item (ver nota en reg_escribir_valor) y New-Item -LiteralPath
-    // (inexistente en Windows PowerShell 5.1).
-    let script = script_reg_clave_vacia(&ruta);
-    let (rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, payload) = marker_ps(&out, &err);
-    if marcador == "OK" {
-        return (true, String::new());
-    }
-    (false, mensaje_fallo(rc, &marcador, &payload))
+    crate::win_reg::escribir_clave_vacia(colmena, subclave)
 }
 
 /// Elimina la clave y todo su árbol (si no existe: ok). Motivo: la
@@ -366,14 +108,7 @@ fn reg_escribir_clave_vacia(colmena: &str, subclave: &str) -> (bool, String) {
 /// hubiera creado subclaves internas, borrarla a secas fallaría con
 /// «clave no vacía».
 fn reg_eliminar_clave(colmena: &str, subclave: &str) -> (bool, String) {
-    let ruta = ruta_ps(colmena, subclave);
-    let script = script_reg_eliminar(&ruta);
-    let (rc, out, err) = sistema::ps_script(&script, PS_TIMEOUT_REG);
-    let (marcador, payload) = marker_ps(&out, &err);
-    if marcador == "OK" {
-        return (true, String::new());
-    }
-    (false, mensaje_fallo(rc, &marcador, &payload))
+    crate::win_reg::eliminar_clave(colmena, subclave)
 }
 
 // ---------------------------------------------------------------------------
@@ -3335,153 +3070,27 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         assert!(!tweak_requiere_admin("no_existe"));
     }
 
-    // -- protocolo de marcadores PS ------------------------------------------
+    // -- wrappers de Registro nativo (win_reg) -------------------------------
 
     #[test]
-    fn marker_ps_protocolo() {
-        assert_eq!(marker_ps("OK|{\"a\":1}", ""), ("OK|".into(), "{\"a\":1}".into()));
-        assert_eq!(marker_ps("NOTFOUND", ""), ("NOTFOUND".into(), "".into()));
-        assert_eq!(marker_ps("PERMISO", ""), ("PERMISO".into(), "".into()));
-        // v2.0.x: PERMISO arrastra el detalle real de la excepción.
+    fn reg_wrappers_validacion_y_lectura_inexistente() {
+        assert!(!reg_existe_clave("HKCU", "Software\\DSTForge_Inexistente_Test_99999"));
         assert_eq!(
-            marker_ps("PERMISO|Access is denied.", ""),
-            ("PERMISO|".into(), "Access is denied.".into())
+            reg_leer_valor("HKCU", "Software\\DSTForge_Inexistente_Test_99999", "Nada"),
+            (false, None, None)
         );
-        assert_eq!(marker_ps("", "boom"), ("SIN_MARCADOR".into(), "boom".into()));
-        assert_eq!(marker_ps("FALLO|x", ""), ("FALLO|".into(), "x".into()));
+        let (ok, msg) = reg_escribir_valor(
+            "HKCU",
+            "Software\\DSTForge_Inexistente_Test_99999",
+            "Val",
+            "REG_DWORD",
+            &json!("no_entero"),
+        );
+        assert!(!ok);
+        assert!(!msg.is_empty());
     }
 
-    #[test]
-    fn mensaje_fallo_permiso_y_rc() {
-        // v2.0.x: el permiso denegado NUNCA se atribuye a falta de
-        // administrador; se reporta el motivo técnico real.
-        assert_eq!(
-            mensaje_fallo(1, "PERMISO", ""),
-            "Windows denegó la operación de Registro (permisos)"
-        );
-        assert_eq!(
-            mensaje_fallo(1, "PERMISO|", "Access is denied."),
-            "Windows denegó la operación de Registro: Access is denied."
-        );
-        let m = mensaje_fallo(1, "PERMISO|", "Cannot write to the registry key.");
-        assert!(!m.to_lowercase().contains("administrador"), "no debe afirmarse falta de admin: {m}");
-        assert_eq!(mensaje_fallo(7, "SIN_MARCADOR", ""), "PowerShell devolvió el código 7");
-        assert_eq!(mensaje_fallo(0, "FALLO|", "algo"), "algo");
-    }
-
-    // -- fix «FALLO | … | OK»: OK pelado, éxito vs. fallos -------------------
-
-    #[test]
-    fn marker_ps_reconoce_ok_pelado_y_distingue_fallos() {
-        // v2.0.x (bug «FALLO | tweak | OK»): los scripts de escritura/borrado
-        // emiten un «OK» PELADO (sin «|») y sus callers comparan
-        // `marcador == "OK"`; el parser debe reconocerlo como ÉXITO.
-        assert_eq!(marker_ps("OK", ""), ("OK".into(), "".into()));
-        assert_eq!(marker_ps("OK\r\n", ""), ("OK".into(), "".into()));
-        assert_eq!(marker_ps("  OK  ", ""), ("OK".into(), "".into()));
-        // stdout sucio: líneas/espacios inesperados ANTES o DESPUÉS del
-        // marcador no deben impedir su reconocimiento (búsqueda por línea,
-        // de atrás hacia delante, tras trim).
-        assert_eq!(
-            marker_ps("hive: HKEY_CURRENT_USER\r\nOK\r\n", ""),
-            ("OK".into(), "".into())
-        );
-        assert_eq!(
-            marker_ps("OK\r\nmas basura inesperada\r\n", ""),
-            ("OK".into(), "".into())
-        );
-        // «OK|json» (lectura de valor) NO se confunde con el OK pelado.
-        assert_eq!(
-            marker_ps("OK|{\"tipo\":\"REG_DWORD\",\"valor\":1}", ""),
-            ("OK|".into(), "{\"tipo\":\"REG_DWORD\",\"valor\":1}".into())
-        );
-        // Éxito frente a permisos y fallos reales del protocolo.
-        assert_eq!(
-            marker_ps("PERMISO|Access is denied.", ""),
-            ("PERMISO|".into(), "Access is denied.".into())
-        );
-        assert_eq!(marker_ps("PERMISO", ""), ("PERMISO".into(), "".into()));
-        assert_eq!(
-            marker_ps("FALLO|algo raro", ""),
-            ("FALLO|".into(), "algo raro".into())
-        );
-        assert_eq!(marker_ps("NOTFOUND", ""), ("NOTFOUND".into(), "".into()));
-        // Texto sucio que PARECE marcador no es éxito: «OKAY» y «ERROR|…»
-        // caen en SIN_MARCADOR (el fallo del protocolo es «FALLO|…»).
-        assert_eq!(marker_ps("OKAY", ""), ("SIN_MARCADOR".into(), "OKAY".into()));
-        assert_eq!(
-            marker_ps("ERROR|algo", ""),
-            ("SIN_MARCADOR".into(), "ERROR|algo".into())
-        );
-        // Marcador en stdout manda sobre stderr (rc≠0 con salida reconocible).
-        assert_eq!(marker_ps("OK", "aviso"), ("OK".into(), "".into()));
-        // Un OK pelado con detalle no es el protocolo: solo la línea exacta.
-        assert_eq!(
-            marker_ps("OK x", ""),
-            ("SIN_MARCADOR".into(), "OK x".into())
-        );
-    }
-
-    #[test]
-    fn scripts_reg_llevan_stop_y_out_null_en_new_item() {
-        // v2.0.x: TODOS los scripts del Registro arrancan con
-        // $ErrorActionPreference='Stop' y llevan el catch completo; el
-        // New-Item de creación de claves intermedias va con -Force y su
-        // objeto de clave descartado con «| Out-Null» para que stdout SOLO
-        // contenga el marcador (si no, marker_ps recibe stdout sucio).
-        let scripts: Vec<(&str, String)> = vec![
-            (
-                "leer",
-                script_reg_leer("HKCU:\\Software\\Prueba", "Valor"),
-            ),
-            ("existe", script_reg_existe("HKCU:\\Software\\Prueba")),
-            (
-                "escribir",
-                script_reg_escribir("HKCU:\\Software\\Prueba", "Valor", "([long]1)", "DWord"),
-            ),
-            ("borrar", script_reg_borrar("HKCU:\\Software\\Prueba", "Valor")),
-            ("clave_vacia", script_reg_clave_vacia("HKCU:\\Software\\Prueba")),
-            ("eliminar", script_reg_eliminar("HKCU:\\Software\\Prueba")),
-        ];
-        for (nombre, script) in &scripts {
-            assert!(
-                script.starts_with("$ErrorActionPreference='Stop';"),
-                "{nombre}: el script debe empezar con $ErrorActionPreference='Stop'"
-            );
-            assert!(
-                script.contains("catch [System.Management.Automation.ItemNotFoundException]"),
-                "{nombre}: falta el catch de NOTFOUND"
-            );
-            assert!(script.contains("'FALLO|'"), "{nombre}: falta el catch de FALLO|");
-            assert!(
-                !script.contains("{ruta}") && !script.contains("{nombre_ps}"),
-                "{nombre}: placeholders sin interpolar"
-            );
-            if script.contains("New-Item") {
-                assert!(
-                    script.contains("New-Item -Path 'HKCU:\\Software\\Prueba' -Force -ErrorAction Stop | Out-Null"),
-                    "{nombre}: New-Item debe llevar -Force, -ErrorAction Stop y | Out-Null"
-                );
-                assert!(
-                    !script.contains("$null = New-Item"),
-                    "{nombre}: New-Item no debe asignar a $null (usa | Out-Null)"
-                );
-            }
-        }
-        // Los scripts que emiten el marcador de escritura llevan «OK» pelado.
-        for nombre in ["escribir", "borrar", "clave_vacia", "eliminar", "existe"] {
-            let script = match nombre {
-                "escribir" => script_reg_escribir("HKCU:\\R", "V", "([long]1)", "DWord"),
-                "borrar" => script_reg_borrar("HKCU:\\R", "V"),
-                "clave_vacia" => script_reg_clave_vacia("HKCU:\\R"),
-                "eliminar" => script_reg_eliminar("HKCU:\\R"),
-                _ => script_reg_existe("HKCU:\\R"),
-            };
-            assert!(script.contains("'OK'"), "{nombre}: debe emitir el marcador 'OK'");
-        }
-    }
-
-    // -- prueba EN VIVO real (PowerShell + Registro HKCU) ---------------------
+    // -- prueba EN VIVO real (Win32 + Registro HKCU) -------------------------
 
     /// Aplicación + restauración REALES sobre un tweak HKCU seguro
     /// (`busqueda_web`), usando las funciones de producción (`toggle_tweak`,

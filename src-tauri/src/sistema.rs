@@ -198,67 +198,31 @@ fn guardar_respaldo_inicio(entradas: &[Value]) -> bool {
     escribir_json_atomico(&ruta_respaldos_startup(), &Value::Array(entradas.to_vec()))
 }
 
-/// Subclave PowerShell de una clave Run («HKCU:\Software\...\Run»).
-fn ps_ruta_clave(colmena: &str, subclave: &str) -> String {
-    format!("{colmena}:\\{subclave}")
-}
-
-/// Lee las entradas activas de inicio automático del Registro (nunca lanza):
-/// una sola llamada PowerShell con Get-Item/GetValueNames sobre las tres
+/// Lee las entradas activas de inicio automático del Registro (nunca lanza)
+/// de forma nativa vía `crate::win_reg::enumerar_valores` sobre las tres
 /// claves Run.
 fn listar_inicios_registro() -> Vec<Value> {
     let mut entradas = Vec::new();
-    let mut partes = Vec::new();
-    for (colmena, subclave, _) in INICIO_CLAVES {
-        partes.push(format!(
-            "@('{colmena}','{subclave}','{}')",
-            escapa_ps(&ps_ruta_clave(colmena, subclave))
-        ));
-    }
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue';$r=@();\
-         $claves=@({});\
-         foreach($c in $claves){{\
-           $k=Get-Item -Path $c[2] -ErrorAction SilentlyContinue;\
-           if(-not $k){{ continue }};\
-           foreach($n in @($k.GetValueNames())){{\
-             $nombre=[string]$n; if(-not $nombre.Trim()){{ continue }};\
-             $v=$k.GetValue($n);\
-             $kind=[string]$k.GetValueKind($n);\
-             $tipo= if($kind -eq 'String'){{'REG_SZ'}} elseif($kind -eq 'ExpandString'){{'REG_EXPAND_SZ'}} else {{'tipo_'+$kind}};\
-             $r+=[pscustomobject]@{{COLMENA=$c[0];SUBCLAVE=$c[1];NAME=$nombre;VALUE=[string]$v;TIPO=$tipo}}\
-           }}\
-         }};\
-         ConvertTo-Json -InputObject $r -Depth 2 -Compress",
-        partes.join(",")
-    );
-    let (_rc, out, _err) = ps_script(&script, Duration::from_secs(60));
-    let Some(datos) = extraer_json_lista(out.trim()) else {
-        return entradas;
-    };
-    for obj in a_lista(Some(&datos)) {
-        let colmena = obj.get("COLMENA").and_then(Value::as_str).unwrap_or("").to_string();
-        let subclave = obj.get("SUBCLAVE").and_then(Value::as_str).unwrap_or("").to_string();
-        let nombre = obj.get("NAME").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        if nombre.is_empty() {
-            continue;
+    for (colmena, subclave, requiere_admin) in INICIO_CLAVES {
+        for (nombre_raw, tipo, comando) in crate::win_reg::enumerar_valores(colmena, subclave) {
+            let nombre = nombre_raw.trim().to_string();
+            if nombre.is_empty() {
+                continue;
+            }
+            let id = id_entrada_inicio(&format!("{colmena}|{subclave}|{nombre}"));
+            entradas.push(json!({
+                "id": id,
+                "nombre": nombre,
+                "comando": comando,
+                "origen": "registro",
+                "colmena": colmena,
+                "subclave": subclave,
+                "tipo": tipo,
+                "estado": "activo",
+                "ambito": if colmena == "HKLM" { "Sistema" } else { "Usuario" },
+                "requiere_admin": requiere_admin,
+            }));
         }
-        let requiere_admin = INICIO_CLAVES
-            .iter()
-            .any(|(c, s, a)| *c == colmena && *s == subclave && *a);
-        let id = id_entrada_inicio(&format!("{colmena}|{subclave}|{nombre}"));
-        entradas.push(json!({
-            "id": id,
-            "nombre": nombre,
-            "comando": obj.get("VALUE").and_then(Value::as_str).unwrap_or(""),
-            "origen": "registro",
-            "colmena": colmena,
-            "subclave": subclave,
-            "tipo": obj.get("TIPO").and_then(Value::as_str).unwrap_or("REG_SZ"),
-            "estado": "activo",
-            "ambito": if colmena == "HKLM" { "Sistema" } else { "Usuario" },
-            "requiere_admin": requiere_admin,
-        }));
     }
     entradas
 }
@@ -1207,8 +1171,9 @@ fn mover_archivo(desde: &std::path::Path, hacia: &std::path::Path) -> std::io::R
     }
 }
 
-/// Elimina el valor de su clave Run (PowerShell). Devuelve (ok, detalle).
-/// Nunca lanza: los fallos de permiso se reportan con el mensaje exacto.
+/// Elimina el valor de su clave Run de forma nativa (`crate::win_reg`).
+/// Devuelve (ok, detalle). Nunca lanza: los fallos de permiso se reportan con
+/// el mensaje exacto.
 fn deshabilitar_valor_registro(entrada: &Value) -> (bool, String) {
     let colmena = entrada.get("colmena").and_then(Value::as_str).unwrap_or("HKCU");
     let subclave = entrada.get("subclave").and_then(Value::as_str).unwrap_or("");
@@ -1219,33 +1184,17 @@ fn deshabilitar_valor_registro(entrada: &Value) -> (bool, String) {
             format!("No se pudo abrir la clave de Registro {colmena}\\{subclave}"),
         );
     }
-    let script = format!(
-        "$ErrorActionPreference='Stop';\
-         try{{ Remove-ItemProperty -Path '{}' -Name '{}' -ErrorAction Stop; 'OK' }}\
-         catch{{ if($_.Exception -is [System.UnauthorizedAccessException] -or $_.Exception -is [System.Security.SecurityException]){{ 'PERMISO' }} else {{ 'FALLO: ' + $_.Exception.Message }} }}",
-        escapa_ps(&ps_ruta_clave(colmena, subclave)),
-        escapa_ps(nombre)
-    );
-    let (rc, out, err) = ps_script(&script, Duration::from_secs(60));
-    let texto = if rc == 0 { out } else { err };
-    let texto = texto.trim().to_string();
-    if texto == "OK" {
+    let (ok, err) = crate::win_reg::borrar_valor(colmena, subclave, nombre);
+    if ok {
         return (true, String::new());
     }
-    if texto == "PERMISO" {
+    if crate::win_reg::es_error_permiso(&err) {
         return (
             false,
             "Permiso denegado: se requieren privilegios de administrador para deshabilitar entradas del ámbito «Sistema» (HKLM)".to_string(),
         );
     }
-    let detalle = if texto.starts_with("FALLO: ") {
-        texto.trim_start_matches("FALLO: ").to_string()
-    } else if !texto.is_empty() {
-        texto
-    } else {
-        format!("No se pudo eliminar la entrada (código {rc})")
-    };
-    (false, format!("No se pudo eliminar la entrada: {detalle}"))
+    (false, format!("No se pudo eliminar la entrada: {err}"))
 }
 
 /// Deshabilita/habilita una tarea programada (Disable/Enable-ScheduledTask
@@ -1619,9 +1568,9 @@ pub fn toggle_inicio(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let tipo = match copia.get("tipo").and_then(Value::as_str).unwrap_or("") {
-        "REG_EXPAND_SZ" => "ExpandString",
-        _ => "String", // REG_SZ y cualquier otro: REG_SZ (flujo histórico)
+    let tipo_reg = match copia.get("tipo").and_then(Value::as_str).unwrap_or("") {
+        "REG_EXPAND_SZ" => "REG_EXPAND_SZ",
+        _ => "REG_SZ", // REG_SZ y cualquier otro: REG_SZ (flujo histórico)
     };
     if subclave.is_empty() {
         return (
@@ -1629,34 +1578,22 @@ pub fn toggle_inicio(
             format!("No se pudo abrir la clave de Registro {colmena}\\{subclave}"),
         );
     }
-    let script = format!(
-        "$ErrorActionPreference='Stop';\
-         try{{ New-ItemProperty -Path '{}' -Name '{}' -Value '{}' -PropertyType {} -ErrorAction Stop | Out-Null; 'OK' }}\
-         catch{{ if($_.Exception -is [System.UnauthorizedAccessException] -or $_.Exception -is [System.Security.SecurityException]){{ 'PERMISO' }} else {{ 'FALLO: ' + $_.Exception.Message }} }}",
-        escapa_ps(&ps_ruta_clave(&colmena, &subclave)),
-        escapa_ps(&nombre_val),
-        escapa_ps(&comando),
-        tipo
+    let (ok, err) = crate::win_reg::escribir_valor(
+        &colmena,
+        &subclave,
+        &nombre_val,
+        tipo_reg,
+        &Value::String(comando.clone()),
     );
-    let (rc, out, err) = ps_script(&script, Duration::from_secs(60));
-    let texto = if rc == 0 { out } else { err };
-    let texto = texto.trim().to_string();
-    if texto != "OK" {
-        if texto == "PERMISO" {
+    if !ok {
+        if crate::win_reg::es_error_permiso(&err) {
             return (
                 false,
                 "Permiso denegado: se requieren privilegios de administrador para habilitar entradas del ámbito «Sistema» (HKLM)"
                     .to_string(),
             );
         }
-        let detalle = if let Some(d) = texto.strip_prefix("FALLO: ") {
-            d.to_string()
-        } else if !texto.is_empty() {
-            texto
-        } else {
-            format!("No se pudo restaurar la entrada (código {rc})")
-        };
-        return (false, format!("No se pudo restaurar la entrada: {detalle}"));
+        return (false, format!("No se pudo restaurar la entrada: {err}"));
     }
 
     // Solo se quita del respaldo si la restauración en el Registro fue exitosa.
@@ -2455,14 +2392,34 @@ fn hilo_reparar_sistema() {
 
 /// Estado gaming de solo lectura (v2.0.x): Modo Juego (HKCU), HAGS (HKLM) y
 /// VBS/Core isolation (Win32_DeviceGuard). Nunca falla: cada badge tolera su
-/// propio «desconocido». Una sola llamada PowerShell con lectura de registro.
+/// propio «desconocido». Modo Juego y HAGS se leen de forma nativa vía
+/// `crate::win_reg::leer_valor`; PowerShell consulta solo `Win32_DeviceGuard`.
 fn estado_gaming() -> Value {
+    let mut hg = json!({ "estado": "desconocido", "valor": Value::Null });
+    if let (true, _, Some(val)) = crate::win_reg::leer_valor(
+        "HKCU",
+        "Software\\Microsoft\\GameBar",
+        "AutoGameModeEnabled",
+    ) {
+        if let Some(v) = val.as_i64() {
+            hg = json!({ "estado": if v != 0 { "activado" } else { "desactivado" }, "valor": v });
+        }
+    }
+
+    let mut hw = json!({ "estado": "desconocido", "valor": Value::Null });
+    if let (true, _, Some(val)) = crate::win_reg::leer_valor(
+        "HKLM",
+        "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+        "HwSchMode",
+    ) {
+        if let Some(v) = val.as_i64() {
+            // HwSchMode 2 = activado; 1 (o ausente en builds viejos) = desactivado.
+            hw = json!({ "estado": if v == 2 { "activado" } else { "desactivado" }, "valor": v });
+        }
+    }
+
     let script = "\
 $ErrorActionPreference='SilentlyContinue';\
-$p=Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\GameBar' -Name AutoGameModeEnabled;\
-if($null -ne $p){'hg=OK|'+$p.AutoGameModeEnabled}else{'hg=NOTFOUND'};\
-$q=Get-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers' -Name HwSchMode;\
-if($null -ne $q){'hw=OK|'+$q.HwSchMode}else{'hw=NOTFOUND'};\
 try{\
 $g=Get-CimInstance -Namespace 'root\\Microsoft\\Windows\\DeviceGuard' -ClassName Win32_DeviceGuard;\
 if($null -ne $g){\
@@ -2471,22 +2428,11 @@ $srv=($g.SecurityServicesRunning | ForEach-Object { [string]$_ }) -join ',';\
 }else{'vg=NOTFOUND'}\
 }catch{'vg=FALLO'}";
     let (rc, out, _err) = ps_script(script, Duration::from_secs(25));
-    let mut hg = json!({ "estado": "desconocido", "valor": Value::Null });
-    let mut hw = json!({ "estado": "desconocido", "valor": Value::Null });
     let mut vg = json!({ "estado": "desconocido", "valor": Value::Null, "servicios": Vec::<u32>::new() });
     if rc == 0 {
         for linea in out.lines() {
             let linea = linea.trim();
-            if let Some(resto) = linea.strip_prefix("hg=") {
-                if let Some(v) = resto.strip_prefix("OK|").and_then(|s| s.trim().parse::<i64>().ok()) {
-                    hg = json!({ "estado": if v != 0 { "activado" } else { "desactivado" }, "valor": v });
-                }
-            } else if let Some(resto) = linea.strip_prefix("hw=") {
-                if let Some(v) = resto.strip_prefix("OK|").and_then(|s| s.trim().parse::<i64>().ok()) {
-                    // HwSchMode 2 = activado; 1 (o ausente en builds viejos) = desactivado.
-                    hw = json!({ "estado": if v == 2 { "activado" } else { "desactivado" }, "valor": v });
-                }
-            } else if let Some(resto) = linea.strip_prefix("vg=") {
+            if let Some(resto) = linea.strip_prefix("vg=") {
                 if let Some(campo) = resto.strip_prefix("OK|") {
                     let partes: Vec<&str> = campo.split('|').collect();
                     let estado_num = partes.first().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(-1);
