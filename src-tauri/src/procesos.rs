@@ -10,11 +10,12 @@
 //!   mutex, primera muestra 0.0), agrupación por nombre y asistente RAM
 //!   («Preparar RAM para IA / Juego») que lee TODOS los procesos antes de
 //!   recortar por límite.
-//! * `terminar_proceso(pid, nombre)`: terminación con validaciones estrictas
-//!   (`PROCESOS_PROTEGIDOS`, pid <= 4, pid == pid propio, caracteres
-//!   prohibidos) y `taskkill` sin shell, con auditoría en `dstforge_log.txt`.
-//! * `listar_servicios_clave()`: servicios clave de Windows vía PowerShell
-//!   (`Get-Service`), igual que el ejecutor de Python.
+//! * `terminar_proceso(pid, nombre)`: terminación nativa Win32
+//!   (`OpenProcess(PROCESS_TERMINATE)` + `TerminateProcess` + Toolhelp32) con
+//!   validaciones estrictas (`PROCESOS_PROTEGIDOS`, pid <= 4, pid == pid propio,
+//!   caracteres prohibidos) y auditoría en `dstforge_log.txt`.
+//! * `listar_servicios_clave()`: servicios clave de Windows vía SCM nativo
+//!   (`win_scm.rs`).
 //!
 //! El contrato JSON es idéntico byte a byte a lo que consume `static/app.js`
 //! de AAL (DSTForge v1.7.0).
@@ -711,17 +712,17 @@ pub fn terminar_proceso(pid: Option<i64>, nombre: Option<&str>) -> Result<String
         }
     }
 
-    // ---- taskkill directo (sin shell), timeout 20 s --------------------------
+    // ---- terminación nativa Win32 (OpenProcess + TerminateProcess) ----------
     let (resultado, detalle_log) = if let Some(p) = pid {
         (
-            ejecutar_taskkill(&["/F", "/PID", &p.to_string()]),
-            format!("taskkill /F /PID {p}"),
+            terminar_por_pid(p as u32),
+            format!("TerminateProcess PID {p}"),
         )
     } else {
         let n = nombre.unwrap_or("");
         (
-            ejecutar_taskkill(&["/F", "/IM", n]),
-            format!("taskkill /F /IM {n}"),
+            terminar_por_nombre(n),
+            format!("TerminateProcess IM {n}"),
         )
     };
 
@@ -734,43 +735,184 @@ pub fn terminar_proceso(pid: Option<i64>, nombre: Option<&str>) -> Result<String
             )]);
             Ok("Proceso terminado correctamente".to_string())
         }
-        Err(detalle) => Err((500, false, detalle)),
+        Err(detalle) => Err((500, false, detalle.chars().take(240).collect())),
     }
 }
 
-/// Ejecuta `taskkill` sin shell con timeout de 20 s. Devuelve
-/// `Err(detalle[:240])` con stderr/stdout/código, igual que el contrato de
-/// Python (`detalle[:240]` recorta por caracteres).
-/// (v2.2 I1: el bucle de sondeo vive en `api_common::ejecutar_con_sondeo`.)
-fn ejecutar_taskkill(args: &[&str]) -> Result<(), String> {
-    use std::process::Command;
-
-    let mut cmd = Command::new("taskkill");
-    cmd.args(args);
-    let salida = crate::api_common::ejecutar_con_sondeo(&mut cmd, Duration::from_secs(20), None);
-
-    if let Some(e) = salida.fallo {
-        return Err(format!("No se pudo terminar el proceso: {e}"));
-    }
-    if salida.agotado {
-        return Err(
-            "No se pudo terminar el proceso: taskkill excedió el tiempo límite".to_string()
-        );
-    }
-    if salida.codigo == 0 {
-        return Ok(());
-    }
-    let texto = salida.stdout.trim().to_string();
-    let detalle_err = salida.stderr.trim().to_string();
-    let detalle = if !detalle_err.is_empty() {
-        detalle_err
-    } else if !texto.is_empty() {
-        texto
-    } else {
-        format!("taskkill devolvió el código {}", salida.codigo)
+/// Termina un proceso concreto por PID usando Win32 nativo:
+/// `OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE)` + `TerminateProcess`
+/// + `WaitForSingleObject(5000 ms)` con cierre RAII del `HANDLE`.
+#[cfg(windows)]
+fn terminar_por_pid(pid: u32) -> Result<(), String> {
+    use windows::Win32::Foundation::{
+        CloseHandle as WinCloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, HANDLE,
+        WIN32_ERROR,
     };
-    // Recorte a 240 CARACTERES (como detalle[:240] de Python).
-    Err(detalle.chars().take(240).collect())
+    use windows::Win32::System::Threading::{
+        OpenProcess as WinOpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        PROCESS_TERMINATE,
+    };
+
+    struct ProcHandle(HANDLE);
+    impl Drop for ProcHandle {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() {
+                unsafe {
+                    let _ = WinCloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    let handle = unsafe { WinOpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }
+        .map(ProcHandle)
+        .map_err(|e| match WIN32_ERROR::from_error(&e) {
+            Some(ERROR_ACCESS_DENIED) => {
+                "Permiso denegado (requiere administrador o proceso protegido)".to_string()
+            }
+            Some(ERROR_INVALID_PARAMETER) => "Proceso no encontrado".to_string(),
+            _ => format!("No se pudo abrir el proceso (PID {pid}): {e}")
+                .chars()
+                .take(240)
+                .collect(),
+        })?;
+
+    unsafe { TerminateProcess(handle.0, 1) }.map_err(|e| match WIN32_ERROR::from_error(&e) {
+        Some(ERROR_ACCESS_DENIED) => {
+            "Permiso denegado (requiere administrador o proceso protegido)".to_string()
+        }
+        _ => format!("No se pudo terminar el proceso (PID {pid}): {e}")
+            .chars()
+            .take(240)
+            .collect(),
+    })?;
+
+    unsafe {
+        let _ = WaitForSingleObject(handle.0, 5000);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn terminar_por_pid(_pid: u32) -> Result<(), String> {
+    Err("Terminación nativa de procesos no disponible en esta plataforma".to_string())
+}
+
+/// Recorre un snapshot Toolhelp32, recopila todos los PIDs cuya imagen coincida
+/// con `nombre` (case-insensitive, excluyendo `pid_propio`, `pid <= 4`,
+/// protegidos e hijos WebView2 propios) y los termina con [`terminar_por_pid`].
+fn terminar_por_nombre(nombre: &str) -> Result<(), String> {
+    let pid_propio = std::process::id();
+    let mut mapa: HashMap<u32, (String, u32)> = HashMap::new();
+
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot.is_null() || snapshot == usize::MAX as *mut c_void {
+            return Err("No se pudo enumerar los procesos en ejecución".to_string());
+        }
+        let mut entrada = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+        if Process32FirstW(snapshot, &mut entrada) != 0 {
+            loop {
+                let fin = entrada
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entrada.sz_exe_file.len());
+                let exe = String::from_utf16_lossy(&entrada.sz_exe_file[..fin]);
+                mapa.insert(
+                    entrada.th32_process_id,
+                    (exe, entrada.th32_parent_process_id),
+                );
+                if Process32NextW(snapshot, &mut entrada) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+    }
+
+    let pids: Vec<u32> = mapa
+        .iter()
+        .filter_map(|(&pid, (exe, _))| {
+            if pid <= 4 || pid == pid_propio {
+                return None;
+            }
+            if !exe.eq_ignore_ascii_case(nombre) {
+                return None;
+            }
+            if protegido_por_nombre(exe.trim()) {
+                return None;
+            }
+            if es_hijo_webview2_en_mapa(pid, pid_propio, &mapa) {
+                return None;
+            }
+            Some(pid)
+        })
+        .collect();
+
+    if pids.is_empty() {
+        return Err("No se encontró ningún proceso en ejecución con ese nombre".to_string());
+    }
+
+    let mut terminados = 0usize;
+    let mut primer_error: Option<String> = None;
+    for pid in pids {
+        match terminar_por_pid(pid) {
+            Ok(()) => terminados += 1,
+            Err(e) => {
+                if primer_error.is_none() {
+                    primer_error = Some(e);
+                }
+            }
+        }
+    }
+
+    if let Some(err) = primer_error {
+        if terminados == 0 || err != "Proceso no encontrado" {
+            return Err(err.chars().take(240).collect());
+        }
+    }
+    Ok(())
+}
+
+/// Comprueba sobre un mapa Toolhelp32 ya capturado si `pid_destino` es un
+/// subproceso `msedgewebview2.exe` descendiente de `pid_propio`.
+fn es_hijo_webview2_en_mapa(
+    pid_destino: u32,
+    pid_propio: u32,
+    mapa: &HashMap<u32, (String, u32)>,
+) -> bool {
+    let Some((nombre_destino, _)) = mapa.get(&pid_destino) else {
+        return false;
+    };
+    if !nombre_destino.eq_ignore_ascii_case("msedgewebview2.exe") {
+        return false;
+    }
+    let mut actual = pid_destino;
+    for _ in 0..32 {
+        let Some((_, padre)) = mapa.get(&actual) else {
+            return false;
+        };
+        if *padre == pid_propio {
+            return true;
+        }
+        if *padre == 0 || *padre == actual {
+            return false;
+        }
+        actual = *padre;
+    }
+    false
 }
 
 /// Nombre del proceso (imagen) de un pid vía Toolhelp32; `None` si no existe.
@@ -947,37 +1089,15 @@ fn tipo_inicio_raw(raw: &str) -> String {
     }
 }
 
-/// `listar_servicios_clave()`: consulta los 6 servicios en UNA sola llamada
-/// PowerShell (`Get-Service` con `[string]` explícito, como el script de
-/// Python). Devuelve (valor_json, admin). Nunca lanza.
+/// `listar_servicios_clave()`: consulta los 6 servicios clave vía Win32 SCM
+/// nativo (`win_scm::consultar_servicios`). Devuelve `(valor_json, admin)`.
+/// Nunca lanza.
 pub fn listar_servicios_clave() -> (Value, bool) {
     let admin = config::es_admin();
     let nombres: Vec<&str> = SERVICIOS_CLAVE.iter().map(|s| s.0).collect();
-    let lista = nombres
-        .iter()
-        .map(|n| format!("'{n}'"))
-        .collect::<Vec<_>>()
-        .join(",");
 
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue';\
-         $r=@();\
-         foreach($n in @({lista})){{\
-             $s=Get-Service -Name $n -ErrorAction SilentlyContinue;\
-             if($s){{\
-                 $o=[ordered]@{{}};\
-                 $o.Name=[string]$s.Name;\
-                 $o.DisplayName=[string]$s.DisplayName;\
-                 $o.Status=[string]$s.Status;\
-                 $o.StartType=[string]$s.StartType;\
-                 $r+=$o\
-             }}\
-         }};\
-         ConvertTo-Json -InputObject $r -Compress"
-    );
-
-    let texto = match api_common::ps_ejecutar(&script, Duration::from_secs(60)) {
-        Ok(t) => t.trim().to_string(),
+    let infos = match crate::win_scm::consultar_servicios(&nombres) {
+        Ok(v) => v,
         Err(e) => {
             return (
                 json!({
@@ -991,70 +1111,32 @@ pub fn listar_servicios_clave() -> (Value, bool) {
         }
     };
 
-    // Sin salida (ningún servicio encontrado): lista vacía pero ok.
-    if texto.is_empty() {
-        return (
-            json!({
-                "ok": true,
-                "admin": admin,
-                "servicios": [],
-                "error": null,
-            }),
-            admin,
-        );
-    }
-
-    let datos: Value = match serde_json::from_str(&texto) {
-        Ok(v) => v,
-        Err(e) => {
-            return (
-                json!({
-                    "ok": false,
-                    "admin": admin,
-                    "servicios": [],
-                    "error": format!("Error al consultar los servicios: {e}"),
-                }),
-                admin,
-            );
-        }
-    };
-
-    // Un solo servicio: objeto; varios: array (equivale a _a_lista).
-    let filas: Vec<Value> = match &datos {
-        Value::Array(arr) => arr.clone(),
-        Value::Object(_) => vec![datos.clone()],
-        _ => Vec::new(),
-    };
-
-    let mut servicios: Vec<Value> = Vec::new();
-    for svc in filas {
-        let nombre_raw = svc.get("Name").and_then(Value::as_str).unwrap_or("").trim();
+    let mut servicios: Vec<Value> = Vec::with_capacity(infos.len());
+    for svc in infos {
         let Some(&(nombre, etiqueta, reiniciable, nota)) = SERVICIOS_CLAVE
             .iter()
-            .find(|(n, _, _, _)| n.eq_ignore_ascii_case(nombre_raw))
+            .find(|(n, _, _, _)| n.eq_ignore_ascii_case(svc.nombre.trim()))
         else {
-            continue; // nombre desconocido: se ignora (como el continue de Python)
+            continue;
         };
-        let display_name = svc
-            .get("DisplayName")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(etiqueta);
-        let estado_raw = svc.get("Status").and_then(Value::as_str).unwrap_or("").trim();
-        let estado = estado_servicio_raw(estado_raw);
-        let inicio_raw = svc
-            .get("StartType")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let display_name = {
+            let trimmed = svc.display_name.trim();
+            if trimmed.is_empty() {
+                etiqueta
+            } else {
+                trimmed
+            }
+        };
+        let estado_num_str = svc.estado_num.to_string();
+        let estado = estado_servicio_raw(&estado_num_str);
+        let inicio_num_str = svc.tipo_inicio_num.to_string();
         servicios.push(json!({
             "nombre": nombre,
             "etiqueta": etiqueta,
             "descripcion": display_name,
             "estado": estado,
             "estado_es": estado_es(&estado),
-            "tipo_inicio": tipo_inicio_raw(inicio_raw),
+            "tipo_inicio": tipo_inicio_raw(&inicio_num_str),
             "reiniciable": reiniciable,
             "nota": nota,
         }));
@@ -1104,11 +1186,8 @@ pub fn reiniciar_servicio(nombre: &str, admin: bool) -> Result<String, (u16, Str
         return Err((403, "Se requieren privilegios de administrador".to_string()));
     }
 
-    let script = format!(
-        "$ErrorActionPreference='Stop';Restart-Service -Name '{nombre}' -Force -ErrorAction Stop"
-    );
-    match api_common::ps_ejecutar(&script, Duration::from_secs(60)) {
-        Ok(_) => {
+    match crate::win_scm::reiniciar_servicio(nombre, Duration::from_secs(60)) {
+        Ok(()) => {
             // Auditar la acción, mismo formato que Python.
             api_common::escribir_log(&[format!(
                 "[{}] SERVICIO | Restart-Service {nombre} | ok=True",

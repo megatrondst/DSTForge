@@ -227,43 +227,97 @@ fn listar_inicios_registro() -> Vec<Value> {
     entradas
 }
 
-/// Resuelve los destinos de archivos .lnk con una sola llamada a PowerShell
-/// (COM WScript.Shell). Ante cualquier fallo devuelve el mapa vacío: el
-/// comando mostrado pasa a ser la ruta propia del .lnk. Nunca lanza.
+/// Resuelve los destinos de archivos `.lnk` mediante COM nativo (`IShellLinkW`
+/// + `IPersistFile`). Ante cualquier fallo en un `.lnk` concreto lo omite sin
+/// fallar ni entrar en pánico: el comando mostrado pasa a ser la ruta propia
+/// del `.lnk`. Nunca lanza.
 fn resolver_objetivos_lnk(rutas: &[String]) -> std::collections::HashMap<String, String> {
     let mut mapa = std::collections::HashMap::new();
-    let lnks: Vec<String> = rutas
+    let lnks: Vec<&String> = rutas
         .iter()
         .filter(|r| r.to_lowercase().ends_with(".lnk"))
-        .cloned()
         .collect();
     if lnks.is_empty() {
         return mapa;
     }
-    let partes: Vec<String> = lnks
-        .iter()
-        .map(|p| format!("'{}'", escapa_ps(p)))
-        .collect();
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue';$r=@{{}};\
-         $sh=New-Object -ComObject WScript.Shell;\
-         foreach($p in @({})){{\
-           try{{ $sc=$sh.CreateShortcut([string]$p);\
-             if($sc.TargetPath){{ $v=[string]$sc.TargetPath;\
-               $a=[string]$sc.Arguments; if($a){{ $v=$v+' '+$a }};\
-               $r[[string]$p]=$v }} }}catch{{}} }};\
-         if($r.Count -gt 0){{ $r | ConvertTo-Json -Compress }}",
-        partes.join(",")
-    );
-    let (_rc, out, _err) = ps_script(&script, Duration::from_secs(60));
-    if out.trim().is_empty() {
-        return mapa;
-    }
-    if let Some(Value::Object(obj)) = extraer_json_lista(out.trim()) {
-        for (k, v) in obj {
-            mapa.insert(k, v.as_str().unwrap_or_default().to_string());
+
+    #[cfg(windows)]
+    {
+        use windows::core::{Interface, PCWSTR};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED, STGM_READ,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
+
+        // Guard RAII: solo llama a CoUninitialize si CoInitializeEx devolvió
+        // S_OK o S_FALSE (`is_ok()`), nunca ante RPC_E_CHANGED_MODE.
+        struct ComGuard(bool);
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    unsafe {
+                        CoUninitialize();
+                    }
+                }
+            }
+        }
+
+        let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok());
+
+        for ruta in lnks {
+            let Ok(link): Result<IShellLinkW, _> =
+                (unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) })
+            else {
+                continue;
+            };
+            let Ok(persist): Result<IPersistFile, _> = link.cast() else {
+                continue;
+            };
+            let ruta_w: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
+            if unsafe { persist.Load(PCWSTR::from_raw(ruta_w.as_ptr()), STGM_READ) }.is_err() {
+                continue;
+            }
+
+            let mut target_buf = [0u16; 1024];
+            if unsafe { link.GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32) }
+                .is_err()
+            {
+                continue;
+            }
+            let target_len = target_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(target_buf.len());
+            let target = String::from_utf16_lossy(&target_buf[..target_len])
+                .trim()
+                .to_string();
+            if target.is_empty() {
+                continue;
+            }
+
+            let mut args_buf = [0u16; 1024];
+            let args = if unsafe { link.GetArguments(&mut args_buf) }.is_ok() {
+                let args_len = args_buf
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(args_buf.len());
+                String::from_utf16_lossy(&args_buf[..args_len])
+                    .trim()
+                    .to_string()
+            } else {
+                String::new()
+            };
+
+            let valor = if args.is_empty() {
+                target
+            } else {
+                format!("{target} {args}")
+            };
+            mapa.insert(ruta.clone(), valor);
         }
     }
+
     mapa
 }
 
@@ -1978,8 +2032,8 @@ fn reiniciar_explorer() -> Value {
     })
 }
 
-/// Reinicia el servicio «Audio de Windows» (Audiosrv) vía PowerShell.
-/// Reiniciar Audiosrv con -Force también reinicia sus dependientes.
+/// Reinicia el servicio «Audio de Windows» (Audiosrv) vía Win32 SCM nativo.
+/// También detiene y vuelve a levantar sus servicios dependientes activos.
 /// Requiere administrador.
 fn reiniciar_audio() -> Value {
     if !config::es_admin() {
@@ -1991,19 +2045,7 @@ fn reiniciar_audio() -> Value {
             "detalle": "",
         });
     }
-    let script = "$ErrorActionPreference='Stop';Restart-Service -Name Audiosrv -Force | Out-Null";
-    let (rc, out, err) = ps_script(script, Duration::from_secs(60));
-    if rc != 0 {
-        let detalle: String = [err.trim(), out.trim()]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .unwrap_or("")
-            .to_string();
-        let detalle = if detalle.is_empty() {
-            format!("PowerShell devolvió el código {rc}")
-        } else {
-            detalle
-        };
+    if let Err(detalle) = crate::win_scm::reiniciar_servicio("Audiosrv", Duration::from_secs(60)) {
         // v2.2 lote 7: código estructurado (`be_audio_reinicio_fallido`).
         return json!({
             "ok": false,
@@ -2098,32 +2140,29 @@ fn fallo_reinicio_wu<T>(resultado: &ResultadoWu<T>) -> bool {
 
 pub(crate) fn purgar_wu_con_servicio<T>(purgar: impl FnOnce() -> T) -> ResultadoWu<T> {
     const SERVICIO: &str = "wuauserv";
-    // Si el servicio ya estaba detenido, `net stop` falla con rc=2: no es fatal.
-    // v2.1 (I11): rc=2 = «ya detenido» → se audita como ÉXITO.
-    let rc_stop = crate::red::ejecutar_proceso_publico(
-        "net",
-        &["stop", SERVICIO],
-        Duration::from_secs(60),
-    )
-    .0;
+    // Contrato compatible con `net stop`: 0 = detenido ahora, 2 = ya estaba
+    // detenido (éxito), 1 = error.
+    let rc_stop = match crate::win_scm::detener_servicio(SERVICIO, Duration::from_secs(60)) {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    };
     let estado_stop = if rc_stop == 2 {
         format!("rc={rc_stop} (ya detenido: éxito)")
     } else {
         format!("rc={rc_stop}")
     };
     api_common::escribir_log(&[format!(
-        "[{}] WU | net stop {SERVICIO} | {estado_stop}",
+        "[{}] WU | scm stop {SERVICIO} | {estado_stop}",
         api_common::marca_local()
     )]);
     let resultado = purgar();
-    let rc_start = crate::red::ejecutar_proceso_publico(
-        "net",
-        &["start", SERVICIO],
-        Duration::from_secs(60),
-    )
-    .0;
+    let rc_start = match crate::win_scm::iniciar_servicio(SERVICIO, Duration::from_secs(60)) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    };
     api_common::escribir_log(&[format!(
-        "[{}] WU | net start {SERVICIO} | rc={rc_start}",
+        "[{}] WU | scm start {SERVICIO} | rc={rc_start}",
         api_common::marca_local()
     )]);
     ResultadoWu {
@@ -3059,5 +3098,12 @@ mod pruebas {
             con_editor >= 1,
             "al menos un candidato debe tener firma incrustada con editor"
         );
+    }
+
+    #[test]
+    fn resolver_objetivos_lnk_vacio_e_inexistente() {
+        assert!(resolver_objetivos_lnk(&[]).is_empty());
+        let inexistente = vec!["C:\\ruta\\que\\no\\existe_dstforge_lote2.lnk".to_string()];
+        assert!(resolver_objetivos_lnk(&inexistente).is_empty());
     }
 }

@@ -44,6 +44,7 @@ mod tareas;
 mod ui_prefs;
 mod versiones;
 mod win_reg;
+mod win_scm;
 mod winsat;
 
 use std::sync::Mutex;

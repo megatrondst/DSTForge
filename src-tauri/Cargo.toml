@@ -65,6 +65,9 @@ windows = { version = "0.58", features = [
     "Win32_Security_WinTrust",
     "Win32_Security_Cryptography",
     "Win32_Security_Cryptography_Catalog",
+    # v2.3.0 lote 2: servicios nativos (SCM) y terminación nativa de procesos.
+    "Win32_System_Services",
+    "Win32_System_Threading",
 ] }
 
 [profile.release]
