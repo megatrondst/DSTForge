@@ -52,6 +52,11 @@ use crate::scan::{EstadoEscaneo, Lanzar};
 pub const INDEX_HTML: &str = include_str!("../../assets/templates/index.html");
 /// Frontend JavaScript (sin cambios respecto a DSTForge v1.7.0).
 pub const APP_JS: &str = include_str!("../../assets/static/app.js");
+/// Diccionarios de traducciones (v2.2 lote 6a): extraídos de `app.js` a JSON
+/// y embebidos aquí. Se sirven como `/static/i18n.js` (script síncrono previo
+/// a `app.js`, que consume `globalThis.I18N`) — cero carreras y cero FOUT.
+pub const I18N_ES_JSON: &str = include_str!("../../assets/static/i18n/es.json");
+pub const I18N_EN_JSON: &str = include_str!("../../assets/static/i18n/en.json");
 /// Hoja de estilos (fondo transparente para el Acrylic real de Windows 11).
 pub const STYLE_CSS: &str = include_str!("../../assets/static/style.css");
 /// Icono de la app (favicon + bandeja).
@@ -460,8 +465,9 @@ async fn favicon() -> Response {
 }
 
 /// `GET /static/*`: recursos estáticos embebidos. Solo se resuelven los
-/// nombres conocidos (style.css, app.js, dstforge.ico, dstforge_logo.png);
-/// cualquier otra ruta devuelve 404 — sin path traversal posible.
+/// nombres conocidos (style.css, app.js, i18n.js, dstforge.ico,
+/// dstforge_logo.png); cualquier otra ruta devuelve 404 — sin path traversal
+/// posible.
 async fn recurso_estatico(
     State(estado): State<Arc<EstadoServidor>>,
     axum::extract::Path(recurso): axum::extract::Path<String>,
@@ -475,6 +481,13 @@ async fn recurso_estatico(
     let (tipo, datos): (&str, Vec<u8>) = match nombre {
         "style.css" => ("text/css; charset=utf-8", STYLE_CSS.as_bytes().to_vec()),
         "app.js" => ("application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()),
+        // v2.2 lote 6a: diccionarios I18N embebidos servidos como script
+        // síncrono que define `window.I18N` antes de que cargue `app.js`.
+        "i18n.js" => (
+            "application/javascript; charset=utf-8",
+            format!("window.I18N={{\"es\":{I18N_ES_JSON},\"en\":{I18N_EN_JSON}}};")
+                .into_bytes(),
+        ),
         "dstforge.ico" => ("image/x-icon", DSTFORGE_ICO.to_vec()),
         "dstforge_logo.png" => ("image/png", DSTFORGE_LOGO_PNG.to_vec()),
         _ => {
@@ -2110,6 +2123,115 @@ mod pruebas {
                 "POST {ruta} con Origin externo debe llevar codigo=origen_bloqueado"
             );
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // v2.2 lote 6a: paridad y forma de los diccionarios I18N embebidos.
+    // -------------------------------------------------------------------------
+
+    use serde::Deserialize as _;
+
+    /// Parsea un JSON `{String: String}` plano conservando TODAS las claves:
+    /// un `serde_json::Value` o un `HashMap` silenciarían claves duplicadas,
+    /// así que se usa un `Visitor` propio que acumula cada entrada del mapa.
+    struct DiccionarioPlano(Vec<(String, String)>);
+
+    impl<'de> serde::Deserialize<'de> for DiccionarioPlano {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct Visitante;
+            impl<'de> serde::de::Visitor<'de> for Visitante {
+                type Value = DiccionarioPlano;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("objeto plano de claves String con valores String")
+                }
+                fn visit_map<A>(self, mut mapa: A) -> Result<Self::Value, A::Error>
+                where
+                    A: serde::de::MapAccess<'de>,
+                {
+                    let mut entradas = Vec::new();
+                    while let Some(par) = mapa.next_entry::<String, String>()? {
+                        entradas.push(par);
+                    }
+                    Ok(DiccionarioPlano(entradas))
+                }
+            }
+            deserializer.deserialize_map(Visitante)
+        }
+    }
+
+    /// Valida un diccionario: forma plano String->String, 0 duplicados y
+    /// exactamente 1047 claves (ninguna perdida en la extracción del lote 6a).
+    fn validar_diccionario(ruta: &str, json: &str) -> std::collections::HashSet<String> {
+        let dic = DiccionarioPlano::deserialize(&mut serde_json::Deserializer::from_str(json))
+            .unwrap_or_else(|e| panic!("{ruta}: JSON inválido o no plano String->String: {e}"));
+        let mut vistos = std::collections::HashSet::new();
+        let mut duplicadas: Vec<&str> = Vec::new();
+        for (clave, _) in &dic.0 {
+            if !vistos.insert(clave.as_str()) {
+                duplicadas.push(clave);
+            }
+        }
+        assert!(
+            duplicadas.is_empty(),
+            "{ruta} tiene claves duplicadas: {duplicadas:?}"
+        );
+        assert_eq!(
+            dic.0.len(),
+            1047,
+            "{ruta} debe tener 1047 claves (tiene {})",
+            dic.0.len()
+        );
+        vistos.into_iter().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn i18n_es_y_en_son_planos_paritos_y_completos() {
+        let es = validar_diccionario("es.json", I18N_ES_JSON);
+        let en = validar_diccionario("en.json", I18N_EN_JSON);
+        let solo_es: Vec<&String> = es.difference(&en).collect();
+        let solo_en: Vec<&String> = en.difference(&es).collect();
+        assert!(
+            solo_es.is_empty() && solo_en.is_empty(),
+            "paridad ES/EN rota — solo en ES: {solo_es:?}; solo en EN: {solo_en:?}"
+        );
+    }
+
+    #[test]
+    fn index_html_carga_i18n_js_antes_de_app_js() {
+        let i18n = INDEX_HTML
+            .find("<script src=\"/static/i18n.js\"></script>")
+            .expect("index.html debe cargar /static/i18n.js");
+        let app = INDEX_HTML
+            .find("<script src=\"/static/app.js\"></script>")
+            .expect("index.html debe cargar /static/app.js");
+        assert!(
+            i18n < app,
+            "/static/i18n.js debe cargar ANTES de /static/app.js (sin carreras)"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn i18n_js_sirve_diccionarios_completos() {
+        let puerto = arrancar_servidor("token-i18n").await;
+        let (codigo, cuerpo) = get(puerto, "/static/i18n.js").await;
+        assert_eq!(codigo, 200, "GET /static/i18n.js debe responder 200");
+        assert!(
+            cuerpo.contains("window.I18N="),
+            "/static/i18n.js debe definir window.I18N"
+        );
+        assert!(cuerpo.contains("\"es\":{") && cuerpo.contains("\"en\":{"));
+        for clave in ["modo_normal", "perfil_err"] {
+            assert!(cuerpo.contains(clave), "/static/i18n.js debe incluir {clave}");
+        }
+        // Paridad real servida: extraer el objeto y validar ambos idiomas.
+        let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
+        let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
+            .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1047));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1047));
     }
 }
 
