@@ -43,6 +43,7 @@ mod sistema;
 mod tareas;
 mod ui_prefs;
 mod versiones;
+mod win_http;
 mod win_net;
 mod win_reg;
 mod win_scm;

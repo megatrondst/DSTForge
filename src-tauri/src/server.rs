@@ -407,6 +407,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             post(versiones::api_comprobar_actualizacion),
         )
         .route("/api/app/abrir_release", post(versiones::api_abrir_release))
+        .route(
+            "/api/app/aplicar_actualizacion",
+            post(versiones::api_aplicar_actualizacion),
+        )
         // v2.2 lote 7: 404 estructurado para rutas no declaradas (antes el
         // 404 genérico de axum, sin JSON): código + parámetro i18n.
         .fallback(fallback_404)
@@ -2105,6 +2109,21 @@ mod pruebas {
             assert_eq!(codigo, 400, "URL ajena debe dar 400: {url}");
         }
 
+        // aplicar_actualizacion: gate CSRF (403 sin token) y 400 con token si
+        // no hay ninguna actualización verificada previamente (sin red).
+        let (codigo, cuerpo) =
+            post(puerto, "/api/app/aplicar_actualizacion", "malo", "{}").await;
+        assert_eq!(codigo, 403, "aplicar_actualizacion sin token → 403");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "token_invalido");
+
+        let (codigo, _) =
+            post(puerto, "/api/app/aplicar_actualizacion", TOKEN, "{}").await;
+        assert_eq!(
+            codigo, 400,
+            "aplicar_actualizacion sin candidato verificado → 400"
+        );
+
         // La allowlist pura coincide con la del backend de validación.
         assert!(versiones::url_release_valida(
             "https://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"
@@ -2263,8 +2282,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1103,
-            "{ruta} debe tener 1103 claves (tiene {})",
+            1110,
+            "{ruta} debe tener 1110 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2351,8 +2370,8 @@ mod pruebas {
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
         let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
             .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1103));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1103));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1110));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1110));
     }
 
     /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta

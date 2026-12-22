@@ -489,35 +489,42 @@ fn estado_amdnr() -> Value {
 ///     la descarga no se bloquea pero el mensaje documenta que es un
 ///     binario de terceros de GitHub sin verificación de firma.
 fn amdnr_descargar_bloqueante() -> Result<String, String> {
+    const HOSTS_GITHUB: &[&str] = &[
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "raw.githubusercontent.com",
+    ];
     (|| {
-        // 1) JSON de la última release (PowerShell con User-Agent propio).
-        let script_api = format!(
-            "$ErrorActionPreference='Stop';\
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
-$r=Invoke-RestMethod -Uri '{AMDNR_REPO_API}' -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 60;\
-$r | ConvertTo-Json -Depth 8 -Compress"
-        );
-        let (rc, out, err) = sistema::ps_script(&script_api, Duration::from_secs(90));
-        if rc != 0 || out.trim().is_empty() {
-            let detalle: String = if !err.trim().is_empty() { err } else { out }.trim().chars().take(200).collect();
-            if detalle.contains("403") || detalle.contains("rate limit") {
-                return Err(
-                    "GitHub está limitando las peticiones desde esta red (403). Espera un minuto \
+        // 1) JSON de la última release vía WinHTTP nativo (sin PowerShell).
+        let out = crate::win_http::get_texto(
+            AMDNR_REPO_API,
+            AMDNR_UA,
+            Some("application/vnd.github+json"),
+            &["api.github.com"],
+            30_000,
+            1024 * 1024,
+        )
+        .map_err(|err| {
+            let detalle: String = err.trim().chars().take(200).collect();
+            if detalle.contains("403") || detalle.to_ascii_lowercase().contains("rate limit") {
+                "GitHub está limitando las peticiones desde esta red (403). Espera un minuto \
 e inténtalo de nuevo, o descarga el instalador desde la página de releases."
-                        .to_string(),
-                );
-            }
-            return Err(format!(
-                "No se pudo consultar la última versión de AMDNR ({rc}). \
+                    .to_string()
+            } else {
+                format!(
+                    "No se pudo consultar la última versión de AMDNR ({detalle}). \
 Descárgala manualmente desde la página de releases."
-            ));
-        }
+                )
+            }
+        })?;
         let release: Value = serde_json::from_str(out.trim())
             .map_err(|_| "La respuesta de GitHub no es un JSON válido.".to_string())?;
         // 2) Selección del asset .exe con validación de dominio.
         let url = elegir_asset_amdnr(&release).ok_or_else(|| {
             "La última release de AMDNR no incluye un .exe descargable desde un dominio \
-oficial de GitHub. Descárgalo manualmente desde la página de releases.".to_string()
+oficial de GitHub. Descárgalo manualmente desde la página de releases."
+                .to_string()
         })?;
         // 3) Descarga a %TEMP% con nombre temporal ÚNICO (IMP-03): pid +
         // nanosegundos del reloj + contador atómico, para que dos invocaciones
@@ -534,42 +541,26 @@ oficial de GitHub. Descárgalo manualmente desde la página de releases.".to_str
             nanos,
             ctr
         ));
-        let tmp_ps = sistema::escapa_ps(&tmp.to_string_lossy());
-        let url_ps = sistema::escapa_ps(&url);
-        // IMP-03: `-MaximumRedirection 0` + allowlist del host de `Location`
-        // ejecutada EN PowerShell (HTTPS obligatorio, máx. 3 saltos): nunca se
-        // sigue un redirect fuera de los dominios oficiales de GitHub.
-        let script_dl = format!(
-            "$ErrorActionPreference='Stop';\
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
-$allowed=@('github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','raw.githubusercontent.com');\
-$url='{url_ps}';\
-$ok=$false;\
-for($i=0;$i -lt 4;$i++){{\
-try{{\
-Invoke-WebRequest -Uri $url -OutFile '{tmp_ps}' -UseBasicParsing -MaximumRedirection 0 -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 600 | Out-Null;\
-$ok=$true;\
-break;\
-}}catch{{\
-$resp=$null;\
-if($_.Exception -and $_.Exception.PSObject.Properties['Response']){{$resp=$_.Exception.Response}};\
-$code=0;$loc='';\
-if($resp){{$code=[int]$resp.StatusCode;$loc=[string]$resp.Headers['Location']}};\
-if(($code -in @(301,302,303,307,308)) -and $loc){{\
-$u=[Uri]::new([Uri]$url,$loc);\
-if(($u.Scheme -eq 'https') -and ($allowed -contains $u.Host)){{$url=$u.AbsoluteUri}}\
-else{{throw \"Redirect fuera de la allowlist: $loc\"}};\
-}}else{{throw}};\
-}}\
-}};\
-if($ok -and (Test-Path '{tmp_ps}') -and ((Get-Item '{tmp_ps}').Length -gt 1024)){{'OK'}}else{{'FALLO'}}"
-        );
-        let (rc, out, _err) = sistema::ps_script(&script_dl, Duration::from_secs(660));
-        if rc != 0 || !out.contains("OK") {
+        let (bytes, sha256_real) = crate::win_http::descargar_archivo_con_sha256(
+            &url,
+            &tmp,
+            AMDNR_UA,
+            HOSTS_GITHUB,
+            600_000,
+            250 * 1024 * 1024,
+        )
+        .map_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+            "La descarga de AMDNR falló o se agotó el tiempo de espera (600 s). \
+Descárgalo manualmente desde la página de releases."
+                .to_string()
+        })?;
+        if bytes <= 1024 {
             let _ = std::fs::remove_file(&tmp);
             return Err(
                 "La descarga de AMDNR falló o se agotó el tiempo de espera (600 s). \
-Descárgalo manualmente desde la página de releases.".to_string(),
+Descárgalo manualmente desde la página de releases."
+                    .to_string(),
             );
         }
         // 3b) IMP-03: verificación SHA-256 OPCIONAL. Si el release incluye
@@ -586,35 +577,45 @@ Descárgalo manualmente desde la página de releases.".to_string(),
                 .next()
                 .unwrap_or("")
                 .to_string();
-            let nombre_ps = sistema::escapa_ps(&nombre_exe);
-            let url_ck_ps = sistema::escapa_ps(&url_ck);
-            let ck_tmp = std::env::temp_dir().join(format!(
-                "dstforge-amdnr-ck-{}-{}.txt",
-                std::process::id(),
-                nanos
-            ));
-            let ck_ps = sistema::escapa_ps(&ck_tmp.to_string_lossy());
-            let script_ck = format!(
-                "$ErrorActionPreference='Stop';\
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
-Invoke-WebRequest -Uri '{url_ck_ps}' -OutFile '{ck_ps}' -UseBasicParsing -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 60 | Out-Null;\
-$linea=Select-String -Path '{ck_ps}' -Pattern ([regex]::Escape('{nombre_ps}')) | Select-Object -First 1;\
-if(-not $linea){{throw 'Checksum ausente'}};\
-$esperado=((($linea.Line -split '\\s+')[0]).Trim()).ToUpper();\
-$h=((Get-FileHash -Algorithm SHA256 -Path '{tmp_ps}').Hash).ToUpper();\
-if($esperado -eq $h){{'OK'}}else{{'MISMATCH'}}"
-            );
-            let (rc_ck, out_ck, _err_ck) = sistema::ps_script(&script_ck, Duration::from_secs(120));
-            let _ = std::fs::remove_file(&ck_tmp);
-            if rc_ck != 0 || !out_ck.contains("OK") {
+            let ck_texto = crate::win_http::get_texto(
+                &url_ck,
+                AMDNR_UA,
+                None,
+                HOSTS_GITHUB,
+                60_000,
+                512 * 1024,
+            )
+            .map_err(|_| {
                 let _ = std::fs::remove_file(&tmp);
-                return Err(
-                    "El SHA-256 del .exe no coincide con checksums.txt del release. \
+                "El SHA-256 del .exe no coincide con checksums.txt del release. \
 Descarga descartada; inténtalo de nuevo o descárgalo manualmente desde la \
-página de releases.".to_string(),
-                );
+página de releases."
+                    .to_string()
+            })?;
+            let esperado = ck_texto
+                .lines()
+                .find(|linea| {
+                    !nombre_exe.is_empty()
+                        && linea
+                            .to_ascii_lowercase()
+                            .contains(&nombre_exe.to_ascii_lowercase())
+                })
+                .and_then(|linea| linea.split_whitespace().next())
+                .map(str::trim);
+            match esperado {
+                Some(h) if h.eq_ignore_ascii_case(&sha256_real) => {
+                    sha_verificado = true;
+                }
+                _ => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(
+                        "El SHA-256 del .exe no coincide con checksums.txt del release. \
+Descarga descartada; inténtalo de nuevo o descárgalo manualmente desde la \
+página de releases."
+                            .to_string(),
+                    );
+                }
             }
-            sha_verificado = true;
         }
         // 4) Movimiento a la RAÍZ de Descargas (rename o copia). v2.0.x
         // STRICT: el .exe queda en <Descargas>\AMDNR-Launcher.exe, sin
@@ -642,7 +643,8 @@ página de releases.".to_string(),
             "SHA-256 verificado con checksums.txt del release.".to_string()
         } else {
             "Sin checksums.txt en el release: binario de terceros descargado \
-de GitHub sin verificación de firma.".to_string()
+de GitHub sin verificación de firma."
+                .to_string()
         };
         Ok(format!(
             "AMDNR Launcher instalado en {} ({aviso_checksum})",

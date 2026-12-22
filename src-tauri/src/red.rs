@@ -629,19 +629,36 @@ pub async fn api_puertos() -> axum::response::Response {
 /// HTTP y el reporte de diagnóstico). Síncrono y a prueba de fallos: ante
 /// cualquier problema devuelve `{ok:false, ip:null, error}` (nunca lanza).
 pub fn obtener_ip_publica() -> Value {
-    let script = "$ErrorActionPreference='Stop'; try { $r=Invoke-RestMethod -Uri 'https://api.ipify.org?format=json' -TimeoutSec 3; $r.ip } catch { throw $_ }";
-    let (rc, out, err) = ps_proceso(script, Duration::from_secs(8));
-    if rc == 0 {
-        let ip = out.trim().to_string();
-        if api_common::es_ipv4(&ip) {
-            json!({ "ok": true, "ip": ip })
-        } else {
-            json!({ "ok": false, "ip": null, "error": format!("Respuesta inesperada de ipify: {ip}") })
+    let ua = format!("DSTForge/{}", crate::config::APP_VERSION);
+    match crate::win_http::get_texto(
+        "https://api.ipify.org?format=json",
+        &ua,
+        Some("application/json"),
+        &["api.ipify.org"],
+        4_000,
+        4 * 1024,
+    ) {
+        Ok(cuerpo) => {
+            let ip = serde_json::from_str::<Value>(&cuerpo)
+                .ok()
+                .and_then(|v| v.get("ip").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if api_common::es_ipv4(&ip) {
+                json!({ "ok": true, "ip": ip })
+            } else {
+                json!({ "ok": false, "ip": null, "error": format!("Respuesta inesperada de ipify: {ip}") })
+            }
         }
-    } else if !err.trim().is_empty() {
-        json!({ "ok": false, "ip": null, "error": err.trim().to_string() })
-    } else {
-        json!({ "ok": false, "ip": null, "error": "No se pudo obtener la IP pública" })
+        Err(err) => {
+            let msg = err.trim();
+            if !msg.is_empty() {
+                json!({ "ok": false, "ip": null, "error": msg.to_string() })
+            } else {
+                json!({ "ok": false, "ip": null, "error": "No se pudo obtener la IP pública" })
+            }
+        }
     }
 }
 

@@ -72,6 +72,8 @@ windows = { version = "0.58", features = [
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
+    # v2.3.0 lote 4: cliente HTTPS nativo WinHTTP (sin curl.exe ni PowerShell).
+    "Win32_Networking_WinHttp",
 ] }
 
 [profile.release]

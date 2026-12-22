@@ -6072,7 +6072,7 @@ async function aplicarImport(){
 // «Abrir el Release» pasa por POST /api/app/abrir_release, que vuelve a
 // validar la URL contra https://github.com/megatrondst/DSTForge/ antes de
 // abrirla en el navegador predeterminado.
-const VERSIONES={estado:null,ocupado:false,msgAbrir:null};
+const VERSIONES={estado:null,ocupado:false,msgAbrir:null,actualizando:false,msgActualizar:null};
 /// Versión de la app: se lee de /api/info (ya consultado al arrancar).
 function versionActualApp(){
   const v=SISTEMA&&SISTEMA.info?SISTEMA.info.version:null;
@@ -6086,8 +6086,8 @@ function fmtPublicado(iso){
   try{ return d.toLocaleString(LOC_IDIOMA()); }catch(e){ return d.toLocaleString(); }
 }
 async function comprobarActualizaciones(btn){
-  if(VERSIONES.ocupado)return;
-  VERSIONES.ocupado=true; VERSIONES.msgAbrir=null;
+  if(VERSIONES.ocupado||VERSIONES.actualizando)return;
+  VERSIONES.ocupado=true; VERSIONES.msgAbrir=null; VERSIONES.msgActualizar=null;
   try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
   try{
     const r=await api("/api/app/comprobar_actualizacion",{});
@@ -6107,6 +6107,26 @@ async function abrirRelease(url){
     if(!(r&&r.ok))VERSIONES.msgAbrir="\u26a0 "+TR("about_abrir_err")+((r&&r.error)||"");
   }catch(err){
     VERSIONES.msgAbrir="\u26a0 "+TR("about_abrir_err")+String(err&&err.message?err.message:err);
+  }
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+}
+async function aplicarActualizacion(estado){
+  if(!estado||VERSIONES.actualizando)return;
+  const ver=estado.version_nueva||estado.tag||"";
+  if(!confirm(TR("about_update_confirm",{version:ver})))return;
+  VERSIONES.actualizando=true; VERSIONES.msgActualizar=null;
+  try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
+  try{
+    const r=await api("/api/app/aplicar_actualizacion",{tag:estado.tag});
+    if(r&&r.ok){
+      VERSIONES.msgActualizar="\u2713 "+TR("about_restarting");
+    }else{
+      VERSIONES.actualizando=false;
+      VERSIONES.msgActualizar="\u26a0 "+TR("about_update_err")+((r&&r.error)||TR("about_respuesta_inesperada"));
+    }
+  }catch(err){
+    VERSIONES.actualizando=false;
+    VERSIONES.msgActualizar="\u26a0 "+TR("about_update_err")+String(err&&err.message?err.message:err);
   }
   try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
 }
@@ -6155,16 +6175,50 @@ function renderAjustesVersiones(){
     }
     caja.className="sistema-estado"+(esError?" error":"");
     caja.textContent=texto; t.appendChild(caja);
-    // Abrir el Release: el backend ya validó la URL contra el repo oficial.
-    if(estado.ok&&estado.url){
+    // Notas sanitizadas de la release (solo texto plano vía textContent).
+    if(estado.ok&&estado.hay_nueva&&estado.notas){
+      const lblNotas=document.createElement("div"); lblNotas.className="subtitulo";
+      lblNotas.textContent=TR("about_notas_lbl");
+      t.appendChild(lblNotas);
+      const cajaNotas=document.createElement("div"); cajaNotas.className="sistema-estado";
+      cajaNotas.style.whiteSpace="pre-wrap";
+      cajaNotas.style.maxHeight="180px";
+      cajaNotas.style.overflow="auto";
+      cajaNotas.textContent=String(estado.notas);
+      t.appendChild(cajaNotas);
+    }
+    if(estado.ok&&estado.hay_nueva&&!estado.puede_actualizar_directo){
+      const avisoSha=document.createElement("div"); avisoSha.className="subtitulo";
+      avisoSha.textContent=TR("about_sin_sha256");
+      t.appendChild(avisoSha);
+    }
+    // Botones de acción de la release: actualización directa SHA-256 + abrir en navegador.
+    if(estado.ok&&((estado.hay_nueva&&estado.puede_actualizar_directo)||estado.url)){
       const botones=document.createElement("div"); botones.className="barra-seleccion";
       botones.style.justifyContent="flex-start";
-      const bAbrir=document.createElement("button"); bAbrir.className="btn btn-mini";
-      bAbrir.id="btnAbrirRelease"; bAbrir.textContent=TR("about_abrir");
-      bAbrir.addEventListener("click",()=>abrirRelease(estado.url));
-      botones.appendChild(bAbrir);
+      if(estado.hay_nueva&&estado.puede_actualizar_directo){
+        const bAct=document.createElement("button"); bAct.className="btn btn-mini primario";
+        bAct.id="btnAplicarActualizacion";
+        bAct.textContent=VERSIONES.actualizando
+          ? TR("about_updating")
+          : TR("about_update_btn",{version:estado.version_nueva||estado.tag||""});
+        bAct.disabled=VERSIONES.actualizando;
+        bAct.addEventListener("click",()=>aplicarActualizacion(estado));
+        botones.appendChild(bAct);
+      }
+      if(estado.url){
+        const bAbrir=document.createElement("button"); bAbrir.className="btn btn-mini";
+        bAbrir.id="btnAbrirRelease"; bAbrir.textContent=TR("about_abrir");
+        bAbrir.addEventListener("click",()=>abrirRelease(estado.url));
+        botones.appendChild(bAbrir);
+      }
       t.appendChild(botones);
     }
+  }
+  if(VERSIONES.msgActualizar){
+    const ma=document.createElement("div");
+    ma.className="sistema-estado"+(VERSIONES.msgActualizar.charAt(0)==="\u26a0"?" error":"");
+    ma.textContent=VERSIONES.msgActualizar; t.appendChild(ma);
   }
   if(VERSIONES.msgAbrir){
     const m=document.createElement("div");
@@ -6177,7 +6231,7 @@ function renderAjustesVersiones(){
   const bCheck=document.createElement("button"); bCheck.className="btn btn-mini primario";
   bCheck.id="btnComprobarActualizaciones";
   bCheck.textContent=VERSIONES.ocupado?TR("about_checking"):TR("about_check_btn");
-  bCheck.disabled=VERSIONES.ocupado;
+  bCheck.disabled=VERSIONES.ocupado||VERSIONES.actualizando;
   bCheck.addEventListener("click",()=>comprobarActualizaciones(bCheck));
   botones.appendChild(bCheck);
   t.appendChild(botones);
