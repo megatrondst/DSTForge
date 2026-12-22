@@ -544,17 +544,17 @@ fn nivel1_secundario(ruta: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 
 /// Uso de un volumen: letra normalizada ("C:"), total, usado y libre, en bytes.
-struct UsoDisco {
-    letra: String,
-    total: u64,
-    usado: u64,
-    libre: u64,
+pub(crate) struct UsoDisco {
+    pub letra: String,
+    pub total: u64,
+    pub usado: u64,
+    pub libre: u64,
 }
 
 /// Lista de unidades con capacidad total > 0 (como `discos_fijos()`). Las
 /// letras se registran siempre con `normalizar_unidad` (mayúsculas) para que
 /// las tarjetas y la gráfica no dupliquen unidades por mayúsculas/minúsculas.
-fn discos_fijos() -> Vec<UsoDisco> {
+pub(crate) fn discos_fijos() -> Vec<UsoDisco> {
     let mut resultado = Vec::new();
     for letra in b'C'..=b'Z' {
         let ruta = format!("{}:\\", letra as char);

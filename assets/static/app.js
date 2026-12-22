@@ -297,6 +297,171 @@ function renderResumen(res){
   renderComparativa(res);
   renderDiscos(res); renderHistorial(); renderSecciones(res);
   if(SMART_RESUMEN===null&&!SMART_CARGANDO)cargarSmartResumen();
+  if(INST_DATA===null&&!INST_CARGANDO)cargarInstantaneas();
+  renderInstantaneas();
+}
+// ---- v2.2 lote 8: instantáneas «Antes / Después» (Resumen) ------------------
+// Captura local (dstforge_snapshots.json): espacio libre en discos, RAM en
+// reposo e inicios activos. Mismo patrón ligero que SMART_RESUMEN: carga
+// asíncrona que NO bloquea el render inicial y repinta con renderTabs().
+// INST_DATA: {instantaneas:[...], comparativa:{...}|null} o null (sin cargar).
+var INST_DATA=null;
+var INST_CARGANDO=false;
+var INST_ERROR="";
+// Verdadero mientras corre instAccion (POST en curso): los botones de la
+// tarjeta se pintan deshabilitados para evitar el doble clic.
+var INST_OCUPADO=false;
+// Selección manual Antes/Después por índice de la lista (null = por defecto
+// penúltima [1] vs última [0], igual que el backend).
+var INST_SEL=null;
+async function cargarInstantaneas(){
+  if(INST_CARGANDO||INST_DATA!==null)return;
+  INST_CARGANDO=true;
+  try{
+    const r=await apiGet("/api/instantaneas",30000);
+    INST_DATA=(r&&r.ok)?{instantaneas:Array.isArray(r.instantaneas)?r.instantaneas:[],comparativa:r.comparativa||null}:{instantaneas:[],comparativa:null};
+  }catch(e){ INST_DATA={instantaneas:[],comparativa:null}; }
+  finally{ INST_CARGANDO=false; }
+  if(TAB==="resumen"){ try{ renderTabs(); }catch(e){ /* tolerante a stubs */ } }
+}
+// Comparativa cliente (espejo exacto de instantaneas::calcular_comparativa).
+function compInstantaneas(antes,despues){
+  return {
+    espacio:Number(despues.disco_libre_bytes||0)-Number(antes.disco_libre_bytes||0),
+    ram:Number(antes.ram_usada_bytes||0)-Number(despues.ram_usada_bytes||0),
+    ramPct:Number(despues.ram_porcentaje||0)-Number(antes.ram_porcentaje||0),
+    inicios:Number(despues.inicio_activos||0)-Number(antes.inicio_activos||0)
+  };
+}
+function fmtSignedBytes(d){ const s=d>0?"+":(d<0?"\u2212":"\u00b1"); return s+fmtBytes(Math.abs(Number(d)||0)); }
+function fmtSignedInt(d){ const n=Number(d)||0; return (n>0?"+":(n<0?"\u2212":"\u00b1"))+Math.abs(n); }
+function etiquetaInstantanea(inst){
+  const base=String(inst&&inst.fecha?inst.fecha:"?");
+  const et=inst&&inst.etiqueta?String(inst.etiqueta).trim():"";
+  return et?base+" — "+et:base;
+}
+async function instAccion(fn){
+  INST_OCUPADO=true;
+  try{
+    await fn();
+    INST_ERROR="";
+  }catch(e){ INST_ERROR=String(e&&e.message?e.message:e); }
+  try{ const r=await apiGet("/api/instantaneas",30000);
+    INST_DATA=(r&&r.ok)?{instantaneas:Array.isArray(r.instantaneas)?r.instantaneas:[],comparativa:r.comparativa||null}:INST_DATA;
+  }catch(e){ /* se conserva lo último válido */ }
+  INST_SEL=null;
+  INST_OCUPADO=false;
+  if(TAB==="resumen"){ try{ renderTabs(); }catch(e){} }
+}
+// Fila de acciones común (con >= 1 instantánea guardada): «Guardar
+// instantánea» + «Limpiar». Deshabilitados mientras corre instAccion
+// (evita el doble clic sobre un POST en curso).
+function filaAccionesInstantaneas(){
+  const fila=document.createElement("div"); fila.className="inst-acciones";
+  const btnG=document.createElement("button"); btnG.className="btn primario btn-mini"; btnG.textContent=TR("inst_guardar");
+  btnG.addEventListener("click",guardarInstantanea);
+  const btnL=document.createElement("button"); btnL.className="btn btn-mini peligro"; btnL.textContent=TR("inst_limpiar");
+  btnL.addEventListener("click",limpiarInstantaneas);
+  if(INST_OCUPADO){ btnG.disabled=true; btnL.disabled=true; }
+  fila.appendChild(btnG); fila.appendChild(btnL);
+  return fila;
+}
+function guardarInstantanea(){ return instAccion(async()=>{ await api("/api/instantaneas",{}); }); }
+function limpiarInstantaneas(){
+  if(!window.confirm(TR("inst_confirmar_limpiar")))return;
+  return instAccion(async()=>{ await api("/api/instantaneas/limpiar",{}); });
+}
+// Construye el cuerpo de la tarjeta según el número de instantáneas:
+// 0 → explicación + botón; 1 → línea base + invitación; >=2 → 3 deltas con
+// selectores Antes/Después, historial compacto y botón Limpiar.
+function renderInstantaneas(){
+  const t=tarjeta(TR("inst_titulo"),TR("inst_subtitulo"));
+  t.classList.add("inst-card");
+  const datos=INST_DATA;
+  if(datos===null){
+    const carg=document.createElement("div"); carg.className="inst-cargando"; carg.textContent="\u2026";
+    t.appendChild(carg);
+    $("contenido").appendChild(t);
+    return;
+  }
+  const lista=datos.instantaneas||[];
+  if(INST_ERROR){
+    const err=document.createElement("div"); err.className="inst-error"; err.textContent=INST_ERROR;
+    t.appendChild(err);
+  }
+  if(!lista.length){
+    const vacio=document.createElement("div"); vacio.className="inst-estado"; vacio.textContent=TR("inst_vacio");
+    t.appendChild(vacio);
+    const btn=document.createElement("button"); btn.className="btn primario btn-mini"; btn.textContent=TR("inst_guardar");
+    btn.addEventListener("click",guardarInstantanea);
+    t.appendChild(btn);
+    $("contenido").appendChild(t);
+    return;
+  }
+  if(lista.length===1){
+    const base=document.createElement("div"); base.className="inst-linea-base"; base.textContent=TR("inst_linea_base");
+    t.appendChild(base);
+    const u=lista[0];
+    for(const [lab,val] of [[TR("inst_lbl_libre"),fmtBytes(u.disco_libre_bytes)],[TR("inst_lbl_ram"),fmtBytes(u.ram_usada_bytes)+" ("+fmtEntero(u.ram_porcentaje)+"%)"],[TR("inst_lbl_inicios"),fmtEntero(u.inicio_activos)+" / "+fmtEntero(u.inicio_total)]]){
+      const fila=document.createElement("div"); fila.className="inst-fila";
+      const l=document.createElement("span"); l.className="inst-fila-lab"; l.textContent=lab;
+      const v=document.createElement("span"); v.className="inst-fila-val"; v.textContent=val;
+      fila.appendChild(l); fila.appendChild(v); t.appendChild(fila);
+    }
+    const fecha=document.createElement("div"); fecha.className="inst-fecha"; fecha.textContent=etiquetaInstantanea(u);
+    t.insertBefore(fecha,base.nextSibling);
+    const invita=document.createElement("div"); invita.className="inst-estado"; invita.textContent=TR("inst_invita");
+    t.appendChild(invita);
+    t.appendChild(filaAccionesInstantaneas());
+    $("contenido").appendChild(t);
+    return;
+  }
+  // >= 2 instantáneas: deltas destacados + selectores + historial.
+  const sel=INST_SEL||{antes:Math.min(1,lista.length-1),despues:0};
+  const comp=compInstantaneas(lista[sel.antes]||lista[1],lista[sel.despues]||lista[0]);
+  const selRow=document.createElement("div"); selRow.className="inst-selects";
+  function mkSel(label,idx,other,onChange){
+    const wrap=document.createElement("label"); wrap.className="inst-sel";
+    const lab=document.createElement("span"); lab.textContent=label; wrap.appendChild(lab);
+    const s=document.createElement("select");
+    lista.forEach((inst,i)=>{ const o=document.createElement("option"); o.value=String(i); o.textContent=etiquetaInstantanea(inst); if(i===idx)o.selected=true; s.appendChild(o); });
+    s.addEventListener("change",()=>{ onChange(Number(s.value)); });
+    wrap.appendChild(s);
+    return wrap;
+  }
+  selRow.appendChild(mkSel(TR("inst_antes"),sel.antes,sel.despues,v=>{ INST_SEL={antes:v,despues:sel.despues}; renderTabs(); }));
+  selRow.appendChild(mkSel(TR("inst_despues"),sel.despues,sel.antes,v=>{ INST_SEL={antes:sel.antes,despues:v}; renderTabs(); }));
+  t.appendChild(selRow);
+  const metas=document.createElement("div"); metas.className="metricas inst-metas";
+  // Cada métrica tiene su dirección de "mejora": espacio y RAM liberada
+  // positivos mejoran; inicios negativos mejoran; el % de RAM se muestra
+  // informativo (delta del dwMemoryLoad).
+  const tiles=[
+    {etiq:TR("inst_delta_espacio"),txt:fmtSignedBytes(comp.espacio),cls:comp.espacio>0?"inst-mejora":(comp.espacio<0?"inst-peor":"inst-neutro")},
+    {etiq:TR("inst_delta_ram"),txt:fmtSignedBytes(comp.ram)+" ("+fmtSignedInt(comp.ramPct)+" %)",cls:comp.ram>0?"inst-mejora":(comp.ram<0?"inst-peor":"inst-neutro")},
+    {etiq:TR("inst_delta_inicios"),txt:fmtSignedInt(comp.inicios),cls:comp.inicios<0?"inst-mejora":(comp.inicios>0?"inst-peor":"inst-neutro")}
+  ];
+  for(const tile of tiles){
+    const c=document.createElement("div"); c.className="metrica "+tile.cls;
+    const v=document.createElement("div"); v.className="valor"; v.textContent=tile.txt;
+    const e=document.createElement("div"); e.className="etiqueta"; e.textContent=tile.etiq;
+    c.appendChild(v); c.appendChild(e); metas.appendChild(c);
+  }
+  t.appendChild(metas);
+  const hist=document.createElement("div"); hist.className="inst-historial";
+  lista.forEach((inst,i)=>{
+    const fila=document.createElement("div"); fila.className="inst-hist-fila";
+    if(i===sel.antes||i===sel.despues){
+      const tag=document.createElement("span"); tag.className="inst-hist-tag"; tag.textContent=(i===sel.antes)?TR("inst_antes"):TR("inst_despues");
+      fila.appendChild(tag);
+    }
+    const txt=document.createElement("span"); txt.textContent=etiquetaInstantanea(inst);
+    fila.appendChild(txt);
+    hist.appendChild(fila);
+  });
+  t.appendChild(hist);
+  t.appendChild(filaAccionesInstantaneas());
+  $("contenido").appendChild(t);
 }
 function renderComparativa(res){
   // Comparativa contra el escaneo completo anterior (solo si existe historial).
@@ -6455,7 +6620,15 @@ function renderTabs(){
   if(TAB==="sistema"){ renderSistema(); return; }
   if(TAB==="actualizaciones"){ renderActualizaciones(); return; }
   if(TAB==="ajustes"){ renderAjustes(); return; }
-  if(!RES)return;
+  if(!RES){
+    // v2.2 lote 8: las instantáneas «Antes / Después» pueden verse y tomarse
+    // incluso sin escaneo previo: se pintan solas en la pestaña Resumen.
+    if(TAB==="resumen"){
+      if(INST_DATA===null&&!INST_CARGANDO)cargarInstantaneas();
+      renderInstantaneas();
+    }
+    return;
+  }
   if(TAB==="resumen")renderResumen(RES);
   else if(TAB==="apps")renderApps(RES);
   else if(TAB==="carpetas"){

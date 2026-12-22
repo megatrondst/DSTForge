@@ -89,6 +89,12 @@ pub fn ruta_ultimo_escaneo() -> PathBuf {
     directorio_datos().join("dstforge_last_scan.json")
 }
 
+/// Ruta de `dstforge_snapshots.json` (v2.2 lote 8: instantáneas «Antes /
+/// Después» del Resumen; archivo propio, nunca toca `dstforge_history.json`).
+pub fn ruta_instantaneas() -> PathBuf {
+    directorio_datos().join("dstforge_snapshots.json")
+}
+
 /// Ruta de `startup_disabled/` dentro de la carpeta de datos.
 pub fn ruta_carpeta_startup_disabled() -> PathBuf {
     directorio_datos().join(CARPETA_STARTUP_DISABLED)

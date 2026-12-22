@@ -33,6 +33,7 @@ use crate::almacenamiento;
 use crate::api_limpieza;
 use crate::config;
 use crate::diagnostico;
+use crate::instantaneas;
 use crate::nvme_smart;
 use crate::procesos;
 use crate::red;
@@ -200,6 +201,13 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         .route("/api/datos/log", get(api_datos_log))
         .route("/api/ultimo_escaneo", get(api_ultimo_escaneo))
         .route("/api/historial", get(api_historial))
+        // v2.2 lote 8: instantáneas «Antes / Después» del Resumen
+        // (dstforge_snapshots.json, archivo propio del historial de escaneos).
+        .route(
+            "/api/instantaneas",
+            get(instantaneas::api_listar).post(instantaneas::api_capturar),
+        )
+        .route("/api/instantaneas/limpiar", post(instantaneas::api_limpiar))
         // v2.0.x: preferencias de interfaz persistidas (GET lee; POST hace una
         // actualización PARCIAL validada estrictamente y aplica en vivo el
         // efecto Acrylic de DWM cuando cambia `transparencia`).
@@ -2207,8 +2215,9 @@ mod pruebas {
     /// Códigos `be_*` del backend (v2.2 lote 7) que DEBEN existir en los dos
     /// diccionarios: cada `codigo` estructurado que emite Rust tiene traducción
     /// ES y EN con los mismos placeholders.
-    const CODIGOS_BE: [&str; 22] = [
+    const CODIGOS_BE: [&str; 23] = [
         "be_host_no_permitido",
+        "be_instantanea_error_guardar",
         "be_recurso_no_encontrado",
         "be_json_invalido",
         "be_prefs_error_guardar",
@@ -2233,8 +2242,9 @@ mod pruebas {
     ];
 
     /// Valida un diccionario: forma plano String->String, 0 duplicados y
-    /// exactamente 1069 claves (1047 del lote 6a + 22 códigos `be_*` del
-    /// lote 7; ninguna perdida en ninguna extracción).
+    /// exactamente 1086 claves (1047 del lote 6a + 22 códigos `be_*` del
+    /// lote 7 + 17 del lote 8: 16 claves `inst_*` + `be_instantanea_error_guardar`;
+    /// ninguna perdida en ninguna extracción).
     fn validar_diccionario(ruta: &str, json: &str) -> std::collections::HashSet<String> {
         let dic = DiccionarioPlano::deserialize(&mut serde_json::Deserializer::from_str(json))
             .unwrap_or_else(|e| panic!("{ruta}: JSON inválido o no plano String->String: {e}"));
@@ -2251,8 +2261,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1069,
-            "{ruta} debe tener 1069 claves (tiene {})",
+            1086,
+            "{ruta} debe tener 1086 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2273,6 +2283,38 @@ mod pruebas {
         for clave in CODIGOS_BE {
             assert!(es.contains(clave), "es.json debe definir la clave {clave}");
             assert!(en.contains(clave), "en.json debe definir la clave {clave}");
+        }
+    }
+
+    /// v2.2 lote 8: instantáneas «Antes / Después» — GET responde 200 con
+    /// `{ok: true, instantaneas: [], comparativa: null}` (archivo propio
+    /// ausente en el test) y ambos POST pasan por el gate CSRF
+    /// `seguridad_post` (403 `token_invalido` sin token).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn instantaneas_rutas_y_gate_csrf() {
+        const TOKEN: &str = "token-instantaneas-608";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        let (codigo, cuerpo) = get(puerto, "/api/instantaneas").await;
+        assert_eq!(codigo, 200, "GET /api/instantaneas debe responder 200");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["ok"], true, "GET /api/instantaneas debe dar ok: true");
+        assert!(
+            valor["instantaneas"].is_array(),
+            "GET /api/instantaneas debe devolver un array instantaneas"
+        );
+        // El directorio de datos es el real del usuario (o DSTFORGE_DATA_DIR):
+        // con < 2 instantáneas la comparativa es null; con >= 2 es un objeto.
+        assert!(
+            valor["comparativa"].is_null() || valor["comparativa"].is_object(),
+            "comparativa debe ser null o un objeto de comparativa"
+        );
+
+        for ruta in ["/api/instantaneas", "/api/instantaneas/limpiar"] {
+            let (codigo, cuerpo) = post(puerto, ruta, "", "{}").await;
+            assert_eq!(codigo, 403, "POST {ruta} sin token debe dar 403");
+            let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+            assert_eq!(valor["codigo"], "token_invalido");
         }
     }
 
@@ -2307,8 +2349,8 @@ mod pruebas {
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
         let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
             .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1069));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1069));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1086));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1086));
     }
 
     /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta

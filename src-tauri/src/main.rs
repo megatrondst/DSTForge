@@ -32,6 +32,7 @@ mod api_common;
 mod api_limpieza;
 mod config;
 mod diagnostico;
+mod instantaneas;
 mod nvme_smart;
 mod procesos;
 mod red;

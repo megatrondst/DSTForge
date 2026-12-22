@@ -427,7 +427,7 @@ fn listar_tareas_logon() -> Vec<Value> {
 /// Lista combinada de TODO el inicio automático de Windows (activas de las
 /// tres fuentes + deshabilitadas del respaldo JSON; las tareas NO se
 /// duplican desde el respaldo: la lista en vivo ya refleja su estado real).
-fn listar_inicios() -> Vec<Value> {
+pub(crate) fn listar_inicios() -> Vec<Value> {
     let mut activas = listar_inicios_registro();
     activas.extend(listar_inicios_carpeta());
     activas.extend(listar_tareas_logon());
