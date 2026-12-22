@@ -44,14 +44,27 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
-      # --- Gate JS: sintaxis de app.js y módulos en assets/static/js/*.js ---
+      # --- Gate JS: sintaxis de app.js, módulos en assets/static/js/*.js y tests/frontend/*.mjs ---
       - name: node --check frontend JS
         run: |
-          $archivos = @("assets/static/app.js") + (Get-ChildItem "assets/static/js/*.js" | Sort-Object Name | ForEach-Object { $_.FullName })
+          $archivos = @("assets/static/app.js") +
+            (Get-ChildItem "assets/static/js/*.js" | Sort-Object Name | ForEach-Object { $_.FullName }) +
+            (Get-ChildItem "tests/frontend/*.mjs" | Sort-Object Name | ForEach-Object { $_.FullName })
           foreach ($f in $archivos) {
             node --check $f
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      # --- Gate tests unitarios JS (runner nativo node --test sin dependencias) ---
+      - name: Tests frontend JS (node --test)
+        run: |
+          $archivos = @(Get-ChildItem "tests/frontend/*.test.mjs" | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($archivos.Count -eq 0) {
+            Write-Error "No se encontraron archivos tests/frontend/*.test.mjs"
+            exit 1
+          }
+          node --test @archivos
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # --- Gate tests Rust (incluye paridad I18N y smoke HTTP) ---
       - name: Tests Rust
