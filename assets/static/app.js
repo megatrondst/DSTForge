@@ -198,6 +198,22 @@ function fmtHoras(v){ return _numValido(v)?fmtEntero(v)+" h":"\u2014"; }
 // Datos escritos / TBW: 1 decimal («12.3 TB»); «—» limpio sin dato (0 sí es
 // dato y se muestra como «0.0 TB»).
 function fmtTb(v){ if(!_numValido(v))return "\u2014"; return Number(v).toFixed(1)+" TB"; }
+/// v2.2 lote 7 (i18n real del backend): si `datos` trae un `codigo`
+/// máquina-legible, se traduce con la clave `be_<codigo>` del diccionario
+/// activo interpolando `datos.params`; si no existe la clave (o no hay código),
+/// se devuelve `fallback` (el `error`/`mensaje` en español del backend).
+function traducirBackend(datos,fallback){
+  try{
+    if(datos&&typeof datos==="object"&&typeof datos.codigo==="string"){
+      const clave="be_"+datos.codigo;
+      const dic=I18N[IDIOMA]||I18N.es;
+      if(dic[clave]!==undefined||I18N.es[clave]!==undefined){
+        return TR(clave,datos.params||undefined);
+      }
+    }
+  }catch(e){ /* cosmético: siempre el fallback */ }
+  return fallback;
+}
 async function api(ruta,cuerpo){
   const ctrl=new AbortController();
   const t=setTimeout(()=>ctrl.abort(),60000); // timeout de 60 s
@@ -207,7 +223,7 @@ async function api(ruta,cuerpo){
     let datos;
     try{ datos=JSON.parse(texto); }
     catch(e){ throw new Error(TR("http_invalida")+r.status+")"); }
-    if(!r.ok){ const e=new Error(datos.error||("Error HTTP "+r.status)); e.status=r.status; e.datos=datos; throw e; }
+    if(!r.ok){ const e=new Error(traducirBackend(datos,datos.error||("Error HTTP "+r.status))); e.status=r.status; e.datos=datos; throw e; }
     return datos;
   }finally{ clearTimeout(t); }
 }
@@ -232,6 +248,9 @@ async function apiGet(ruta,msTimeout){
 //                      Host/Origin/Content-Type (protección DNS-rebinding).
 //   token_invalido   → falta o no coincide X-Session-Token (sesión caducada).
 // 403 sin codigo (endpoints antiguos): se conserva el mensaje de permisos.
+// v2.2 lote 7: `err.message` puede venir YA traducido vía `be_<codigo>`
+// (traducirBackend en api()); los prefijos de abajo se acumulan UNA sola vez
+// sobre el texto traducido (nunca se duplican).
 function mensajeError403(err){
   const cod=(err&&err.datos)?err.datos.codigo:null;
   const msg=String(err&&err.message?err.message:err);
@@ -2063,7 +2082,9 @@ function renderRedAcciones(cont){
       redBloquearUI(true);
       try{
         const r=await api("/api/red/accion",{accion:clave});
-        RED.avisoAcciones=(r.ok?"✓ ":TR("k"))+(r.resultado&&r.resultado.mensaje?r.resultado.mensaje:(r.error||TR("sin_mensaje")));
+        // v2.2 lote 7: el `codigo` estructurado del resultado (accion_desconocida/
+        // accion_fallida) se traduce con `be_*`; fallback limpio a `mensaje`.
+        RED.avisoAcciones=(r.ok?"✓ ":TR("k"))+(r.resultado&&r.resultado.mensaje?traducirBackend(r.resultado,r.resultado.mensaje):(r.error||TR("sin_mensaje")));
         if(r.resultado&&r.resultado.requiere_reinicio)RED.avisoAcciones+=TR("reinicia_el_equipo_para_aplicar_los_cambios");
         // Tras renovar la IP conviene releer el adaptador (cambia IP/DNS).
         if(clave==="renovar_ip"&&r.ok)await cargarRedInfo();
@@ -2351,7 +2372,10 @@ async function ejecutarRescate(accion,btn){
   if(btn){ btn.disabled=true; btn.textContent=TR("ejecutando"); }
   try{
     const r=await api("/api/sistema/rescate",{accion});
-    SISTEMA.msgRescate=(r.ok?"✓ ":TR("k"))+(r.mensaje||r.error||"");
+    // v2.2 lote 7: el `codigo` estructurado del rescate (explorer_reiniciado/
+    // explorer_no_relanzado/audio_requiere_admin/audio_reinicio_fallido) se
+    // traduce con `be_*`; fallback limpio a `mensaje`/`error`.
+    SISTEMA.msgRescate=(r.ok?"✓ ":TR("k"))+((r.mensaje||r.error)?traducirBackend(r,r.mensaje||r.error||""):"");
     // v2.0.x: DISM+SFC corre en segundo plano bajo el estado de mantenimiento:
     // se retoma el sondeo para que la tarjeta «Mantenimiento» muestre el progreso.
     if(accion==="reparar_sistema"&&r.ok)consultarMantEstado();
@@ -6497,6 +6521,9 @@ async function lanzar(modo,ruta){
   try{ r=await api("/api/scan",{modo:modo,ruta:ruta||""}); }
   catch(err){ r={error:String(err&&err.message?err.message:err)}; }
   if(r.error){ mostrarMensaje(r.error); escaneoBotonesEstado(false); return; }
+  // v2.2 lote 7: «escaneo en curso» (codigo estructurado) se traduce con
+  // `be_escaneo_en_curso`; fallback limpio a `mensaje` del backend.
+  if(r&&r.mensaje){ mostrarMensaje(traducirBackend(r,r.mensaje)); }
   iniciarSondeo();
 }
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{if(MODO_UI==="normal"&&b.classList&&b.classList.contains("solo-avanzado"))return;TAB=b.dataset.tab;if(TAB==="sistema")alAbrirSistema();if(TAB==="actualizaciones")alAbrirActualizaciones();renderTabs();}));

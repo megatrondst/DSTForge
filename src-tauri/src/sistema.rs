@@ -1452,14 +1452,18 @@ fn reiniciar_explorer() -> Value {
         }
     }
     if lanzar_proceso("explorer.exe").is_err() {
+        // v2.2 lote 7: código estructurado (`be_explorer_no_relanzado`).
         return json!({
             "ok": false,
+            "codigo": "explorer_no_relanzado",
             "mensaje": "Explorer se cerró pero no pudo relanzarse",
             "detalle": detalle,
         });
     }
+    // v2.2 lote 7: código estructurado (`be_explorer_reiniciado`).
     json!({
         "ok": true,
+        "codigo": "explorer_reiniciado",
         "mensaje": "Explorer reiniciado: la barra de tareas y el Escritorio se han recargado.",
         "detalle": detalle.chars().take(200).collect::<String>(),
     })
@@ -1470,8 +1474,10 @@ fn reiniciar_explorer() -> Value {
 /// Requiere administrador.
 fn reiniciar_audio() -> Value {
     if !config::es_admin() {
+        // v2.2 lote 7: código estructurado (`be_audio_requiere_admin`).
         return json!({
             "ok": false,
+            "codigo": "audio_requiere_admin",
             "mensaje": "Reiniciar el servicio de audio requiere privilegios de administrador.",
             "detalle": "",
         });
@@ -1489,8 +1495,10 @@ fn reiniciar_audio() -> Value {
         } else {
             detalle
         };
+        // v2.2 lote 7: código estructurado (`be_audio_reinicio_fallido`).
         return json!({
             "ok": false,
+            "codigo": "audio_reinicio_fallido",
             "mensaje": "No se pudo reiniciar el servicio de audio.",
             "detalle": detalle.chars().take(240).collect::<String>(),
         });
@@ -2174,8 +2182,12 @@ pub async fn api_rescate(
     }
     let accion_hilo = accion.clone();
     match api_common::bloqueante(move || ejecutar_rescate(&accion_hilo)).await {
+        // v2.2 lote 7: el `codigo` estructurado del resultado (Explorer/Audio)
+        // se propaga para que el frontend lo traduzca (`be_*`); null si la
+        // acción no emite código (retrocompatible).
         Ok(Some(resultado)) => api_common::json_resp(json!({
             "ok": resultado.get("ok").and_then(Value::as_bool).unwrap_or(false),
+            "codigo": resultado.get("codigo").and_then(Value::as_str),
             "mensaje": resultado.get("mensaje").and_then(Value::as_str).unwrap_or(""),
             "detalle": resultado.get("detalle").and_then(Value::as_str).unwrap_or(""),
         })),

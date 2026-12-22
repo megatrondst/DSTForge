@@ -2047,7 +2047,8 @@ pub async fn api_energia_plan(
         .trim()
         .to_string();
     if !api_common::es_guid(&guid) {
-        return api_common::json_error(400, "GUID de plan de energía no válido");
+        // v2.2 lote 7: código estructurado (`be_plan_guid_invalido`).
+        return api_common::json_error_codigo(400, "plan_guid_invalido", "GUID de plan de energía no válido");
     }
     match api_common::bloqueante(move || activar_plan_guid(&guid)).await {
         Ok((ok, mensaje)) => api_common::json_resp_codigo(
@@ -2135,7 +2136,8 @@ pub async fn api_energia_inicio_rapido(
         );
     };
     if v != 0 && v != 1 {
-        return api_common::json_error(400, "El valor debe ser 0 o 1");
+        // v2.2 lote 7: código estructurado (`be_valor_binario_invalido`).
+        return api_common::json_error_codigo(400, "valor_binario_invalido", "El valor debe ser 0 o 1");
     }
     match api_common::bloqueante(move || cambiar_inicio_rapido(v)).await {
         Ok((ok, mensaje)) => api_common::json_resp_codigo(
@@ -2259,7 +2261,13 @@ pub async fn api_tweaks_toggle(
         .to_string();
     if !TWEAKS.iter().any(|t| t.id == tweak_id) {
         let cortado: String = tweak_id.chars().take(80).collect();
-        return api_common::json_error(400, &format!("Ajuste desconocido: {cortado}"));
+        // v2.2 lote 7: código + parámetro estructurados (`be_ajuste_desconocido`).
+        return api_common::json_error_codigo_params(
+            400,
+            "ajuste_desconocido",
+            &format!("Ajuste desconocido: {cortado}"),
+            json!({ "id": cortado }),
+        );
     }
     // v2.0.x: SOLO los tweaks con objetivos HKLM (telemetría, HAGS, historial
     // de actividad) exigen elevación. Los tweaks de solo-HKCU se aplican sin
@@ -2469,7 +2477,13 @@ pub async fn api_ajustes_perfiles_aplicar(
         .to_string();
     let Some(perfil) = PERFILES.iter().find(|p| p.id == perfil_id) else {
         let cortado: String = perfil_id.chars().take(80).collect();
-        return api_common::json_error(400, &format!("Perfil desconocido: {cortado}"));
+        // v2.2 lote 7: código + parámetro estructurados (`be_perfil_desconocido`).
+        return api_common::json_error_codigo_params(
+            400,
+            "perfil_desconocido",
+            &format!("Perfil desconocido: {cortado}"),
+            json!({ "id": cortado }),
+        );
     };
     let admin = config::es_admin();
     let cambios: Vec<(&str, bool)> = perfil
@@ -2704,7 +2718,10 @@ pub async fn api_config_importar(
     }
     let valor: Value = match serde_json::from_str(&body) {
         Ok(v) => v,
-        Err(_) => return api_common::json_error(400, "El cuerpo debe ser un JSON válido"),
+        // v2.2 lote 7: código estructurado (`be_json_invalido`).
+        Err(_) => {
+            return api_common::json_error_codigo(400, "json_invalido", "El cuerpo debe ser un JSON válido")
+        }
     };
     let plan = match validar_config_import(&valor) {
         Ok(p) => p,

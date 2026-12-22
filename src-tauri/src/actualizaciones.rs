@@ -3020,8 +3020,10 @@ pub async fn api_cancelar(
             json!({ "error": "No hay ninguna cola de actualización en ejecución" }),
         );
     }
+    // v2.2 lote 7: código estructurado (`be_cola_cancelacion_solicitada`).
     api_common::json_resp(json!({
         "ok": true,
+        "codigo": "cola_cancelacion_solicitada",
         "mensaje": "Cancelación solicitada: la cola se detendrá tras el paquete en curso",
     }))
 }
@@ -3059,7 +3061,8 @@ pub async fn api_amdnr_descargar(
     if !spawnado {
         // No se pudo lanzar el hilo: liberar el flag para no bloquear nunca.
         AMDNR_DESCARGANDO.store(false, Ordering::SeqCst);
-        return api_common::json_error(500, "No se pudo iniciar la descarga en segundo plano");
+        // v2.2 lote 7: código estructurado (`be_descarga_hilo_fallido`).
+        return api_common::json_error_codigo(500, "descarga_hilo_fallido", "No se pudo iniciar la descarga en segundo plano");
     }
     api_common::json_resp(json!({
         "ok": true,
@@ -3079,7 +3082,8 @@ pub async fn api_amdnr_abrir(
     }
     let ruta = amdnr_ruta();
     if !ruta.is_file() {
-        return api_common::json_error(400, "AMDNR Launcher no está instalado todavía");
+        // v2.2 lote 7: código estructurado (`be_amdnr_no_instalado`).
+        return api_common::json_error_codigo(400, "amdnr_no_instalado", "AMDNR Launcher no está instalado todavía");
     }
     use std::os::windows::process::CommandExt;
     match std::process::Command::new(&ruta)
@@ -3103,7 +3107,8 @@ pub async fn api_amdnr_abrir_carpeta(
     }
     let ruta = amdnr_ruta();
     if !ruta.is_file() {
-        return api_common::json_error(400, "AMDNR Launcher no está instalado todavía");
+        // v2.2 lote 7: código estructurado (`be_amdnr_no_instalado`).
+        return api_common::json_error_codigo(400, "amdnr_no_instalado", "AMDNR Launcher no está instalado todavía");
     }
     use std::os::windows::process::CommandExt;
     // /select resalta el .exe dentro de la carpeta (raíz de Descargas); la

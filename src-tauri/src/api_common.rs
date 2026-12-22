@@ -530,6 +530,23 @@ pub fn json_error_codigo(
     )
 }
 
+/// Respuesta de error JSON con código máquina-legible y PARÁMETROS de
+/// interpolación: `{error: mensaje, codigo: codigo, params: params}`
+/// (v2.2 lote 7). El frontend traduce con la clave `be_<codigo>` del
+/// diccionario i18n y sustituye los `{placeholder}` por `params`; el
+/// español de `error` sigue siendo el fallback 100% retrocompatible.
+pub fn json_error_codigo_params(
+    codigo_http: u16,
+    codigo: &str,
+    mensaje: &str,
+    params: Value,
+) -> axum::response::Response {
+    json_resp_codigo(
+        codigo_http,
+        json!({ "error": mensaje, "codigo": codigo, "params": params }),
+    )
+}
+
 /// Parsea tolerante el cuerpo de un POST: JSON inválido o vacío se trata como
 /// `{}` (igual que `_cuerpo_json` de limpieza.py).
 pub fn cuerpo_json(cuerpo: &str) -> Value {

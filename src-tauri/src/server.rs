@@ -149,7 +149,9 @@ pub struct EstadoServidor {
 ///
 /// Sólo se aceptan `127.0.0.1:{puerto}` o `localhost:{puerto}` (sin importar
 /// mayúsculas/minúsculas). Cualquier otro `Host` (o ausente) → 403 JSON
-/// `{ok: false, codigo: "host_invalido", error: ...}`. Las rutas fuera de
+/// `{ok: false, codigo: "host_no_permitido", error: ..., params: {host}}`
+/// (v2.2 lote 7: código y parámetros estructurados para i18n del frontend).
+/// Las rutas fuera de
 /// `/api/*` (`/`, `/static/*`, `/heartbeat`, `/favicon.ico`) pasan sin
 /// cambio; los POST siguen validándose además con `seguridad_post` (token
 /// CSRF + Origin), este guard actúa como primera línea para TODAS las
@@ -177,8 +179,9 @@ async fn guard_host(
         403,
         json!({
             "ok": false,
-            "codigo": "host_invalido",
+            "codigo": "host_no_permitido",
             "error": format!("Host no permitido: {host}"),
+            "params": { "host": host },
         }),
     )
 }
@@ -396,6 +399,9 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             post(versiones::api_comprobar_actualizacion),
         )
         .route("/api/app/abrir_release", post(versiones::api_abrir_release))
+        // v2.2 lote 7: 404 estructurado para rutas no declaradas (antes el
+        // 404 genérico de axum, sin JSON): código + parámetro i18n.
+        .fallback(fallback_404)
         .with_state(estado.clone())
         // IMP-01: validación global de `Host` en TODAS las rutas `/api/*`
         // (cierre de DNS rebinding; los POST siguen pasando por seguridad_post).
@@ -451,6 +457,20 @@ async fn heartbeat() -> impl IntoResponse {
     Json(json!({ "ok": true }))
 }
 
+/// Fallback 404 del router (v2.2 lote 7): cualquier ruta no declarada
+/// devuelve JSON estructurado `{error, codigo: "ruta_no_encontrada",
+/// params: {ruta}}` en vez del 404 plano de axum. El frontend lo traduce con
+/// `be_ruta_no_encontrada` y el español queda como fallback.
+async fn fallback_404(uri: axum::http::Uri) -> Response {
+    let ruta = uri.path().to_string();
+    crate::api_common::json_error_codigo_params(
+        404,
+        "ruta_no_encontrada",
+        &format!("Ruta no encontrada: {ruta}"),
+        json!({ "ruta": ruta }),
+    )
+}
+
 /// `GET /favicon.ico`: sirve el ícono embebido (evita el 404 en la consola).
 async fn favicon() -> Response {
     (
@@ -491,12 +511,14 @@ async fn recurso_estatico(
         "dstforge.ico" => ("image/x-icon", DSTFORGE_ICO.to_vec()),
         "dstforge_logo.png" => ("image/png", DSTFORGE_LOGO_PNG.to_vec()),
         _ => {
-            return (
-                StatusCode::NOT_FOUND,
-                [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-                Json(json!({ "error": format!("Recurso no encontrado: /static/{nombre}") })),
-            )
-                .into_response();
+            // v2.2 lote 7: código estructurado + parámetro para i18n del
+            // frontend (`be_recurso_no_encontrado` interpola `{recurso}`).
+            return crate::api_common::json_error_codigo_params(
+                404,
+                "recurso_no_encontrado",
+                &format!("Recurso no encontrado: /static/{nombre}"),
+                json!({ "recurso": nombre }),
+            );
         }
     };
     let _ = estado; // el estado se conserva para futuras variantes por sesión
@@ -525,12 +547,13 @@ async fn icono_app_recurso(
         .next_back()
         .unwrap_or("");
     let Some((_, datos)) = ICONOS_APPS.iter().find(|(n, _)| *n == nombre) else {
-        return (
-            StatusCode::NOT_FOUND,
-            [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-            Json(json!({ "error": format!("Recurso no encontrado: /static/icons/{nombre}") })),
-        )
-            .into_response();
+        // v2.2 lote 7: código estructurado + parámetro para i18n del frontend.
+        return crate::api_common::json_error_codigo_params(
+            404,
+            "recurso_no_encontrado",
+            &format!("Recurso no encontrado: /static/icons/{nombre}"),
+            json!({ "recurso": nombre }),
+        );
     };
     let tipo = if nombre.ends_with(".png") {
         "image/png"
@@ -794,7 +817,13 @@ async fn api_ui_preferencias_post(
     let valor: Value = match serde_json::from_str(&body) {
         Ok(v) => v,
         Err(_) => {
-            return crate::api_common::json_error(400, "El cuerpo debe ser un objeto JSON válido")
+            // v2.2 lote 7: código estructurado (i18n del frontend con
+            // `be_json_invalido`); `error` sigue como fallback en español.
+            return crate::api_common::json_error_codigo(
+                400,
+                "json_invalido",
+                "El cuerpo debe ser un objeto JSON válido",
+            )
         }
     };
     let mut prefs = ui_prefs::cargar();
@@ -802,9 +831,12 @@ async fn api_ui_preferencias_post(
         return crate::api_common::json_error(400, &mensaje);
     }
     if let Err(e) = ui_prefs::guardar(&prefs) {
-        return crate::api_common::json_error(
+        // v2.2 lote 7: detalle estructurado en `params` para interpolación.
+        return crate::api_common::json_error_codigo_params(
             500,
+            "prefs_error_guardar",
             &format!("No se pudo guardar ui_prefs.json: {e}"),
+            json!({ "detalle": e.to_string() }),
         );
     }
     // Conmutación EN VIVO del efecto Acrylic (solo Windows).
@@ -817,15 +849,18 @@ async fn api_ui_preferencias_post(
         let hwnd = crate::HWND_PRINCIPAL.load(std::sync::atomic::Ordering::Relaxed);
         let activa = prefs.transparencia;
         // v2.5: la bandeja sigue EN VIVO la preferencia `minimizar_a_bandeja`
-        // (se crea/oculta sin reiniciar la app).
+        // (se crea/oculta sin reiniciar la app). v2.2 lote 7: además recibe el
+        // nuevo `idioma` para reflejar sus etiquetas EN VIVO sin recrear el
+        // icono.
         let bandeja = prefs.minimizar_a_bandeja;
+        let idioma = prefs.idioma;
         crate::en_hilo_principal(move || {
             if activa {
                 crate::aplicar_acrylic_dwm(hwnd);
             } else {
                 crate::desactivar_acrylic_dwm(hwnd);
             }
-            crate::sincronizar_bandeja(bandeja);
+            crate::sincronizar_bandeja(bandeja, idioma);
         });
     }
     crate::api_common::json_resp(prefs_a_json(&prefs))
@@ -937,14 +972,19 @@ async fn api_scan(
         Lanzar::EnCurso => Json(json!({
             "ok": true,
             "mensaje": "Ya hay un escaneo en curso",
+            // v2.2 lote 7: código estructurado (`be_escaneo_en_curso`).
+            "codigo": "escaneo_en_curso",
         }))
         .into_response(),
-        Lanzar::RutaInvalida(ruta) => (
-            StatusCode::BAD_REQUEST,
-            [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-            Json(json!({ "error": format!("No existe la ruta: {ruta}") })),
-        )
-            .into_response(),
+        Lanzar::RutaInvalida(ruta) => {
+            // v2.2 lote 7: código + parámetro estructurados (`be_ruta_no_encontrada`).
+            crate::api_common::json_error_codigo_params(
+                400,
+                "ruta_no_encontrada",
+                &format!("No existe la ruta: {ruta}"),
+                json!({ "ruta": ruta }),
+            )
+        }
     }
 }
 
@@ -1697,13 +1737,15 @@ mod pruebas {
             (codigo, cuerpo.to_string())
         }
 
-        // 1) Host externo (rebinding): 403 con codigo host_invalido.
+        // 1) Host externo (rebinding): 403 con codigo host_no_permitido
+        //    (v2.2 lote 7: código estructurado + params para i18n del frontend).
         let (codigo, cuerpo) = get_con_host(puerto, "/api/config/exportar", "evil.example").await;
         assert_eq!(codigo, 403, "Host evil.example debe dar 403");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["ok"], false);
-        assert_eq!(valor["codigo"], "host_invalido");
+        assert_eq!(valor["codigo"], "host_no_permitido");
         assert!(valor["error"].as_str().is_some(), "el 403 debe citar el error");
+        assert_eq!(valor["params"]["host"], "evil.example");
 
         // 2) Host sin puerto (mismo host pero otra entrada): también 403.
         let (codigo, _) = get_con_host(puerto, "/api/config/exportar", "evil.example:8080").await;
@@ -2162,8 +2204,37 @@ mod pruebas {
         }
     }
 
+    /// Códigos `be_*` del backend (v2.2 lote 7) que DEBEN existir en los dos
+    /// diccionarios: cada `codigo` estructurado que emite Rust tiene traducción
+    /// ES y EN con los mismos placeholders.
+    const CODIGOS_BE: [&str; 22] = [
+        "be_host_no_permitido",
+        "be_recurso_no_encontrado",
+        "be_json_invalido",
+        "be_prefs_error_guardar",
+        "be_escaneo_en_curso",
+        "be_ruta_no_encontrada",
+        "be_plan_guid_invalido",
+        "be_valor_binario_invalido",
+        "be_ajuste_desconocido",
+        "be_perfil_desconocido",
+        "be_explorer_reiniciado",
+        "be_explorer_no_relanzado",
+        "be_audio_requiere_admin",
+        "be_audio_reinicio_fallido",
+        "be_accion_desconocida",
+        "be_accion_fallida",
+        "be_cola_cancelacion_solicitada",
+        "be_descarga_hilo_fallido",
+        "be_amdnr_no_instalado",
+        "be_requiere_admin",
+        "be_token_invalido",
+        "be_origen_bloqueado",
+    ];
+
     /// Valida un diccionario: forma plano String->String, 0 duplicados y
-    /// exactamente 1047 claves (ninguna perdida en la extracción del lote 6a).
+    /// exactamente 1069 claves (1047 del lote 6a + 22 códigos `be_*` del
+    /// lote 7; ninguna perdida en ninguna extracción).
     fn validar_diccionario(ruta: &str, json: &str) -> std::collections::HashSet<String> {
         let dic = DiccionarioPlano::deserialize(&mut serde_json::Deserializer::from_str(json))
             .unwrap_or_else(|e| panic!("{ruta}: JSON inválido o no plano String->String: {e}"));
@@ -2180,8 +2251,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1047,
-            "{ruta} debe tener 1047 claves (tiene {})",
+            1069,
+            "{ruta} debe tener 1069 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2197,6 +2268,12 @@ mod pruebas {
             solo_es.is_empty() && solo_en.is_empty(),
             "paridad ES/EN rota — solo en ES: {solo_es:?}; solo en EN: {solo_en:?}"
         );
+        // v2.2 lote 7: TODOS los códigos `be_*` del backend existen en los dos
+        // diccionarios (garantía explícita, además de la paridad bidireccional).
+        for clave in CODIGOS_BE {
+            assert!(es.contains(clave), "es.json debe definir la clave {clave}");
+            assert!(en.contains(clave), "en.json debe definir la clave {clave}");
+        }
     }
 
     #[test]
@@ -2230,8 +2307,36 @@ mod pruebas {
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
         let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
             .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1047));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1047));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1069));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1069));
+    }
+
+    /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta
+    /// inexistente devuelven `codigo` máquina-legible (además del `error` en
+    /// español, que sigue siendo el fallback retrocompatible).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn errores_http_llevan_codigo_estructurado() {
+        const TOKEN: &str = "token-codigos-789";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        // 1) POST /api/ui/preferencias con JSON roto → 400 `json_invalido`.
+        let (codigo, cuerpo) = post(puerto, "/api/ui/preferencias", TOKEN, "{cuerpo_roto").await;
+        assert_eq!(codigo, 400, "JSON roto debe dar 400");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "json_invalido");
+        assert!(valor["error"].as_str().is_some(), "el 400 debe conservar «error»");
+
+        // 2) Ruta inexistente → 404 `ruta_no_encontrada` con params.
+        let (codigo, cuerpo) = get(puerto, "/api/no_existe_en_este_lote7").await;
+        assert_eq!(codigo, 404, "ruta inexistente debe dar 404");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["codigo"], "ruta_no_encontrada");
+        assert!(valor["error"].as_str().is_some(), "el 404 debe conservar «error»");
+        assert_eq!(
+            valor["params"]["ruta"],
+            "/api/no_existe_en_este_lote7",
+            "el 404 debe citar la ruta en params"
+        );
     }
 }
 

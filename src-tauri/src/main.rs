@@ -89,17 +89,39 @@ pub static BANDEJA: Mutex<Option<tauri::tray::TrayIcon<tauri::Wry>>> = Mutex::ne
 /// activo (si no, la ventana se ocultaría y la app nunca moriría).
 pub static SALIR_PEDIDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Etiquetas del menú contextual de la bandeja según `ui_prefs.idioma`.
-/// (ES por defecto; EN solo si la preferencia lo pide.)
+/// Etiquetas del menú contextual de la bandeja según el idioma guardado en
+/// disco. (ES por defecto; EN solo si la preferencia lo pide.) Delega en
+/// [`textos_bandeja_para`]: la ruta en vivo ya fija el idioma explícitamente
+/// (lote 7), así que esta sobra queda como API de conveniencia.
+#[allow(dead_code)]
 fn textos_bandeja() -> (&'static str, &'static str, &'static str) {
-    match ui_prefs::cargar().idioma {
-        ui_prefs::Idioma::En => (
-            "DSTForge",
-            "Open DSTForge",
-            "Exit",
-        ),
+    textos_bandeja_para(ui_prefs::cargar().idioma)
+}
+
+/// Etiquetas del menú contextual de la bandeja para un idioma DADO
+/// (`pub(crate)` para el test unitario del lote 7):
+/// `(tooltip, «Abrir/Open», «Salir/Exit»)`.
+pub(crate) fn textos_bandeja_para(
+    idioma: ui_prefs::Idioma,
+) -> (&'static str, &'static str, &'static str) {
+    match idioma {
+        ui_prefs::Idioma::En => ("DSTForge", "Open DSTForge", "Exit"),
         ui_prefs::Idioma::Es => ("DSTForge", "Abrir DSTForge", "Salir"),
     }
+}
+
+/// Construye el menú contextual de la bandeja (Abrir / Salir) en el idioma
+/// dado. Lo usan tanto [`crear_bandeja`] (creación inicial) como
+/// [`sincronizar_bandeja`] (reemplazo EN VIVO del menú al cambiar `idioma`,
+/// sin destruir el `TrayIcon`: no parpadea el icono).
+pub(crate) fn construir_menu_bandeja(
+    app: &tauri::AppHandle<tauri::Wry>,
+    idioma: ui_prefs::Idioma,
+) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
+    let (_tooltip, abrir, salir) = textos_bandeja_para(idioma);
+    let item_abrir = tauri::menu::MenuItem::with_id(app, "abrir", abrir, true, None::<&str>)?;
+    let item_salir = tauri::menu::MenuItem::with_id(app, "salir", salir, true, None::<&str>)?;
+    tauri::menu::Menu::with_items(app, &[&item_abrir, &item_salir])
 }
 
 /// Muestra y enfoca la ventana principal (clic izquierdo en la bandeja o
@@ -120,9 +142,10 @@ pub fn mostrar_ventana() {
 /// `tauri-build` incrusta como icono del exe), así que NO se añade la crate
 /// `image` al build. Si el recurso no estuviera disponible se crea igualmente,
 /// sin icono personalizado (el sistema pone el genérico) y se registra el
-/// motivo en stderr con el prefijo `[dstforge]`.
-pub fn crear_bandeja(app: &tauri::AppHandle<tauri::Wry>) {
-    let (_tooltip, abrir, salir) = textos_bandeja();
+/// motivo en stderr con el prefijo `[dstforge]`. El menú se construye en el
+/// idioma dado (v2.2 lote 7: al cambiar `idioma` se reemplaza EN VIVO sin
+/// recrear el icono — ver [`sincronizar_bandeja`]).
+pub fn crear_bandeja(app: &tauri::AppHandle<tauri::Wry>, idioma: ui_prefs::Idioma) {
     let mut builder = tauri::tray::TrayIconBuilder::with_id("dstforge-bandeja")
         .tooltip(format!("DSTForge v{}", config::APP_VERSION))
         // El clic izquierdo NO abre el menú: muestra la ventana (ver el
@@ -137,21 +160,7 @@ pub fn crear_bandeja(app: &tauri::AppHandle<tauri::Wry>) {
         Err(e) => eprintln!("[dstforge] bandeja sin icono propio: {e}"),
     }
 
-    let item_abrir = match tauri::menu::MenuItem::with_id(app, "abrir", abrir, true, None::<&str>) {
-        Ok(i) => i,
-        Err(e) => {
-            eprintln!("[dstforge] bandeja: no se pudo crear el ítem «abrir»: {e}");
-            return;
-        }
-    };
-    let item_salir = match tauri::menu::MenuItem::with_id(app, "salir", salir, true, None::<&str>) {
-        Ok(i) => i,
-        Err(e) => {
-            eprintln!("[dstforge] bandeja: no se pudo crear el ítem «salir»: {e}");
-            return;
-        }
-    };
-    let menu = match tauri::menu::Menu::with_items(app, &[&item_abrir, &item_salir]) {
+    let menu = match construir_menu_bandeja(app, idioma) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("[dstforge] bandeja: no se pudo crear el menú: {e}");
@@ -207,26 +216,48 @@ pub fn crear_bandeja(app: &tauri::AppHandle<tauri::Wry>) {
 /// `true` → existe y visible (se crea si falta); `false` → oculta (se elimina
 /// del area de notificación). Idempotente: se puede llamar en cada guardado de
 /// preferencias sin efectos secundarios repetidos.
-pub fn sincronizar_bandeja(activa: bool) {
+///
+/// v2.2 lote 7: el menú contextual se REFLEJA EN VIVO en el idioma dado. Si la
+/// bandeja ya existe, se reemplaza su menú in-place con `set_menu(Some(..))`
+/// (el `TrayIcon` NO se recrea: el icono no parpadea) al cambiar `idioma`.
+pub fn sincronizar_bandeja(activa: bool, idioma: ui_prefs::Idioma) {
     let Some(app) = APP_HANDLE.get().cloned() else {
         return;
     };
+    if !activa {
+        if let Ok(mut ban) = BANDEJA.lock() {
+            if let Some(icono) = ban.as_ref() {
+                let _ = icono.set_visible(false);
+            }
+            *ban = None;
+        }
+        return;
+    }
     let existe = BANDEJA
         .lock()
-        .map(|mut ban| {
-            if !activa {
-                if let Some(icono) = ban.as_ref() {
-                    let _ = icono.set_visible(false);
+        .map(|ban| {
+            match ban.as_ref() {
+                Some(icono) => {
+                    let _ = icono.set_visible(true);
+                    // Menú en vivo en el nuevo idioma: mismo TrayIcon, nuevo menú.
+                    match construir_menu_bandeja(&app, idioma) {
+                        Ok(menu) => {
+                            if let Err(e) = icono.set_menu(Some(menu)) {
+                                eprintln!("[dstforge] bandeja: no se pudo actualizar el menú: {e}");
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[dstforge] bandeja: no se pudo reconstruir el menú: {e}");
+                        }
+                    }
+                    true
                 }
-                *ban = None;
-                false
-            } else {
-                ban.as_ref().map(|i| matches!(i.set_visible(true), Ok(()))).unwrap_or(false)
+                None => false,
             }
         })
         .unwrap_or(false);
-    if activa && !existe {
-        crear_bandeja(&app);
+    if !existe {
+        crear_bandeja(&app, idioma);
     }
 }
 
@@ -427,7 +458,7 @@ fn main() {
                 // salvo que la preferencia `minimizar_a_bandeja` ya esté activa
                 // en ui_prefs.json. Se crea en el hilo principal (el builder de
                 // TrayIcon exige hilo con bucle de mensajes: `setup` corre en él).
-                sincronizar_bandeja(prefs.minimizar_a_bandeja);
+                sincronizar_bandeja(prefs.minimizar_a_bandeja, prefs.idioma);
             }
 
             // Restaurar tamaño, posición y maximizado de la sesión anterior
@@ -700,4 +731,25 @@ fn guardar_estado_actual(ventana: &WebviewWindow<tauri::Wry>) {
         maximizado: ventana.is_maximized().unwrap_or(false),
     };
     config::guardar_estado_ventana(&estado);
+}
+
+// ---------------------------------------------------------------------------
+// Pruebas unitarias (v2.2 lote 7: etiquetas de bandeja por idioma)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod pruebas_bandeja {
+    use crate::ui_prefs::Idioma;
+
+    /// Las etiquetas del menú de bandeja son EXACTAS por idioma y ES/EN son
+    /// distintas entre sí (el reemplazo en vivo del menú depende de esto).
+    #[test]
+    fn textos_bandeja_para_es_y_en_exactos_y_distintos() {
+        let es = super::textos_bandeja_para(Idioma::Es);
+        let en = super::textos_bandeja_para(Idioma::En);
+        assert_eq!(es, ("DSTForge", "Abrir DSTForge", "Salir"));
+        assert_eq!(en, ("DSTForge", "Open DSTForge", "Exit"));
+        assert_ne!(es.1, en.1, "«Abrir/Open» debe diferir por idioma");
+        assert_ne!(es.2, en.2, "«Salir/Exit» debe diferir por idioma");
+    }
 }

@@ -1658,8 +1658,11 @@ fn accion_red(accion: &str) -> Value {
             "requiere_reinicio": true,
         });
     }
+    // v2.2 lote 7: código + parámetro estructurados (`be_accion_desconocida`).
     json!({
         "ok": false,
+        "codigo": "accion_desconocida",
+        "params": { "accion": accion },
         "mensaje": format!("Acción desconocida: {accion}"),
         "salida": "",
         "requiere_reinicio": false,
@@ -1706,8 +1709,11 @@ pub async fn api_accion(
     let resultado = api_common::bloqueante(move || accion_red(&accion_ejecutar))
         .await
         .unwrap_or_else(|e| {
+            // v2.2 lote 7: código + parámetro estructurados (`be_accion_fallida`).
             json!({
                 "ok": false,
+                "codigo": "accion_fallida",
+                "params": { "detalle": e.to_string() },
                 "mensaje": format!("No se pudo ejecutar la acción: {e}"),
                 "salida": "",
                 "requiere_reinicio": false,
