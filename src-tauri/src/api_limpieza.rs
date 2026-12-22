@@ -32,8 +32,12 @@ use crate::server::EstadoServidor;
 // ---------------------------------------------------------------------------
 
 /// Archivos de sistema que nunca se recomiendan para borrar.
-const ARCHIVOS_NO_BORRAR: [&str; 4] =
-    ["pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log.tmp"];
+const ARCHIVOS_NO_BORRAR: [&str; 4] = [
+    "pagefile.sys",
+    "hiberfil.sys",
+    "swapfile.sys",
+    "dumpstack.log.tmp",
+];
 
 /// Cachés Chromium (Brave / Chrome / Edge): tres subcarpetas por perfil.
 const CACHES_CHROMIUM: [&str; 3] = ["Cache", "Code Cache", "GPUCache"];
@@ -69,8 +73,9 @@ const PROCESOS_CONOCIDOS: [(&str, &str); 10] = [
 
 /// Marcas de subcategoría (el orden importa: GPU antes que navegadores).
 const MARCAS_GPU: [&str; 5] = ["shader", "d3dscache", "glcache", "dxcache", "vkcache"];
-const MARCAS_NAVEGADORES: [&str; 7] =
-    ["brave", "chrome", "edge", "firefox", "opera", "vivaldi", "discord"];
+const MARCAS_NAVEGADORES: [&str; 7] = [
+    "brave", "chrome", "edge", "firefox", "opera", "vivaldi", "discord",
+];
 const MARCAS_DESCARGA: [&str; 10] = [
     "pip",
     "npm",
@@ -139,10 +144,22 @@ const EXT_MODELO: [&str; 2] = [".gguf", ".safetensors"];
 const EXT_INCOMPLETA: [&str; 3] = [".part", ".tmp", ".incomplete"];
 const UMBRAL_TMP_MODELO: u64 = 50 * 1024 * 1024;
 const MAX_ARCHIVOS_IA: usize = 5000;
-const CARPETAS_RUNTIME_IA: [&str; 6] =
-    ["terminal", "components", "procs", "runtime", "install", "launch"];
-const MARCAS_CARPETA_MODELO: [&str; 6] =
-    [".ollama", ".lmstudio", "huggingface", "strata", "models", "modelos"];
+const CARPETAS_RUNTIME_IA: [&str; 6] = [
+    "terminal",
+    "components",
+    "procs",
+    "runtime",
+    "install",
+    "launch",
+];
+const MARCAS_CARPETA_MODELO: [&str; 6] = [
+    ".ollama",
+    ".lmstudio",
+    "huggingface",
+    "strata",
+    "models",
+    "modelos",
+];
 
 // ---------------------------------------------------------------------------
 // Helpers de ruta
@@ -369,7 +386,12 @@ fn procesos_en_ejecucion() -> HashSet<String> {
         entry.dw_size = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(snap, &mut entry) != 0;
         while ok {
-            let nombre: Vec<u16> = entry.sz_exe_file.iter().take_while(|&&c| c != 0).copied().collect();
+            let nombre: Vec<u16> = entry
+                .sz_exe_file
+                .iter()
+                .take_while(|&&c| c != 0)
+                .copied()
+                .collect();
             let nombre = String::from_utf16_lossy(&nombre).to_lowercase();
             if !nombre.is_empty() {
                 nombres.insert(nombre);
@@ -384,15 +406,14 @@ fn procesos_en_ejecucion() -> HashSet<String> {
 /// `(nombre_proceso, abierto)` para un ítem de caché; `(None, false)` si no
 /// aplica (`_proceso_de_item`): empareja por subcadena contra «nombre + ruta»
 /// en minúsculas.
-fn proceso_de_item(
-    nombre: &str,
-    ruta: &str,
-    procesos: &HashSet<String>,
-) -> (Option<String>, bool) {
+fn proceso_de_item(nombre: &str, ruta: &str, procesos: &HashSet<String>) -> (Option<String>, bool) {
     let texto = format!("{nombre} {ruta}").to_lowercase();
     for (clave, exe) in PROCESOS_CONOCIDOS {
         if texto.contains(clave) {
-            return (Some(exe.to_string()), procesos.contains(&exe.to_lowercase()));
+            return (
+                Some(exe.to_string()),
+                procesos.contains(&exe.to_lowercase()),
+            );
         }
     }
     (None, false)
@@ -555,7 +576,7 @@ fn detectar_pycache(perfil: &str) -> Vec<Value> {
 fn tamano_papelera_unidad(ruta: Option<&str>) -> (u64, i32) {
     #[repr(C)]
     #[derive(Default)]
-    struct SHERBINSIZEW {
+    struct ShQueryRBinInfo {
         cb: u32,
         _reserved: u32,
         total: i64,
@@ -564,14 +585,20 @@ fn tamano_papelera_unidad(ruta: Option<&str>) -> (u64, i32) {
 
     #[link(name = "shell32")]
     extern "system" {
-        fn SHQueryRecycleBinW(root: *const u16, info: *mut SHERBINSIZEW) -> i32;
+        fn SHQueryRecycleBinW(root: *const u16, info: *mut ShQueryRBinInfo) -> i32;
     }
 
     use std::os::windows::ffi::OsStrExt;
-    let mut info = SHERBINSIZEW::default();
-    info.cb = std::mem::size_of::<SHERBINSIZEW>() as u32;
-    let raiz: Option<Vec<u16>> = ruta
-        .map(|r| std::ffi::OsStr::new(r).encode_wide().chain(Some(0)).collect());
+    let mut info = ShQueryRBinInfo {
+        cb: std::mem::size_of::<ShQueryRBinInfo>() as u32,
+        ..Default::default()
+    };
+    let raiz: Option<Vec<u16>> = ruta.map(|r| {
+        std::ffi::OsStr::new(r)
+            .encode_wide()
+            .chain(Some(0))
+            .collect()
+    });
     let hr = unsafe {
         SHQueryRecycleBinW(
             raiz.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
@@ -727,14 +754,38 @@ fn rutas_steam_commonredist() -> Vec<(String, String)> {
 fn caches_gpu_shaders(local: &str) -> Vec<(&'static str, String)> {
     vec![
         ("DirectX Shader Cache", format!("{local}\\D3DSCache")),
-        ("AMD Shader Cache (DxCache)", format!("{local}\\AMD\\DxCache")),
-        ("AMD Shader Cache (GLCache)", format!("{local}\\AMD\\GLCache")),
-        ("AMD Shader Cache (DxcCache)", format!("{local}\\AMD\\DxcCache")),
-        ("AMD Shader Cache (VkCache)", format!("{local}\\AMD\\VkCache")),
-        ("NVIDIA Shader Cache (DXCache)", format!("{local}\\NVIDIA\\DXCache")),
-        ("NVIDIA Shader Cache (GLCache)", format!("{local}\\NVIDIA\\GLCache")),
-        ("NVIDIA Shader Cache (NV_Cache)", format!("{local}\\NVIDIA\\NV_Cache")),
-        ("NVIDIA Shader Cache (NV_Cache · Corporation)", format!("{local}\\NVIDIA Corporation\\NV_Cache")),
+        (
+            "AMD Shader Cache (DxCache)",
+            format!("{local}\\AMD\\DxCache"),
+        ),
+        (
+            "AMD Shader Cache (GLCache)",
+            format!("{local}\\AMD\\GLCache"),
+        ),
+        (
+            "AMD Shader Cache (DxcCache)",
+            format!("{local}\\AMD\\DxcCache"),
+        ),
+        (
+            "AMD Shader Cache (VkCache)",
+            format!("{local}\\AMD\\VkCache"),
+        ),
+        (
+            "NVIDIA Shader Cache (DXCache)",
+            format!("{local}\\NVIDIA\\DXCache"),
+        ),
+        (
+            "NVIDIA Shader Cache (GLCache)",
+            format!("{local}\\NVIDIA\\GLCache"),
+        ),
+        (
+            "NVIDIA Shader Cache (NV_Cache)",
+            format!("{local}\\NVIDIA\\NV_Cache"),
+        ),
+        (
+            "NVIDIA Shader Cache (NV_Cache · Corporation)",
+            format!("{local}\\NVIDIA Corporation\\NV_Cache"),
+        ),
         ("Intel Shader Cache", format!("{local}\\Intel\\ShaderCache")),
     ]
 }
@@ -754,7 +805,11 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
         if !Path::new(ruta).is_dir() {
             return; // ítem inexistente: omitir
         }
-        candidatos.push((nombre.to_string(), ruta.to_string(), requiere_admin && !admin));
+        candidatos.push((
+            nombre.to_string(),
+            ruta.to_string(),
+            requiere_admin && !admin,
+        ));
     };
 
     // 1) Papelera de TODOS los volúmenes: tamaño real vía API; se vacía con
@@ -778,14 +833,25 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     agregar("Archivos temporales del usuario", &temp_usuario, false);
 
     // 3) Temporales del sistema (requieren Administrador).
-    agregar("Archivos temporales del sistema", &format!("{unidad_sistema}Windows\\Temp"), true);
-    agregar("Caché de Windows Update", &format!("{unidad_sistema}Windows\\SoftwareDistribution\\Download"), true);
+    agregar(
+        "Archivos temporales del sistema",
+        &format!("{unidad_sistema}Windows\\Temp"),
+        true,
+    );
+    agregar(
+        "Caché de Windows Update",
+        &format!("{unidad_sistema}Windows\\SoftwareDistribution\\Download"),
+        true,
+    );
 
     // 4) Navegadores Chromium: todos los perfiles (Default y Profile *) con sus
     //    tres cachés reales.
     if !local.is_empty() {
         for (carpeta_app, nombre) in [
-            (format!("{local}\\BraveSoftware\\Brave-Browser\\User Data"), "Brave"),
+            (
+                format!("{local}\\BraveSoftware\\Brave-Browser\\User Data"),
+                "Brave",
+            ),
             (format!("{local}\\Google\\Chrome\\User Data"), "Chrome"),
             (format!("{local}\\Microsoft\\Edge\\User Data"), "Edge"),
         ] {
@@ -831,7 +897,7 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     // 7) Cachés de shaders de GPU (DirectX, AMD, NVIDIA, Intel).
     if !local.is_empty() {
         for (nombre, ruta) in caches_gpu_shaders(&local) {
-            agregar(&nombre, &ruta, false);
+            agregar(nombre, &ruta, false);
         }
     }
 
@@ -848,17 +914,29 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
             ("Caché de Yarn", format!("{local}\\Yarn\\Cache")),
             ("Caché de PyInstaller", format!("{local}\\pyinstaller")),
         ] {
-            agregar(&nombre, &ruta, false);
+            agregar(nombre, &ruta, false);
         }
     }
     if !roaming.is_empty() {
-        agregar("Caché de npm (Roaming)", &format!("{roaming}\\npm-cache"), false);
+        agregar(
+            "Caché de npm (Roaming)",
+            &format!("{roaming}\\npm-cache"),
+            false,
+        );
     }
     let perfil = std::env::var("USERPROFILE").unwrap_or_default();
     if !perfil.is_empty() {
-        agregar("Caché de Gradle", &format!("{perfil}\\.gradle\\caches"), false);
+        agregar(
+            "Caché de Gradle",
+            &format!("{perfil}\\.gradle\\caches"),
+            false,
+        );
         // v2.2 lote 9: caché de registro de Cargo (opt-in «desarrollo»).
-        agregar("Caché de Cargo", &format!("{perfil}\\.cargo\\registry\\cache"), false);
+        agregar(
+            "Caché de Cargo",
+            &format!("{perfil}\\.cargo\\registry\\cache"),
+            false,
+        );
     }
 
     // 8c) Redistribuibles de Steam `_CommonRedist` (v2.2 lote 9, opt-in
@@ -873,7 +951,11 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     // 8b) __pycache__ temporales del perfil del usuario (profundidad limitada).
     for pyc in detectar_pycache(&perfil) {
         let padre = dirname(pyc["ruta"].as_str().unwrap_or(""));
-        let padre = if padre.is_empty() { "?" } else { &basename(&padre) };
+        let padre = if padre.is_empty() {
+            "?"
+        } else {
+            &basename(&padre)
+        };
         items.push(json!({
             "nombre": format!("Caché __pycache__ ({padre})"),
             "ruta": pyc["ruta"], "bytes": pyc["bytes"], "archivos": pyc["archivos"],
@@ -885,7 +967,11 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     // corriente, así que NO requiere Administrador (MEN-02: el flag True
     // marcaba la carpeta del usuario como needing elevación).
     if !local.is_empty() {
-        agregar("Volcados de fallos (CrashDumps)", &format!("{local}\\CrashDumps"), false);
+        agregar(
+            "Volcados de fallos (CrashDumps)",
+            &format!("{local}\\CrashDumps"),
+            false,
+        );
     }
 
     // 10) Caché de Delivery Optimization (solo si la ruta es accesible).
@@ -951,7 +1037,12 @@ fn instaladores_viejos_descargas(dias: i64) -> Vec<Value> {
             }));
         }
     }
-    encontrados.sort_by(|a, b| b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0)));
+    encontrados.sort_by(|a, b| {
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
+    });
     encontrados
 }
 
@@ -989,7 +1080,12 @@ pub fn listar_instaladores_olvidados(dias: i64, carpeta: Option<&str>) -> Vec<Va
             }));
         }
     }
-    encontrados.sort_by(|a, b| b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0)));
+    encontrados.sort_by(|a, b| {
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
+    });
     encontrados
 }
 
@@ -1032,7 +1128,10 @@ fn cache_electron_cuidado(procesos: &HashSet<String>) -> Vec<Value> {
     if roaming.is_empty() {
         return encontrados;
     }
-    for (sub, nombre) in [("Cache", "Caché de VS Code (Cache)"), ("CachedData", "Caché de VS Code (CachedData)")] {
+    for (sub, nombre) in [
+        ("Cache", "Caché de VS Code (Cache)"),
+        ("CachedData", "Caché de VS Code (CachedData)"),
+    ] {
         let ruta = format!("{roaming}\\Code\\{sub}");
         if !Path::new(&ruta).is_dir() {
             continue;
@@ -1070,12 +1169,17 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
     let mut seguro = detectar_caches_seguro(&procesos);
     if seguro.is_empty() {
         // Respaldo: carpetas limpiables clásicas (>5 MB) si no hay cachés.
-        let temp_usuario = std::env::var("TEMP").unwrap_or_else(|_| {
-            "C:\\Users\\%USER%\\AppData\\Local\\Temp".to_string()
-        });
+        let temp_usuario = std::env::var("TEMP")
+            .unwrap_or_else(|_| "C:\\Users\\%USER%\\AppData\\Local\\Temp".to_string());
         for (nombre, ruta) in [
-            ("Caché de Windows Update", "C:\\Windows\\SoftwareDistribution\\Download".to_string()),
-            ("Archivos temporales del sistema", "C:\\Windows\\Temp".to_string()),
+            (
+                "Caché de Windows Update",
+                "C:\\Windows\\SoftwareDistribution\\Download".to_string(),
+            ),
+            (
+                "Archivos temporales del sistema",
+                "C:\\Windows\\Temp".to_string(),
+            ),
             ("Carpeta Temp del usuario", temp_usuario),
             ("Papelera de reciclaje (C:)", "C:\\$Recycle.Bin".to_string()),
         ] {
@@ -1139,8 +1243,7 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
             continue;
         }
         vistas.insert(clave_ruta(ruta));
-        let critico = ARCHIVOS_NO_BORRAR
-            .contains(&basename(ruta).to_lowercase().as_str());
+        let critico = ARCHIVOS_NO_BORRAR.contains(&basename(ruta).to_lowercase().as_str());
         recs.push(json!({
             "nivel": "CUIDADO", "nombre": basename(ruta), "ruta": ruta,
             "bytes": g["bytes"], "archivos": 1, "tipo": "archivo",
@@ -1169,7 +1272,8 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
                     continue;
                 }
                 vistas.insert(clave_ruta(ruta));
-                let (exe, abierto) = proceso_de_item(&format!("Caché de {}", a["nombre"]), ruta, &procesos);
+                let (exe, abierto) =
+                    proceso_de_item(&format!("Caché de {}", a["nombre"]), ruta, &procesos);
                 recs.push(json!({
                     "nivel": "CUIDADO",
                     "nombre": format!("Caché de {}", a["nombre"].as_str().unwrap_or("")),
@@ -1197,7 +1301,10 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
             "motivo": it.get("motivo").cloned().unwrap_or(Value::Null),
         }));
     };
-    for it in instaladores_viejos_descargas(DIAS_INSTALADOR_VIEJO).iter().take(20) {
+    for it in instaladores_viejos_descargas(DIAS_INSTALADOR_VIEJO)
+        .iter()
+        .take(20)
+    {
         agregar_cuidado(it, &mut recs, &mut vistas);
     }
     for it in volcados_memoria() {
@@ -1209,7 +1316,10 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
 
     // VACIAR primero y CUIDADO después (orden de la allowlist del escaneo).
     let por_bytes = |a: &Value, b: &Value| {
-        b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0))
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
     };
     let mut vaciar: Vec<Value> = recs
         .iter()
@@ -1342,7 +1452,10 @@ fn es_cache_windows_update(ruta: &str) -> bool {
 /// net start SIEMPRE (aunque el vaciado falle); los pasos del servicio se
 /// auditan en dstforge_log.txt por la propia orquestación.
 fn limpiar_cache_wu(it: &Value) -> Value {
-    let nombre = it["nombre"].as_str().filter(|s| !s.is_empty()).unwrap_or("Caché de Windows Update");
+    let nombre = it["nombre"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Caché de Windows Update");
     let ruta = it["ruta"].as_str().unwrap_or("");
     let marca = api_common::marca_local();
 
@@ -1374,10 +1487,16 @@ fn limpiar_cache_wu(it: &Value) -> Value {
 /// "omitidos_permisos", "omitidos_en_uso", "resultado"}; los archivos
 /// críticos de Windows se omiten siempre.
 fn limpiar_item(it: &Value) -> Value {
-    let nombre = it["nombre"].as_str().filter(|s| !s.is_empty()).unwrap_or("?");
+    let nombre = it["nombre"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("?");
     let tipo = it["tipo"].as_str().unwrap_or("directorio");
     let ruta = it["ruta"].as_str().unwrap_or("");
-    let critico = it.get("no_borrar").and_then(Value::as_bool).unwrap_or(false)
+    let critico = it
+        .get("no_borrar")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
         || ARCHIVOS_NO_BORRAR.contains(&basename(ruta).to_lowercase().as_str());
 
     if critico {
@@ -1513,9 +1632,7 @@ fn es_token_cuant(tok: &str) -> bool {
 
 /// Tokenización `[-. ]+` de un nombre (sin tokens vacíos).
 fn tokenizar(s: &str) -> Vec<&str> {
-    s.split(|c| c == '-' || c == '.' || c == ' ')
-        .filter(|t| !t.is_empty())
-        .collect()
+    s.split(['-', '.', ' ']).filter(|t| !t.is_empty()).collect()
 }
 
 /// Prefijo base del modelo: quita el sufijo de shard y los tokens finales de
@@ -1603,9 +1720,7 @@ fn escanear_carpeta_ia(raiz: &str) -> Vec<(String, u64)> {
                 continue;
             }
             let ext = extension(&entry.file_name().to_string_lossy());
-            if !EXT_MODELO.contains(&ext.as_str())
-                && !EXT_INCOMPLETA.contains(&ext.as_str())
-            {
+            if !EXT_MODELO.contains(&ext.as_str()) && !EXT_INCOMPLETA.contains(&ext.as_str()) {
                 continue; // ajeno a modelos (.py/.dll/...): no cuenta
             }
             encontrados.push((path_s, meta.len()));
@@ -1672,7 +1787,10 @@ fn detectar_incompletos(archivos: &[(String, u64)], umbral_tmp: u64) -> Vec<Valu
         }));
     }
     salida.sort_by(|a, b| {
-        b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0))
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
     });
     salida
 }
@@ -1712,7 +1830,9 @@ fn detectar_shards_huerfanos(archivos: &[(String, u64)]) -> Vec<Value> {
     }
     let mut huerfanos = Vec::new();
     for g in grupos.values() {
-        let faltan: Vec<u32> = (1..=g.total).filter(|n| !g.partes.contains_key(n)).collect();
+        let faltan: Vec<u32> = (1..=g.total)
+            .filter(|n| !g.partes.contains_key(n))
+            .collect();
         if faltan.is_empty() {
             continue; // grupo completo: no es huérfano
         }
@@ -1728,7 +1848,10 @@ fn detectar_shards_huerfanos(archivos: &[(String, u64)]) -> Vec<Value> {
         }));
     }
     huerfanos.sort_by(|a, b| {
-        b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0))
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
     });
     huerfanos
 }
@@ -1756,10 +1879,12 @@ fn detectar_cuantizaciones_multiples(archivos: &[(String, u64)]) -> Vec<Value> {
         if base.is_empty() {
             continue;
         }
-        let g = grupos.entry(base.to_lowercase()).or_insert_with(|| GrupoCuant {
-            modelo: base.clone(),
-            ..Default::default()
-        });
+        let g = grupos
+            .entry(base.to_lowercase())
+            .or_insert_with(|| GrupoCuant {
+                modelo: base.clone(),
+                ..Default::default()
+            });
         g.variantes
             .entry(variante_cuantizacion(&nombre))
             .or_default()
@@ -1776,7 +1901,11 @@ fn detectar_cuantizaciones_multiples(archivos: &[(String, u64)]) -> Vec<Value> {
             .variantes
             .keys()
             .map(|v| {
-                json!(if v.is_empty() { "(sin sufijo)".to_string() } else { v.clone() })
+                json!(if v.is_empty() {
+                    "(sin sufijo)".to_string()
+                } else {
+                    v.clone()
+                })
             })
             .collect();
         multiples.push(json!({
@@ -1785,7 +1914,10 @@ fn detectar_cuantizaciones_multiples(archivos: &[(String, u64)]) -> Vec<Value> {
         }));
     }
     multiples.sort_by(|a, b| {
-        b["bytes"].as_u64().unwrap_or(0).cmp(&a["bytes"].as_u64().unwrap_or(0))
+        b["bytes"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["bytes"].as_u64().unwrap_or(0))
     });
     multiples
 }
@@ -1818,8 +1950,7 @@ pub fn auditar_modelos() -> Value {
         .iter()
         .filter(|(ruta, tam)| {
             let ext = extension(ruta);
-            (!EXT_MODELO.contains(&ext.as_str())
-                && !EXT_INCOMPLETA.contains(&ext.as_str()))
+            (!EXT_MODELO.contains(&ext.as_str()) && !EXT_INCOMPLETA.contains(&ext.as_str()))
                 || (ext == ".tmp" && !es_carpeta_modelo(ruta) && tam < &UMBRAL_TMP_MODELO)
         })
         .map(|(ruta, _)| normcase(ruta))
@@ -1920,9 +2051,7 @@ pub fn buscar_restos(nombre: &str, editor: &str) -> Result<Vec<Value>, String> {
     let _ = editor;
     let nombre_norm = api_common::norm(nombre);
     if nombre_norm.chars().count() < 3 {
-        return Err(
-            "Nombre de aplicación demasiado corto (mínimo 3 caracteres)".to_string()
-        );
+        return Err("Nombre de aplicación demasiado corto (mínimo 3 caracteres)".to_string());
     }
     let estricto = nombre_norm.chars().count() >= 4;
     let mut encontrados = Vec::new();
@@ -2020,9 +2149,7 @@ pub(crate) fn validar_rutas_papelera(rutas: &Value) -> Result<(Vec<String>, Vec<
         }
     }
     if validas.is_empty() {
-        return Err(
-            "Ninguna de las rutas es válida para enviarse a la Papelera".to_string()
-        );
+        return Err("Ninguna de las rutas es válida para enviarse a la Papelera".to_string());
     }
     Ok((validas, invalidas))
 }
@@ -2044,7 +2171,9 @@ pub(crate) fn auditar_papelera(
     for inv in invalidas {
         let motivo = inv.get("motivo").and_then(Value::as_str).unwrap_or("");
         let ruta = inv.get("ruta").and_then(Value::as_str).unwrap_or("");
-        lineas.push(format!("[{marca}] PAPELERA | rechazada ({motivo}) | {ruta}"));
+        lineas.push(format!(
+            "[{marca}] PAPELERA | rechazada ({motivo}) | {ruta}"
+        ));
     }
     lineas.push(format!(
         "[{marca}] PAPELERA | resultado: {} | {movidas} enviada(s) a la Papelera (recuperables)",
@@ -2092,16 +2221,10 @@ pub async fn api_clean(
         .unwrap_or("")
         .to_string();
     let Some((activo, items)) = api_common::leer_seguro() else {
-        return api_common::json_error(
-            403,
-            "No hay ningún escaneo completado con cachés SEGURO",
-        );
+        return api_common::json_error(403, "No hay ningún escaneo completado con cachés SEGURO");
     };
     if scan_id != activo {
-        return api_common::json_error(
-            403,
-            "scan_id obsoleto o desconocido; vuelve a escanear",
-        );
+        return api_common::json_error(403, "scan_id obsoleto o desconocido; vuelve a escanear");
     }
 
     // Selección de ítems: por índice, por ruta EXACTA o VACIAR sin admin.
@@ -2117,10 +2240,7 @@ pub async fn api_clean(
                 );
             };
             if n < 0 || n as usize >= items.len() {
-                return api_common::json_error(
-                    400,
-                    &format!("Índice fuera de la allowlist: {n}"),
-                );
+                return api_common::json_error(400, &format!("Índice fuera de la allowlist: {n}"));
             }
             sel.push(items[n as usize].clone());
         }
@@ -2198,9 +2318,18 @@ pub async fn api_clean(
     let mut archivos_total = 0u64;
     for r in &resumenes {
         liberado_total += r.get("liberado_bytes").and_then(Value::as_u64).unwrap_or(0);
-        om_permisos_total += r.get("omitidos_permisos").and_then(Value::as_u64).unwrap_or(0);
-        om_en_uso_total += r.get("omitidos_en_uso").and_then(Value::as_u64).unwrap_or(0);
-        archivos_total += r.get("archivos_borrados").and_then(Value::as_u64).unwrap_or(0);
+        om_permisos_total += r
+            .get("omitidos_permisos")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        om_en_uso_total += r
+            .get("omitidos_en_uso")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        archivos_total += r
+            .get("archivos_borrados")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         let resultado = r
             .get("resultado")
             .and_then(Value::as_str)
@@ -2370,13 +2499,8 @@ fn deshacer_todo_dstforge() -> Value {
         let id_entrada = e.get("id").and_then(Value::as_str).unwrap_or("");
         let nombre = e.get("nombre").and_then(Value::as_str).unwrap_or("");
         let origen = e.get("origen").and_then(Value::as_str).unwrap_or("");
-        let (ok_e, detalle_e) = crate::sistema::toggle_inicio(
-            "habilitar",
-            id_entrada,
-            nombre,
-            "",
-            origen,
-        );
+        let (ok_e, detalle_e) =
+            crate::sistema::toggle_inicio("habilitar", id_entrada, nombre, "", origen);
         if ok_e {
             habilitados += 1;
         } else {
@@ -2427,10 +2551,7 @@ fn deshacer_todo_dstforge() -> Value {
         let junta: String = errores.join("; ").chars().take(300).collect();
         linea.push_str(&format!(" | {junta}"));
     }
-    api_common::escribir_log(&[
-        format!("=== DSTForge {marca} — Deshacer todo ==="),
-        linea,
-    ]);
+    api_common::escribir_log(&[format!("=== DSTForge {marca} — Deshacer todo ==="), linea]);
     json!({
         "ok": errores.is_empty(),
         "dry_run": false,
@@ -2689,9 +2810,16 @@ mod pruebas_lote9_optin_gaming {
             "desarrollo"
         );
         // Las clasificaciones anteriores NO cambian.
-        assert_eq!(subcategoria_de("papelera", "Papelera de reciclaje", ""), "sistema");
         assert_eq!(
-            subcategoria_de("directorio", "Caché de Chrome (Default\\Cache)", r"C:\Users\ana\AppData\Local\Google\Chrome\User Data\Default\Cache"),
+            subcategoria_de("papelera", "Papelera de reciclaje", ""),
+            "sistema"
+        );
+        assert_eq!(
+            subcategoria_de(
+                "directorio",
+                "Caché de Chrome (Default\\Cache)",
+                r"C:\Users\ana\AppData\Local\Google\Chrome\User Data\Default\Cache"
+            ),
             "navegadores"
         );
     }
@@ -2732,7 +2860,10 @@ mod pruebas_lote9_optin_gaming {
                 rl.ends_with("\\steamapps\\common\\steamworks shared\\_commonredist"),
                 "ruta fuera de la subcarpeta cerrada: {ruta}"
             );
-            assert!(rl.contains("steamworks shared"), "falta Steamworks Shared: {ruta}");
+            assert!(
+                rl.contains("steamworks shared"),
+                "falta Steamworks Shared: {ruta}"
+            );
             assert!(!nombre.is_empty());
         }
     }
@@ -2785,8 +2916,17 @@ mod pruebas_seguridad_rutas {
             );
         }
         // Las exclusiones clásicas de almacenamiento siguen intactas.
-        for otra in ["packages", "packagecache", "modifiedwindowsapps", "temp", "tmp"] {
-            assert!(RESTOS_EXCLUIR.contains(&otra), "falta la exclusión «{otra}»");
+        for otra in [
+            "packages",
+            "packagecache",
+            "modifiedwindowsapps",
+            "temp",
+            "tmp",
+        ] {
+            assert!(
+                RESTOS_EXCLUIR.contains(&otra),
+                "falta la exclusión «{otra}»"
+            );
         }
     }
 
@@ -2795,8 +2935,14 @@ mod pruebas_seguridad_rutas {
     #[test]
     fn papelera_rechaza_lista_vacia_y_cuerpo_invalido() {
         // Lista vacía / cuerpo que no es array / solo rutas vacías: Err.
-        assert!(validar_rutas_papelera(&serde_json::json!([])).is_err(), "lista vacía");
-        assert!(validar_rutas_papelera(&serde_json::Value::Null).is_err(), "cuerpo no-array");
+        assert!(
+            validar_rutas_papelera(&serde_json::json!([])).is_err(),
+            "lista vacía"
+        );
+        assert!(
+            validar_rutas_papelera(&serde_json::Value::Null).is_err(),
+            "cuerpo no-array"
+        );
         assert!(
             validar_rutas_papelera(&serde_json::json!(["", "   "])).is_err(),
             "solo rutas vacías o en blanco"
@@ -2806,7 +2952,12 @@ mod pruebas_seguridad_rutas {
     #[test]
     fn papelera_rechaza_raiz_de_unidad_y_rutas_criticas() {
         // Raíz de unidad y carpetas críticas: ruta_papelera_permitida las veta.
-        for critica in ["C:\\", "C:\\Windows", "C:\\Windows\\System32", "C:\\Program Files"] {
+        for critica in [
+            "C:\\",
+            "C:\\Windows",
+            "C:\\Windows\\System32",
+            "C:\\Program Files",
+        ] {
             assert!(
                 !crate::api_common::ruta_papelera_permitida(critica),
                 "«{critica}» debe estar bloqueada para la papelera"
@@ -2847,7 +2998,8 @@ mod pruebas_seguridad_rutas {
 
         // Archivo inexistente bajo el temp: motivo «no existe», nunca válido.
         let fantasma = dir.join("no_existe_prueba.bin");
-        let err = validar_rutas_papelera(&serde_json::json!([fantasma.to_string_lossy()])).unwrap_err();
+        let err =
+            validar_rutas_papelera(&serde_json::json!([fantasma.to_string_lossy()])).unwrap_err();
         assert!(err.contains("válida"), "mensaje esperado: {err}");
 
         // Mixta: la existente pasa la validación; la inválida se reporta.
@@ -2860,7 +3012,11 @@ mod pruebas_seguridad_rutas {
         ]))
         .expect("la ruta temporal existente debe ser válida");
         assert_eq!(validas.len(), 1, "solo la existente debe pasar");
-        assert_eq!(invalidas.len(), 1, "la inexistente debe listarse como inválida");
+        assert_eq!(
+            invalidas.len(),
+            1,
+            "la inexistente debe listarse como inválida"
+        );
         assert_eq!(invalidas[0]["motivo"], "no existe");
         // El archivo real sigue intacto tras validar.
         assert!(real.exists());
@@ -2873,7 +3029,10 @@ mod pruebas_seguridad_rutas {
         // Nombre vacío o <3 caracteres: Err ANTES de tocar disco.
         for malo in ["", "  ", "a", "ab"] {
             let err = buscar_restos(malo, "").unwrap_err();
-            assert!(err.contains("corto") || err.contains("caracteres"), "mensaje: {err}");
+            assert!(
+                err.contains("corto") || err.contains("caracteres"),
+                "mensaje: {err}"
+            );
         }
     }
 
@@ -2911,7 +3070,10 @@ mod pruebas_seguridad_rutas {
         assert_eq!(medir_carpeta(&dir.to_string_lossy()), (tam, n));
 
         // tamano_archivo sobre el archivo Unicode.
-        assert_eq!(tamano_archivo(&sub.join("archivo_ñandi.txt").to_string_lossy()), 123);
+        assert_eq!(
+            tamano_archivo(&sub.join("archivo_ñandi.txt").to_string_lossy()),
+            123
+        );
     }
 
     #[test]
@@ -2930,9 +3092,18 @@ mod pruebas_seguridad_rutas {
             .iter()
             .map(|r| basename(r).to_lowercase())
             .collect();
-        assert!(nombres.contains(&"default".to_string()), "falta Default: {nombres:?}");
-        assert!(nombres.contains(&"profile 1".to_string()), "falta Profile 1: {nombres:?}");
-        assert!(!nombres.contains(&"otro".to_string()), "«Otro» no debe emparejar");
+        assert!(
+            nombres.contains(&"default".to_string()),
+            "falta Default: {nombres:?}"
+        );
+        assert!(
+            nombres.contains(&"profile 1".to_string()),
+            "falta Profile 1: {nombres:?}"
+        );
+        assert!(
+            !nombres.contains(&"otro".to_string()),
+            "«Otro» no debe emparejar"
+        );
 
         // Padre inexistente: [] sin panic.
         let fantasma = dir.join("no_existe");
@@ -2955,7 +3126,11 @@ mod pruebas_seguridad_rutas {
         std::fs::write(excluida.join("x.pyc"), vec![2u8; 32]).unwrap();
 
         let encontrados = detectar_pycache(&dir.to_string_lossy());
-        assert_eq!(encontrados.len(), 1, "solo el __pycache__ legítimo: {encontrados:?}");
+        assert_eq!(
+            encontrados.len(),
+            1,
+            "solo el __pycache__ legítimo: {encontrados:?}"
+        );
         assert_eq!(encontrados[0]["bytes"], 64);
         assert_eq!(encontrados[0]["archivos"], 1);
 
@@ -3010,7 +3185,10 @@ mod pruebas_seguridad_rutas {
     /// Construye un EstadoServidor de prueba y cabeceras CSRF válidas para
     /// invocar el handler directamente (las rutas rechazadas retornan ANTES
     /// de cualquier efecto, así que nunca se lanza el Explorador).
-    fn estado_y_cabeceras_validas(token: &str, puerto: u16) -> (
+    fn estado_y_cabeceras_validas(
+        token: &str,
+        puerto: u16,
+    ) -> (
         std::sync::Arc<crate::server::EstadoServidor>,
         axum::http::HeaderMap,
     ) {
@@ -3040,10 +3218,7 @@ mod pruebas_seguridad_rutas {
         let (estado, _) = estado_y_cabeceras_validas("token-ok", 49321);
         let mut headers_malos = axum::http::HeaderMap::new();
         headers_malos.insert("x-session-token", "token-malo".parse().unwrap());
-        headers_malos.insert(
-            axum::http::header::HOST,
-            "127.0.0.1:49321".parse().unwrap(),
-        );
+        headers_malos.insert(axum::http::header::HOST, "127.0.0.1:49321".parse().unwrap());
         headers_malos.insert(
             axum::http::header::CONTENT_TYPE,
             "application/json".parse().unwrap(),

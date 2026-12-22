@@ -35,7 +35,13 @@ use crate::config;
 /// SHA-1 mínimo (sin dependencias externas): mismos dígitos hex que
 /// `hashlib.sha1(...).hexdigest()` de la versión Python.
 fn sha1_hex(datos: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
     let largo_bits = (datos.len() as u64).wrapping_mul(8);
     let mut msg = datos.to_vec();
     msg.push(0x80);
@@ -52,7 +58,7 @@ fn sha1_hex(datos: &[u8]) -> String {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
         }
         let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for i in 0..80 {
+        for (i, &wi) in w.iter().enumerate() {
             let (f, k) = match i {
                 0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999),
                 20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
@@ -64,7 +70,7 @@ fn sha1_hex(datos: &[u8]) -> String {
                 .wrapping_add(f)
                 .wrapping_add(e)
                 .wrapping_add(k)
-                .wrapping_add(w[i]);
+                .wrapping_add(wi);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -166,8 +172,7 @@ const INICIO_CLAVES: [(&str, &str, bool); 3] = [
 /// Sistema -> %PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\StartUp
 fn ruta_carpeta_inicio(ambito: &str) -> std::path::PathBuf {
     let base = if ambito == "Sistema" {
-        std::env::var("PROGRAMDATA")
-            .unwrap_or_else(|_| "C:\\ProgramData".to_string())
+        std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".to_string())
     } else {
         std::env::var("APPDATA").unwrap_or_else(|_| {
             let perfil = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".to_string());
@@ -227,8 +232,8 @@ fn listar_inicios_registro() -> Vec<Value> {
     entradas
 }
 
-/// Resuelve los destinos de archivos `.lnk` mediante COM nativo (`IShellLinkW`
-/// + `IPersistFile`). Ante cualquier fallo en un `.lnk` concreto lo omite sin
+/// Resuelve los destinos de archivos `.lnk` mediante COM nativo (`IShellLinkW` +
+/// `IPersistFile`). Ante cualquier fallo en un `.lnk` concreto lo omite sin
 /// fallar ni entrar en pánico: el comando mostrado pasa a ser la ruta propia
 /// del `.lnk`. Nunca lanza.
 fn resolver_objetivos_lnk(rutas: &[String]) -> std::collections::HashMap<String, String> {
@@ -327,7 +332,10 @@ fn resolver_objetivos_lnk(rutas: &[String]) -> std::collections::HashMap<String,
 fn listar_inicios_carpeta() -> Vec<Value> {
     let mut crudos: Vec<(String, bool, String, String)> = Vec::new(); // (ambito, requiere_admin, archivo, ruta)
     let mut rutas_lnk: Vec<String> = Vec::new();
-    for (_var, ambito, requiere_admin) in [("APPDATA", "Usuario", false), ("PROGRAMDATA", "Sistema", true)] {
+    for (_var, ambito, requiere_admin) in [
+        ("APPDATA", "Usuario", false),
+        ("PROGRAMDATA", "Sistema", true),
+    ] {
         let carpeta = ruta_carpeta_inicio(ambito);
         let Ok(lectura) = std::fs::read_dir(&carpeta) else {
             continue;
@@ -339,11 +347,9 @@ fn listar_inicios_carpeta() -> Vec<Value> {
                 let ruta = e.path();
                 (nombre, ruta)
             })
-            .filter(|(nombre, ruta)| {
-                nombre.to_lowercase() != "desktop.ini" && ruta.is_file()
-            })
+            .filter(|(nombre, ruta)| nombre.to_lowercase() != "desktop.ini" && ruta.is_file())
             .collect();
-        nombres.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        nombres.sort_by_key(|a| a.0.to_lowercase());
         for (nombre, ruta) in nombres {
             let ruta_str = ruta.to_string_lossy().to_string();
             if ruta_str.to_lowercase().ends_with(".lnk") {
@@ -356,7 +362,10 @@ fn listar_inicios_carpeta() -> Vec<Value> {
     let mut entradas = Vec::new();
     for (ambito, requiere_admin, archivo, ruta) in crudos {
         let id = id_entrada_inicio(&format!("CARPETA|{ambito}|{ruta}"));
-        let comando = objetivos.get(&ruta).cloned().unwrap_or_else(|| ruta.clone());
+        let comando = objetivos
+            .get(&ruta)
+            .cloned()
+            .unwrap_or_else(|| ruta.clone());
         entradas.push(json!({
             "id": id,
             "nombre": archivo,
@@ -395,14 +404,16 @@ fn listar_tareas_logon() -> Vec<Value> {
     let Some(datos) = extraer_json_lista(out.trim()) else {
         return Vec::new();
     };
-    let usuario_actual = std::env::var("USERNAME")
-        .unwrap_or_default()
-        .to_lowercase();
+    let usuario_actual = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
     let mut tareas = Vec::new();
     for t in a_lista(Some(&datos)) {
         let ruta_tarea = {
             let v = t.get("PATH").and_then(Value::as_str).unwrap_or("").trim();
-            if v.is_empty() { "\\" } else { v }
+            if v.is_empty() {
+                "\\"
+            } else {
+                v
+            }
         }
         .to_string();
         // Doble seguridad: excluir también aquí el núcleo Microsoft.
@@ -410,18 +421,34 @@ fn listar_tareas_logon() -> Vec<Value> {
         if bajo == "\\microsoft" || bajo.starts_with("\\microsoft\\") {
             continue;
         }
-        let nombre = t.get("NAME").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let nombre = t
+            .get("NAME")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if nombre.is_empty() {
             continue;
         }
         let usuario = t.get("USER").and_then(Value::as_str).unwrap_or("").trim();
-        let base_usuario = usuario.rsplit('\\').next().unwrap_or(usuario).to_lowercase();
+        let base_usuario = usuario
+            .rsplit('\\')
+            .next()
+            .unwrap_or(usuario)
+            .to_lowercase();
         let ambito = if !usuario_actual.is_empty() && base_usuario == usuario_actual {
             "Usuario"
         } else {
             "Sistema"
         };
-        let estado = if t.get("STATE").and_then(Value::as_str).unwrap_or("").trim().to_lowercase() == "disabled" {
+        let estado = if t
+            .get("STATE")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase()
+            == "disabled"
+        {
             "deshabilitado"
         } else {
             "activo"
@@ -500,16 +527,17 @@ fn expande_vars_entorno(texto: &str) -> String {
 ///   * ruta sin comillas con espacios internos: `C:\Program Files\App\app.exe --flag`
 ///     (se acumulan piezas hasta la primera con extensión ejecutable);
 ///   * ruta directa simple, con expansión posterior de `%VAR%`.
+///
 /// Scripts (`.bat/.cmd/.vbs/.ps1`), comandos sin extensión y vacíos → `None`.
 pub(crate) fn extraer_ejecutable(comando: &str) -> Option<String> {
     let texto = comando.trim();
     if texto.is_empty() {
         return None;
     }
-    let bruto: String = if texto.starts_with('"') {
+    let bruto: String = if let Some(sin_comilla) = texto.strip_prefix('"') {
         // Ruta entrecomillada: lo que hay dentro de la primera pareja de
         // comillas; el resto (si existe) son argumentos.
-        texto[1..].split_once('"')?.0.to_string()
+        sin_comilla.split_once('"')?.0.to_string()
     } else {
         // Ruta sin comillas: acumular piezas hasta la primera que termine en
         // extensión ejecutable (cubre espacios internos sin comillas).
@@ -518,7 +546,10 @@ pub(crate) fn extraer_ejecutable(comando: &str) -> Option<String> {
         for pieza in texto.split_whitespace() {
             piezas.push(pieza);
             let bajo = pieza.to_lowercase();
-            if FIRMA_EXT_OK.iter().any(|e| bajo.ends_with(&format!(".{e}"))) {
+            if FIRMA_EXT_OK
+                .iter()
+                .any(|e| bajo.ends_with(&format!(".{e}")))
+            {
                 ruta = Some(piezas.join(" "));
                 break;
             }
@@ -530,7 +561,10 @@ pub(crate) fn extraer_ejecutable(comando: &str) -> Option<String> {
         return None;
     }
     let bajo = ruta.to_lowercase();
-    if !FIRMA_EXT_OK.iter().any(|e| bajo.ends_with(&format!(".{e}"))) {
+    if !FIRMA_EXT_OK
+        .iter()
+        .any(|e| bajo.ends_with(&format!(".{e}")))
+    {
         return None;
     }
     Some(expande_vars_entorno(&ruta))
@@ -558,8 +592,8 @@ pub(crate) fn verificar_firma_archivo(ruta: &str) -> (&'static str, Option<Strin
     use windows::Win32::Security::WinTrust::{
         WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
         WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE,
-        WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
-        WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+        WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
+        WTD_UI_NONE,
     };
 
     if !std::path::Path::new(ruta).is_file() {
@@ -644,6 +678,7 @@ pub(crate) fn verificar_firma_archivo(ruta: &str) -> (&'static str, Option<Strin
 #[cfg(windows)]
 fn codigo_catalogo_offline(ruta: &str) -> Option<i32> {
     use windows::core::PCWSTR;
+    use windows::Win32::Foundation::GENERIC_READ;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::Cryptography::Catalog::{
         CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
@@ -660,14 +695,15 @@ fn codigo_catalogo_offline(ruta: &str) -> Option<i32> {
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_EXISTING,
     };
-    use windows::Win32::Foundation::GENERIC_READ;
 
     let ruta_ancha: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
     // 1) Contexto de administración de catálogos (hash SHA-256).
     let algoritmo: Vec<u16> = "SHA256".encode_utf16().chain(std::iter::once(0)).collect();
     let mut catadmin: isize = 0;
-    if unsafe { CryptCATAdminAcquireContext2(&mut catadmin, None, PCWSTR(algoritmo.as_ptr()), None, 0) }
-        .is_err()
+    if unsafe {
+        CryptCATAdminAcquireContext2(&mut catadmin, None, PCWSTR(algoritmo.as_ptr()), None, 0)
+    }
+    .is_err()
     {
         return None;
     }
@@ -697,7 +733,13 @@ fn codigo_catalogo_offline(ruta: &str) -> Option<i32> {
     let mut hash = [0u8; 32];
     let mut cb_hash = 32u32;
     let hash_ok = unsafe {
-        CryptCATAdminCalcHashFromFileHandle2(catadmin, hfile, &mut cb_hash, Some(hash.as_mut_ptr()), 0)
+        CryptCATAdminCalcHashFromFileHandle2(
+            catadmin,
+            hfile,
+            &mut cb_hash,
+            Some(hash.as_mut_ptr()),
+            0,
+        )
     };
     if hash_ok.is_err() || cb_hash == 0 || cb_hash > 32 {
         unsafe {
@@ -721,80 +763,81 @@ fn codigo_catalogo_offline(ruta: &str) -> Option<i32> {
         cbStruct: std::mem::size_of::<CATALOG_INFO>() as u32,
         wszCatalogFile: [0u16; 260],
     };
-    let resultado = if unsafe { CryptCATCatalogInfoFromContext(hcatinfo, &mut catalog_info, 0) }.is_ok() {
-        let catalogo = unsafe {
-            CryptCATOpen(
-                PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
-                CRYPTCAT_OPEN_FLAGS(0),
-                0,
-                CRYPTCAT_VERSION(0),
-                0,
-            )
-        };
-        if catalogo.is_invalid() {
-            None
-        } else {
-            let mut catalogo_datos = WINTRUST_CATALOG_INFO {
-                cbStruct: std::mem::size_of::<WINTRUST_CATALOG_INFO>() as u32,
-                dwCatalogVersion: 0,
-                pcwszCatalogFilePath: PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
-                pcwszMemberTag: PCWSTR::null(),
-                pcwszMemberFilePath: PCWSTR(ruta_ancha.as_ptr()),
-                hMemberFile: HANDLE::default(),
-                // Hash ya calculado en el paso 3: sin recálculo ni red.
-                pbCalculatedFileHash: hash.as_ptr() as *mut u8,
-                cbCalculatedFileHash: cb_hash,
-                pcCatalogContext: std::ptr::null_mut(),
-                // Medido: con hCatAdmin = 0 WinVerifyTrust devuelve
-                // TRUST_E_NOSIGNATURE aunque el catálogo contenga el hash;
-                // con el contexto de administración activo la verificación es
-                // 100 % offline y devuelve 0.
-                hCatAdmin: catadmin,
-            };
-            let mut datos = WINTRUST_DATA {
-                cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
-                pPolicyCallbackData: std::ptr::null_mut(),
-                pSIPClientData: std::ptr::null_mut(),
-                dwUIChoice: WTD_UI_NONE,
-                fdwRevocationChecks: WTD_REVOKE_NONE,
-                dwUnionChoice: WTD_CHOICE_CATALOG,
-                Anonymous: WINTRUST_DATA_0 {
-                    pCatalog: &mut catalogo_datos as *mut WINTRUST_CATALOG_INFO,
-                },
-                dwStateAction: WTD_STATEACTION_VERIFY,
-                hWVTStateData: HANDLE::default(),
-                pwszURLReference: windows::core::PWSTR::null(),
-                dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
-                dwUIContext: Default::default(),
-                pSignatureSettings: std::ptr::null_mut(),
-            };
-            let mut accion = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-            // SAFETY: todas las rutas PCWSTR viven en esta pila durante las
-            // dos llamadas; `catalogo_datos` también.
-            let codigo = unsafe {
-                WinVerifyTrust(
-                    None,
-                    &mut accion,
-                    &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+    let resultado =
+        if unsafe { CryptCATCatalogInfoFromContext(hcatinfo, &mut catalog_info, 0) }.is_ok() {
+            let catalogo = unsafe {
+                CryptCATOpen(
+                    PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
+                    CRYPTCAT_OPEN_FLAGS(0),
+                    0,
+                    CRYPTCAT_VERSION(0),
+                    0,
                 )
             };
-            // CIERRE del estado de WinTrust (siempre, sin fugas).
-            datos.dwStateAction = WTD_STATEACTION_CLOSE;
-            unsafe {
-                WinVerifyTrust(
-                    None,
-                    &mut accion,
-                    &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
-                )
-            };
-            unsafe {
-                let _ = CryptCATClose(catalogo);
+            if catalogo.is_invalid() {
+                None
+            } else {
+                let mut catalogo_datos = WINTRUST_CATALOG_INFO {
+                    cbStruct: std::mem::size_of::<WINTRUST_CATALOG_INFO>() as u32,
+                    dwCatalogVersion: 0,
+                    pcwszCatalogFilePath: PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
+                    pcwszMemberTag: PCWSTR::null(),
+                    pcwszMemberFilePath: PCWSTR(ruta_ancha.as_ptr()),
+                    hMemberFile: HANDLE::default(),
+                    // Hash ya calculado en el paso 3: sin recálculo ni red.
+                    pbCalculatedFileHash: hash.as_ptr() as *mut u8,
+                    cbCalculatedFileHash: cb_hash,
+                    pcCatalogContext: std::ptr::null_mut(),
+                    // Medido: con hCatAdmin = 0 WinVerifyTrust devuelve
+                    // TRUST_E_NOSIGNATURE aunque el catálogo contenga el hash;
+                    // con el contexto de administración activo la verificación es
+                    // 100 % offline y devuelve 0.
+                    hCatAdmin: catadmin,
+                };
+                let mut datos = WINTRUST_DATA {
+                    cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+                    pPolicyCallbackData: std::ptr::null_mut(),
+                    pSIPClientData: std::ptr::null_mut(),
+                    dwUIChoice: WTD_UI_NONE,
+                    fdwRevocationChecks: WTD_REVOKE_NONE,
+                    dwUnionChoice: WTD_CHOICE_CATALOG,
+                    Anonymous: WINTRUST_DATA_0 {
+                        pCatalog: &mut catalogo_datos as *mut WINTRUST_CATALOG_INFO,
+                    },
+                    dwStateAction: WTD_STATEACTION_VERIFY,
+                    hWVTStateData: HANDLE::default(),
+                    pwszURLReference: windows::core::PWSTR::null(),
+                    dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
+                    dwUIContext: Default::default(),
+                    pSignatureSettings: std::ptr::null_mut(),
+                };
+                let mut accion = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+                // SAFETY: todas las rutas PCWSTR viven en esta pila durante las
+                // dos llamadas; `catalogo_datos` también.
+                let codigo = unsafe {
+                    WinVerifyTrust(
+                        None,
+                        &mut accion,
+                        &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+                    )
+                };
+                // CIERRE del estado de WinTrust (siempre, sin fugas).
+                datos.dwStateAction = WTD_STATEACTION_CLOSE;
+                unsafe {
+                    WinVerifyTrust(
+                        None,
+                        &mut accion,
+                        &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+                    )
+                };
+                unsafe {
+                    let _ = CryptCATClose(catalogo);
+                }
+                Some(codigo)
             }
-            Some(codigo)
-        }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     unsafe {
         let _ = CloseHandle(hfile);
         if hcatinfo != 0 {
@@ -836,13 +879,13 @@ pub(crate) fn verificar_firma_archivo(ruta: &str) -> (&'static str, Option<Strin
 #[cfg(windows)]
 fn editor_de_firma(ruta: &str) -> Option<String> {
     use windows::Win32::Security::Cryptography::{
-        CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext,
-        CertGetNameStringW, CryptMsgClose, CryptMsgGetParam, CryptQueryObject,
-        CERT_CONTEXT, CERT_FIND_SUBJECT_CERT, CERT_INFO, CERT_NAME_SIMPLE_DISPLAY_TYPE,
-        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
-        CERT_QUERY_CONTENT_TYPE_FLAGS, CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE,
-        CMSG_SIGNER_INFO, CMSG_SIGNER_INFO_PARAM, CRYPT_INTEGER_BLOB, HCERTSTORE,
-        PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+        CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext, CertGetNameStringW,
+        CryptMsgClose, CryptMsgGetParam, CryptQueryObject, CERT_CONTEXT, CERT_FIND_SUBJECT_CERT,
+        CERT_INFO, CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED,
+        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_CONTENT_TYPE_FLAGS,
+        CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE, CMSG_SIGNER_INFO,
+        CMSG_SIGNER_INFO_PARAM, CRYPT_INTEGER_BLOB, HCERTSTORE, PKCS_7_ASN_ENCODING,
+        X509_ASN_ENCODING,
     };
 
     let ruta_ancha: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
@@ -858,7 +901,8 @@ fn editor_de_firma(ruta: &str) -> Option<String> {
             // PKCS7_SIGNED (0x100) | PKCS7_SIGNED_EMBED (0x400): 0.58 no
             // implementa BitOr sobre estos flags, se compone el valor.
             CERT_QUERY_CONTENT_TYPE_FLAGS(
-                CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED.0 | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED.0,
+                CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED.0
+                    | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED.0,
             ),
             CERT_QUERY_FORMAT_FLAG_BINARY,
             0,
@@ -884,8 +928,7 @@ fn editor_de_firma(ruta: &str) -> Option<String> {
     let resultado = (|| unsafe {
         // 2) CMSG_SIGNER_INFO del firmante (dos pasadas: tamaño y datos).
         let mut largo: u32 = 0;
-        if CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, None, &mut largo).is_err()
-            || largo == 0
+        if CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, None, &mut largo).is_err() || largo == 0
         {
             return None;
         }
@@ -945,8 +988,13 @@ fn editor_de_firma(ruta: &str) -> Option<String> {
                 return None;
             }
             let mut buffer = vec![0u16; largo as usize];
-            let escritos =
-                CertGetNameStringW(found, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, Some(&mut buffer));
+            let escritos = CertGetNameStringW(
+                found,
+                CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                0,
+                None,
+                Some(&mut buffer),
+            );
             if escritos == 0 {
                 return None;
             }
@@ -1020,7 +1068,10 @@ pub(crate) fn listar_inicios() -> Vec<Value> {
     activas.extend(listar_tareas_logon());
     let mut deshabilitadas = Vec::new();
     for e in leer_respaldo_inicio() {
-        let origen = e.get("origen").and_then(Value::as_str).unwrap_or("registro");
+        let origen = e
+            .get("origen")
+            .and_then(Value::as_str)
+            .unwrap_or("registro");
         if origen == "tarea" {
             continue; // la lista en vivo de tareas ya la cubre
         }
@@ -1048,7 +1099,11 @@ pub(crate) fn listar_inicios() -> Vec<Value> {
             base["colmena"] = json!(colmena);
             base["subclave"] = json!(e.get("subclave").and_then(Value::as_str).unwrap_or(""));
             base["tipo"] = json!(e.get("tipo").and_then(Value::as_str).unwrap_or("REG_SZ"));
-            base["ambito"] = json!(if colmena == "HKLM" { "Sistema" } else { "Usuario" });
+            base["ambito"] = json!(if colmena == "HKLM" {
+                "Sistema"
+            } else {
+                "Usuario"
+            });
             base["requiere_admin"] = json!(e
                 .get("requiere_admin")
                 .and_then(Value::as_bool)
@@ -1112,21 +1167,34 @@ fn activas_por_origen(origen: &str) -> Vec<Value> {
 /// Ámbito de una entrada del respaldo JSON (las antiguas sin `origen` derivan
 /// de su colmena: HKLM -> «Sistema»).
 fn ambito_respaldo(e: &Value) -> String {
-    let origen = e.get("origen").and_then(Value::as_str).unwrap_or("registro");
+    let origen = e
+        .get("origen")
+        .and_then(Value::as_str)
+        .unwrap_or("registro");
     if origen == "registro" {
-        let colmena = e.get("colmena").and_then(Value::as_str).unwrap_or("").to_uppercase();
+        let colmena = e
+            .get("colmena")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_uppercase();
         return if colmena == "HKLM" {
             "Sistema".to_string()
         } else {
             "Usuario".to_string()
         };
     }
-    e.get("ambito").and_then(Value::as_str).unwrap_or("").to_string()
+    e.get("ambito")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 /// Identificador legible de la entrada (para el log de auditoría).
 fn resumen_entrada(e: &Value) -> String {
-    let origen = e.get("origen").and_then(Value::as_str).unwrap_or("registro");
+    let origen = e
+        .get("origen")
+        .and_then(Value::as_str)
+        .unwrap_or("registro");
     match origen {
         "carpeta" => e
             .get("ruta")
@@ -1170,7 +1238,10 @@ fn buscar_en_respaldo<'a>(
         let ambito_l = ambito.to_lowercase();
         for e in respaldo {
             if !origen.is_empty()
-                && e.get("origen").and_then(Value::as_str).unwrap_or("registro") != origen
+                && e.get("origen")
+                    .and_then(Value::as_str)
+                    .unwrap_or("registro")
+                    != origen
             {
                 continue;
             }
@@ -1229,8 +1300,14 @@ fn mover_archivo(desde: &std::path::Path, hacia: &std::path::Path) -> std::io::R
 /// Devuelve (ok, detalle). Nunca lanza: los fallos de permiso se reportan con
 /// el mensaje exacto.
 fn deshabilitar_valor_registro(entrada: &Value) -> (bool, String) {
-    let colmena = entrada.get("colmena").and_then(Value::as_str).unwrap_or("HKCU");
-    let subclave = entrada.get("subclave").and_then(Value::as_str).unwrap_or("");
+    let colmena = entrada
+        .get("colmena")
+        .and_then(Value::as_str)
+        .unwrap_or("HKCU");
+    let subclave = entrada
+        .get("subclave")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let nombre = entrada.get("nombre").and_then(Value::as_str).unwrap_or("");
     if subclave.is_empty() {
         return (
@@ -1253,7 +1330,11 @@ fn deshabilitar_valor_registro(entrada: &Value) -> (bool, String) {
 
 /// Deshabilita/habilita una tarea programada (Disable/Enable-ScheduledTask
 /// con respaldo `schtasks`). Devuelve (ok, detalle). Nunca lanza.
-fn cambiar_estado_tarea(ruta_tarea: &str, nombre_tarea: &str, deshabilitar: bool) -> (bool, String) {
+fn cambiar_estado_tarea(
+    ruta_tarea: &str,
+    nombre_tarea: &str,
+    deshabilitar: bool,
+) -> (bool, String) {
     let cmdlet = if deshabilitar {
         "Disable-ScheduledTask"
     } else {
@@ -1299,11 +1380,17 @@ fn cambiar_estado_tarea(ruta_tarea: &str, nombre_tarea: &str, deshabilitar: bool
 fn deshabilitar_archivo_inicio(copia: &Value) -> (bool, String) {
     let ruta = copia.get("ruta").and_then(Value::as_str).unwrap_or("");
     if ruta.is_empty() || !std::path::Path::new(ruta).is_file() {
-        return (false, "El archivo ya no existe en la carpeta de inicio".to_string());
+        return (
+            false,
+            "El archivo ya no existe en la carpeta de inicio".to_string(),
+        );
     }
     let destino = copia.get("destino").and_then(Value::as_str).unwrap_or("");
     if destino.is_empty() {
-        return (false, "El respaldo no indica destino en startup_disabled/".to_string());
+        return (
+            false,
+            "El respaldo no indica destino en startup_disabled/".to_string(),
+        );
     }
     if let Some(padre) = std::path::Path::new(destino).parent() {
         if let Err(e) = std::fs::create_dir_all(padre) {
@@ -1312,7 +1399,10 @@ fn deshabilitar_archivo_inicio(copia: &Value) -> (bool, String) {
     }
     match mover_archivo(std::path::Path::new(ruta), std::path::Path::new(destino)) {
         Ok(_) => (true, String::new()),
-        Err(e) => (false, format!("No se pudo mover el archivo a startup_disabled/: {e}")),
+        Err(e) => (
+            false,
+            format!("No se pudo mover el archivo a startup_disabled/: {e}"),
+        ),
     }
 }
 
@@ -1364,7 +1454,11 @@ pub fn toggle_inicio(
             .and_then(Value::as_str)
             .unwrap_or("registro")
             .to_string();
-        let id_copia = copia.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let id_copia = copia
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if origen_ejec == "carpeta" {
             // Destino exacto dentro de startup_disabled/ (con el id delante
             // para que archivos con el mismo nombre no colisionen).
@@ -1379,9 +1473,13 @@ pub fn toggle_inicio(
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default()
                 });
-            let id_pref = if id_copia.is_empty() { "inicio" } else { &id_copia };
-            let destino = config::ruta_carpeta_startup_disabled()
-                .join(format!("{id_pref}_{archivo}"));
+            let id_pref = if id_copia.is_empty() {
+                "inicio"
+            } else {
+                &id_copia
+            };
+            let destino =
+                config::ruta_carpeta_startup_disabled().join(format!("{id_pref}_{archivo}"));
             copia["destino"] = json!(destino.to_string_lossy());
         }
         // 1) Respaldo primero: si falla la escritura, NO se toca nada.
@@ -1398,7 +1496,10 @@ pub fn toggle_inicio(
         let (ok, detalle) = match origen_ejec.as_str() {
             "carpeta" => deshabilitar_archivo_inicio(&copia),
             "tarea" => cambiar_estado_tarea(
-                copia.get("task_path").and_then(Value::as_str).unwrap_or("\\"),
+                copia
+                    .get("task_path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("\\"),
                 copia
                     .get("task_name")
                     .or_else(|| copia.get("nombre"))
@@ -1479,8 +1580,16 @@ pub fn toggle_inicio(
                             .to_lowercase()
                             == ambito.to_lowercase());
                 if coincide_id || coincide_nombre {
-                    ruta_tarea = t.get("task_path").and_then(Value::as_str).unwrap_or("").to_string();
-                    nombre_tarea = t.get("nombre").and_then(Value::as_str).unwrap_or("").to_string();
+                    ruta_tarea = t
+                        .get("task_path")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    nombre_tarea = t
+                        .get("nombre")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     break;
                 }
             }
@@ -1488,7 +1597,8 @@ pub fn toggle_inicio(
         if nombre_tarea.is_empty() {
             return (
                 false,
-                "Tarea no encontrada (ni en el respaldo ni en el Programador de tareas)".to_string(),
+                "Tarea no encontrada (ni en el respaldo ni en el Programador de tareas)"
+                    .to_string(),
             );
         }
         let (ok, detalle) = cambiar_estado_tarea(&ruta_tarea, &nombre_tarea, false);
@@ -1508,16 +1618,18 @@ pub fn toggle_inicio(
             .take(180)
             .collect::<String>();
         if let Some(c) = copia {
-            let id_c = c.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let id_c = c
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             respaldo.retain(|e| e.get("id").and_then(Value::as_str) != Some(id_c.as_str()));
             guardar_respaldo_inicio(&respaldo);
         }
         let marca = api_common::marca_local();
         api_common::escribir_log(&[
             format!("=== Sistema {marca} — Inicio ==="),
-            format!(
-                "[{marca}] HABILITADO (tarea) | {ruta_tarea}{nombre_tarea} | {comando_copia}"
-            ),
+            format!("[{marca}] HABILITADO (tarea) | {ruta_tarea}{nombre_tarea} | {comando_copia}"),
         ]);
         return (true, format!("«{nombre_tarea}» habilitada de nuevo"));
     }
@@ -1571,7 +1683,11 @@ pub fn toggle_inicio(
             );
         }
         // Solo se quita del respaldo si la restauración fue exitosa.
-        let id_c = copia.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let id_c = copia
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let comando_copia: String = copia
             .get("comando")
             .and_then(Value::as_str)
@@ -1589,9 +1705,7 @@ pub fn toggle_inicio(
         let marca = api_common::marca_local();
         api_common::escribir_log(&[
             format!("=== Sistema {marca} — Inicio ==="),
-            format!(
-                "[{marca}] HABILITADO (carpeta) | {ruta_original} | {comando_copia}"
-            ),
+            format!("[{marca}] HABILITADO (carpeta) | {ruta_original} | {comando_copia}"),
         ]);
         return (
             true,
@@ -1651,7 +1765,11 @@ pub fn toggle_inicio(
     }
 
     // Solo se quita del respaldo si la restauración en el Registro fue exitosa.
-    let id_c = copia.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let id_c = copia
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     respaldo.retain(|e| e.get("id").and_then(Value::as_str) != Some(id_c.as_str()));
     guardar_respaldo_inicio(&respaldo);
     let marca = api_common::marca_local();
@@ -1672,7 +1790,11 @@ pub fn toggle_inicio(
 /// Catálogo cerrado de acciones permitidas (sin aceptar comandos
 /// arbitrarios): (clave, argv exacto, etiqueta legible).
 const MANTENIMIENTO_ACCIONES: [(&str, &[&str], &str); 5] = [
-    ("sfc", &["sfc", "/scannow"], "Comprobación de archivos del sistema (SFC /scannow)"),
+    (
+        "sfc",
+        &["sfc", "/scannow"],
+        "Comprobación de archivos del sistema (SFC /scannow)",
+    ),
     (
         "dism_check",
         &["DISM", "/Online", "/Cleanup-Image", "/CheckHealth"],
@@ -1690,7 +1812,12 @@ const MANTENIMIENTO_ACCIONES: [(&str, &[&str], &str); 5] = [
     ),
     (
         "winsxs",
-        &["DISM", "/Online", "/Cleanup-Image", "/StartComponentCleanup"],
+        &[
+            "DISM",
+            "/Online",
+            "/Cleanup-Image",
+            "/StartComponentCleanup",
+        ],
         "DISM: limpieza de componentes obsoletos de Windows (WinSxS)",
     ),
 ];
@@ -1703,7 +1830,7 @@ fn acciones_mantenimiento_ordenadas() -> Vec<&'static str> {
 }
 
 /// Estado global de la tarea de mantenimiento (lo consulta el endpoint).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct EstadoMantenimiento {
     activo: bool,
     accion: Option<String>,
@@ -1715,23 +1842,6 @@ struct EstadoMantenimiento {
     ok: Option<bool>,
     salida: String,
     error: Option<String>,
-}
-
-impl Default for EstadoMantenimiento {
-    fn default() -> Self {
-        Self {
-            activo: false,
-            accion: None,
-            etiqueta: String::new(),
-            inicio: None,
-            fin: None,
-            duracion_s: None,
-            codigo: None,
-            ok: None,
-            salida: String::new(),
-            error: None,
-        }
-    }
 }
 
 impl EstadoMantenimiento {
@@ -1869,10 +1979,13 @@ pub fn estado_mantenimiento() -> Value {
         g.a_json()
     };
     let mut salida = json!({});
-    let activo = estado.get("activo").and_then(Value::as_bool).unwrap_or(false);
+    let activo = estado
+        .get("activo")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let inicio = estado.get("inicio").and_then(Value::as_f64);
-    if activo && inicio.is_some() {
-        salida["transcurrida_s"] = json!(redondear_1(ahora_epoch() - inicio.unwrap()));
+    if let (true, Some(ini)) = (activo, inicio) {
+        salida["transcurrida_s"] = json!(redondear_1(ahora_epoch() - ini));
     } else {
         salida["transcurrida_s"] = estado.get("duracion_s").cloned().unwrap_or(Value::Null);
     }
@@ -1927,11 +2040,8 @@ fn hilo_mantenimiento(accion: &str) {
     ]);
     // SFC/DISM pueden tardar bastantes minutos: margen amplio de 1 hora.
     let args_ref: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-    let (rc, out, err) = crate::red::ejecutar_proceso_publico(
-        &argv[0],
-        &args_ref,
-        Duration::from_secs(3600),
-    );
+    let (rc, out, err) =
+        crate::red::ejecutar_proceso_publico(&argv[0], &args_ref, Duration::from_secs(3600));
     let salida = limpiar_salida(&out);
     let error = limpiar_salida(&err);
     let (codigo, ok) = if rc == -1 && !error.is_empty() {
@@ -1954,7 +2064,11 @@ fn hilo_mantenimiento(accion: &str) {
         g.codigo = Some(codigo);
         g.ok = Some(ok);
         g.salida = salida.clone();
-        g.error = if error.is_empty() { None } else { Some(error.clone()) };
+        g.error = if error.is_empty() {
+            None
+        } else {
+            Some(error.clone())
+        };
     }
     // v2.1 (I11): el LOG recibe solo los hitos 10/50/90/100 % de la barra de
     // progreso, no cada tick \r (g.salida conserva la salida completa para la UI).
@@ -2009,10 +2123,8 @@ fn reiniciar_explorer() -> Value {
         .find(|s| !s.is_empty())
         .unwrap_or("")
         .to_string();
-    if rc != 0 {
-        if detalle.is_empty() {
-            detalle = format!("taskkill devolvió el código {rc}");
-        }
+    if rc != 0 && detalle.is_empty() {
+        detalle = format!("taskkill devolvió el código {rc}");
     }
     if lanzar_proceso("explorer.exe").is_err() {
         // v2.2 lote 7: código estructurado (`be_explorer_no_relanzado`).
@@ -2100,9 +2212,7 @@ fn limpiar_cache_iconos() -> Value {
             "detalle": "",
         });
     }
-    let mut mensaje = format!(
-        "Caché de iconos limpiada: {eliminados} archivo(s) eliminado(s)"
-    );
+    let mut mensaje = format!("Caché de iconos limpiada: {eliminados} archivo(s) eliminado(s)");
     if bloqueados > 0 {
         mensaje.push_str(&format!(", {bloqueados} bloqueado(s) por Explorer"));
     }
@@ -2314,14 +2424,8 @@ fn purgar_ram_standby() -> Value {
     }
     // Habilitar el privilegio en el token del proceso actual.
     let mut habilitado = 0i32;
-    let st_priv = unsafe {
-        RtlAdjustPrivilege(
-            SE_PROFILE_SINGLE_PROCESS_PRIVILEGE,
-            1,
-            0,
-            &mut habilitado,
-        )
-    };
+    let st_priv =
+        unsafe { RtlAdjustPrivilege(SE_PROFILE_SINGLE_PROCESS_PRIVILEGE, 1, 0, &mut habilitado) };
     if st_priv != 0 {
         return json!({
             "ok": false,
@@ -2390,11 +2494,8 @@ fn hilo_reparar_sistema() {
         Duration::from_secs(3600),
     );
     // 2) SFC: comprueba/repara archivos protegidos del sistema.
-    let (rc_sfc, out_sfc, err_sfc) = crate::red::ejecutar_proceso_publico(
-        "sfc",
-        &["/scannow"],
-        Duration::from_secs(3600),
-    );
+    let (rc_sfc, out_sfc, err_sfc) =
+        crate::red::ejecutar_proceso_publico("sfc", &["/scannow"], Duration::from_secs(3600));
     let salida = limpiar_salida(&format!(
         "{}\r\n{}\r\n{}",
         limpiar_salida(&out_dism),
@@ -2467,17 +2568,25 @@ $srv=($g.SecurityServicesRunning | ForEach-Object { [string]$_ }) -join ',';\
 }else{'vg=NOTFOUND'}\
 }catch{'vg=FALLO'}";
     let (rc, out, _err) = ps_script(script, Duration::from_secs(25));
-    let mut vg = json!({ "estado": "desconocido", "valor": Value::Null, "servicios": Vec::<u32>::new() });
+    let mut vg =
+        json!({ "estado": "desconocido", "valor": Value::Null, "servicios": Vec::<u32>::new() });
     if rc == 0 {
         for linea in out.lines() {
             let linea = linea.trim();
             if let Some(resto) = linea.strip_prefix("vg=") {
                 if let Some(campo) = resto.strip_prefix("OK|") {
                     let partes: Vec<&str> = campo.split('|').collect();
-                    let estado_num = partes.first().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(-1);
+                    let estado_num = partes
+                        .first()
+                        .and_then(|s| s.trim().parse::<i64>().ok())
+                        .unwrap_or(-1);
                     let servicios: Vec<u32> = partes
                         .get(1)
-                        .map(|s| s.split(',').filter_map(|x| x.trim().parse::<u32>().ok()).collect())
+                        .map(|s| {
+                            s.split(',')
+                                .filter_map(|x| x.trim().parse::<u32>().ok())
+                                .collect()
+                        })
                         .unwrap_or_default();
                     let estado = match estado_num {
                         2 => "activado",
@@ -2572,7 +2681,10 @@ pub fn ejecutar_rescate(accion: &str) -> Option<Value> {
         format!("=== Sistema {marca} — Rescate ==="),
         format!("[{marca}] INICIO | {accion}"),
     ]);
-    let ok = resultado.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    let ok = resultado
+        .get("ok")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mensaje = resultado
         .get("mensaje")
         .and_then(Value::as_str)
@@ -2758,7 +2870,9 @@ pub async fn api_rescate(
 pub async fn api_estado_gaming() -> Response {
     match api_common::bloqueante(estado_gaming).await {
         Ok(valor) => api_common::json_resp(valor),
-        Err(e) => api_common::json_error(500, &format!("No se pudo consultar el estado gaming: {e}")),
+        Err(e) => {
+            api_common::json_error(500, &format!("No se pudo consultar el estado gaming: {e}"))
+        }
     }
 }
 
@@ -2773,14 +2887,8 @@ mod pruebas {
     #[test]
     fn sha1_vector_oficial() {
         // Vector oficial FIPS 180-1: sha1("abc").
-        assert_eq!(
-            sha1_hex(b"abc"),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
-        assert_eq!(
-            sha1_hex(b""),
-            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
-        );
+        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(
             sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
             "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
@@ -2789,12 +2897,19 @@ mod pruebas {
 
     #[test]
     fn id_entrada_estable_y_corto() {
-        let id = id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|OneDrive");
+        let id =
+            id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|OneDrive");
         assert_eq!(id.len(), 12);
         assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
         // Estable entre llamadas y sensible al contenido.
-        assert_eq!(id, id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|OneDrive"));
-        assert_ne!(id, id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|Otro"));
+        assert_eq!(
+            id,
+            id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|OneDrive")
+        );
+        assert_ne!(
+            id,
+            id_entrada_inicio("HKCU|Software\\Microsoft\\Windows\\CurrentVersion\\Run|Otro")
+        );
     }
 
     #[test]
@@ -2816,10 +2931,18 @@ mod pruebas {
             claves,
             vec!["dism_check", "dism_restore", "dism_scan", "sfc", "winsxs"]
         );
-        let winsxs = MANTENIMIENTO_ACCIONES.iter().find(|a| a.0 == "winsxs").unwrap();
+        let winsxs = MANTENIMIENTO_ACCIONES
+            .iter()
+            .find(|a| a.0 == "winsxs")
+            .unwrap();
         assert_eq!(
             winsxs.1,
-            &["DISM", "/Online", "/Cleanup-Image", "/StartComponentCleanup"][..]
+            &[
+                "DISM",
+                "/Online",
+                "/Cleanup-Image",
+                "/StartComponentCleanup"
+            ][..]
         );
         // Acciones inventadas no existen.
         assert!(MANTENIMIENTO_ACCIONES.iter().all(|a| a.0 != "del_c_disk"));
@@ -2991,7 +3114,10 @@ mod pruebas {
         assert_eq!(extraer_ejecutable("   "), None);
         assert_eq!(extraer_ejecutable("C:\\scripts\\algo.bat"), None);
         assert_eq!(extraer_ejecutable("\"C:\\scripts\\algo.cmd\""), None);
-        assert_eq!(extraer_ejecutable("wscript.exe C:\\x\\y.vbs"), Some("wscript.exe".to_string()));
+        assert_eq!(
+            extraer_ejecutable("wscript.exe C:\\x\\y.vbs"),
+            Some("wscript.exe".to_string())
+        );
         // Sin extensión ejecutable (aunque exista): None.
         assert_eq!(extraer_ejecutable("cmd /c algo"), None);
         // Comilla de cierre ausente: no hay pareja de comillas → None.
@@ -3026,7 +3152,10 @@ mod pruebas {
         assert_eq!(clasificar_estado_wintrust(0), "valida");
         assert_eq!(clasificar_estado_wintrust(TRUST_E_NOSIGNATURE), "sin_firma");
         // Cualquier otro error: firma alterada, cadena no confiable…
-        assert_eq!(clasificar_estado_wintrust(0x800B_010Au32 as i32), "invalida");
+        assert_eq!(
+            clasificar_estado_wintrust(0x800B_010Au32 as i32),
+            "invalida"
+        );
         assert_eq!(clasificar_estado_wintrust(-2147080461), "invalida");
     }
 

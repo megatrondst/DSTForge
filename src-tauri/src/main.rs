@@ -57,8 +57,7 @@ use tauri::{Manager, WebviewWindow, WindowEvent};
 /// `setup()` lo guarda al crear la ventana y `POST /api/ui/preferencias` lo
 /// lee para aplicar/quitar el efecto Acrylic nativo EN VIVO cuando cambia la
 /// preferencia `transparencia` (0 = ventana todavía no creada).
-pub static HWND_PRINCIPAL: std::sync::atomic::AtomicIsize =
-    std::sync::atomic::AtomicIsize::new(0);
+pub static HWND_PRINCIPAL: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// Handle global de la app Tauri (lo guarda `setup()`): permite enrutar
 /// trabajo al hilo principal de la ventana. `SetWindowCompositionAttribute`
@@ -349,8 +348,8 @@ fn main() {
     // 1) Runtime tokio para el servidor axum: se crea ANTES de Tauri para
     //    hacer el bind a 127.0.0.1:0 y conocer el puerto real antes de
     //    crear/apuntar la ventana.
-    let runtime = tokio::runtime::Runtime::new()
-        .expect("[dstforge] no se pudo crear el runtime de tokio");
+    let runtime =
+        tokio::runtime::Runtime::new().expect("[dstforge] no se pudo crear el runtime de tokio");
 
     // 2) Token CSRF por sesión (uuid v4): se inyecta en index.html como
     //    __SESSION_TOKEN__, igual que `_SESSION_TOKEN` de limpieza.py, para
@@ -507,6 +506,7 @@ fn main() {
 /// 2. `SetWindowCompositionAttribute(hwnd, {19, ACCENT_POLICY})` — efecto
 ///    Acrylic real (ACCENT_ENABLE_ACRYLICBLURBEHIND = 4, flags = 2, tinte
 ///    azul oscuro 0x9B30180B = A155/R11/G24/B48, animation_id = 0).
+///
 /// El resultado de cada llamada se imprime en stderr con prefijo `[dstforge]`.
 /// El HWND llega como `isize` crudo (lo guarda `setup()` en `HWND_PRINCIPAL`)
 /// para poder re-aplicarlo en vivo desde `POST /api/ui/preferencias`.
@@ -516,9 +516,9 @@ pub fn aplicar_acrylic_dwm(hwnd_isize: isize) {
     use std::mem::size_of;
 
     use dwm::{
-        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, GetModuleHandleA, GetProcAddress,
-        AccentPolicy, FnSetWindowCompositionAttribute, WindowCompositionAttributeData,
-        ACCENT_ENABLE_ACRYLICBLURBEHIND, ACCENT_FLAGS_ANIMATION, ACRYLIC_TINT,
+        AccentPolicy, DwmSetWindowAttribute, FnSetWindowCompositionAttribute, GetModuleHandleA,
+        GetProcAddress, WindowCompositionAttributeData, ACCENT_ENABLE_ACRYLICBLURBEHIND,
+        ACCENT_FLAGS_ANIMATION, ACRYLIC_TINT, DWMWA_USE_IMMERSIVE_DARK_MODE,
     };
 
     if hwnd_isize == 0 {
@@ -543,13 +543,8 @@ pub fn aplicar_acrylic_dwm(hwnd_isize: isize) {
     //    desenfoca el contenido que hay detrás de la ventana y le superpone el
     //    tinte 0x9B30180B (A=155, R=11, G=24, B=48). La función no está en el
     //    import library de MSVC, así que se resuelve con GetProcAddress.
-    let user32 = unsafe { GetModuleHandleA(b"user32\0".as_ptr() as *const std::os::raw::c_char) };
-    let simbo = unsafe {
-        GetProcAddress(
-            user32,
-            b"SetWindowCompositionAttribute\0".as_ptr() as *const std::os::raw::c_char,
-        )
-    };
+    let user32 = unsafe { GetModuleHandleA(c"user32".as_ptr()) };
+    let simbo = unsafe { GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr()) };
     if simbo.is_null() {
         eprintln!(
             "[dstforge] SWCA no disponible: GetProcAddress(user32, SetWindowCompositionAttribute) devolvió null"
@@ -583,7 +578,7 @@ pub fn desactivar_acrylic_dwm(hwnd_isize: isize) {
     use std::mem::size_of;
 
     use dwm::{
-        GetModuleHandleA, GetProcAddress, AccentPolicy, FnSetWindowCompositionAttribute,
+        AccentPolicy, FnSetWindowCompositionAttribute, GetModuleHandleA, GetProcAddress,
         WindowCompositionAttributeData, ACCENT_DISABLED,
     };
 
@@ -593,13 +588,8 @@ pub fn desactivar_acrylic_dwm(hwnd_isize: isize) {
     }
     let ptr = hwnd_isize as *mut c_void;
 
-    let user32 = unsafe { GetModuleHandleA(b"user32\0".as_ptr() as *const std::os::raw::c_char) };
-    let simbo = unsafe {
-        GetProcAddress(
-            user32,
-            b"SetWindowCompositionAttribute\0".as_ptr() as *const std::os::raw::c_char,
-        )
-    };
+    let user32 = unsafe { GetModuleHandleA(c"user32".as_ptr()) };
+    let simbo = unsafe { GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr()) };
     if simbo.is_null() {
         eprintln!(
             "[dstforge] SWCA no disponible: GetProcAddress(user32, SetWindowCompositionAttribute) devolvió null"
@@ -638,9 +628,9 @@ fn restaurar_estado_ventana(ventana: &WebviewWindow<tauri::Wry>) {
     // Tamaño interior (físico): primero el tamaño, luego la posición.
     if let (Some(ancho), Some(alto)) = (estado.ancho, estado.alto) {
         if ancho > 0 && alto > 0 {
-            if let Err(err) = ventana.set_size(tauri::Size::Physical(
-                tauri::PhysicalSize::new(ancho, alto),
-            )) {
+            if let Err(err) =
+                ventana.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(ancho, alto)))
+            {
                 eprintln!("[dstforge] no se pudo restaurar el tamaño: {err}");
             }
         }
@@ -684,10 +674,7 @@ fn registrar_persistencia_estado(ventana: WebviewWindow<tauri::Wry>) {
     ventana.on_window_event(move |evento| {
         let debe_guardar = match evento {
             WindowEvent::CloseRequested { api, .. } => {
-                let hay_bandeja = BANDEJA
-                    .lock()
-                    .map(|ban| ban.is_some())
-                    .unwrap_or(false);
+                let hay_bandeja = BANDEJA.lock().map(|ban| ban.is_some()).unwrap_or(false);
                 let ocultar = hay_bandeja
                     && !SALIR_PEDIDO.load(std::sync::atomic::Ordering::Relaxed)
                     && ui_prefs::cargar().minimizar_a_bandeja;

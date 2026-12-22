@@ -431,6 +431,7 @@ fn version_nueva(tag: &str) -> Value {
 /// Resuelve el SHA-256 esperado (política fail-closed) para un `ReleaseInfo`:
 /// 1) `SHA256SUMS.txt` (si se aportó texto);
 /// 2) `assets[].digest` (`sha256:<64_hex>`).
+///
 /// Devuelve `(Option<sha256_hex>, Option<&'static str>)`.
 fn resolver_sha256_fail_closed(
     release: &ReleaseInfo,
@@ -753,7 +754,10 @@ Comprueba actualizaciones primero.",
         }
     };
     let Some(dir_actual) = exe_actual.parent() else {
-        return api_common::json_error(500, "No se pudo resolver la carpeta del ejecutable actual.");
+        return api_common::json_error(
+            500,
+            "No se pudo resolver la carpeta del ejecutable actual.",
+        );
     };
     if let Err(e) = comprobar_directorio_escribible(dir_actual) {
         return api_common::json_error(400, &e);
@@ -778,7 +782,9 @@ Comprueba actualizaciones primero.",
 
         if bytes <= 100_000 {
             let _ = std::fs::remove_file(&staging_dl);
-            return Err("El ejecutable descargado es demasiado pequeño para ser válido.".to_string());
+            return Err(
+                "El ejecutable descargado es demasiado pequeño para ser válido.".to_string(),
+            );
         }
         if let Err(e) = validar_cabecera_pe(&staging_dl) {
             let _ = std::fs::remove_file(&staging_dl);
@@ -838,10 +844,8 @@ mod pruebas {
     use super::*;
     use serde_json::json;
 
-    const HASH_VALIDO_A: &str =
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    const HASH_VALIDO_B: &str =
-        "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
+    const HASH_VALIDO_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const HASH_VALIDO_B: &str = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
 
     #[test]
     fn version_semantica_acepta_formatos_reales() {
@@ -870,11 +874,20 @@ mod pruebas {
         assert_eq!(comparar_versions("v2.0.0", "2.0.0"), Some(Ordering::Equal));
         assert_eq!(comparar_versions("2.0.0", "2.0.0"), Some(Ordering::Equal));
         assert_eq!(comparar_versions("2.0.0", "v2.1.0"), Some(Ordering::Less));
-        assert_eq!(comparar_versions("v2.1.0", "2.0.0"), Some(Ordering::Greater));
-        assert_eq!(comparar_versions("2.0.0", "v1.9.9"), Some(Ordering::Greater));
+        assert_eq!(
+            comparar_versions("v2.1.0", "2.0.0"),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            comparar_versions("2.0.0", "v1.9.9"),
+            Some(Ordering::Greater)
+        );
         assert_eq!(comparar_versions("1.9.9", "2.0.0"), Some(Ordering::Less));
         assert_eq!(comparar_versions("2.9.0", "2.10.0"), Some(Ordering::Less));
-        assert_eq!(comparar_versions("2.10.0", "2.9.0"), Some(Ordering::Greater));
+        assert_eq!(
+            comparar_versions("2.10.0", "2.9.0"),
+            Some(Ordering::Greater)
+        );
         assert_eq!(comparar_versions("3.0.0", "2.9.9"), Some(Ordering::Greater));
         assert_eq!(comparar_versions("2.0.1", "2.0.0"), Some(Ordering::Greater));
         assert_eq!(
@@ -924,8 +937,12 @@ mod pruebas {
         ));
         assert!(!url_release_valida("file:///C:/Windows/notepad.exe"));
         assert!(!url_release_valida("javascript:alert(1)"));
-        assert!(!url_release_valida("https://github.com/megatrondst/DSTForge/"));
-        assert!(!url_release_valida("https://github.com/megatrondst/DSTForge"));
+        assert!(!url_release_valida(
+            "https://github.com/megatrondst/DSTForge/"
+        ));
+        assert!(!url_release_valida(
+            "https://github.com/megatrondst/DSTForge"
+        ));
         assert!(!url_release_valida(""));
         assert!(!url_release_valida("   "));
         assert!(!url_release_valida(
@@ -1047,7 +1064,10 @@ mod pruebas {
         // Preferencia: SHA256SUMS.txt gana sobre github_digest.
         let sums = format!("{HASH_VALIDO_B}  DSTForge-v2.3.0.exe\n");
         let (h1, o1) = resolver_sha256_fail_closed(&rel, Some(&sums));
-        assert_eq!(h1.as_deref(), Some(HASH_VALIDO_B.to_ascii_lowercase().as_str()));
+        assert_eq!(
+            h1.as_deref(),
+            Some(HASH_VALIDO_B.to_ascii_lowercase().as_str())
+        );
         assert_eq!(o1, Some("SHA256SUMS.txt"));
 
         // Respaldo: sin SHA256SUMS.txt usa github_digest.

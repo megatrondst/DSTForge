@@ -185,8 +185,8 @@ pub fn actualizar(prefs: &mut UiPrefs, valor: &serde_json::Value) -> Result<(), 
             .map_err(|_| "idioma inválido: solo se acepta «es» o «en»".to_string())?;
     }
     if let Some(v) = obj.get("posicion_pestanas") {
-        prefs.posicion_pestanas = serde_json::from_value::<PosicionPestanas>(v.clone())
-            .map_err(|_| {
+        prefs.posicion_pestanas =
+            serde_json::from_value::<PosicionPestanas>(v.clone()).map_err(|_| {
                 "posicion_pestanas inválida: solo se acepta «arriba» o «izquierda»".to_string()
             })?;
     }
@@ -210,9 +210,9 @@ pub fn actualizar(prefs: &mut UiPrefs, valor: &serde_json::Value) -> Result<(), 
             .ok_or_else(|| "bienvenida_vista inválida: debe ser true o false".to_string())?;
     }
     if let Some(v) = obj.get("minimizar_a_bandeja") {
-        prefs.minimizar_a_bandeja = v.as_bool().ok_or_else(|| {
-            "minimizar_a_bandeja inválida: debe ser true o false".to_string()
-        })?;
+        prefs.minimizar_a_bandeja = v
+            .as_bool()
+            .ok_or_else(|| "minimizar_a_bandeja inválida: debe ser true o false".to_string())?;
     }
     Ok(())
 }
@@ -327,14 +327,21 @@ mod pruebas {
     #[test]
     fn actualizacion_parcial_solo_sobrescribe_presentes() {
         let mut prefs = UiPrefs::default();
-        actualizar(&mut prefs, &json!({"modo_ui":"avanzado","auto_escanear":false})).unwrap();
+        actualizar(
+            &mut prefs,
+            &json!({"modo_ui":"avanzado","auto_escanear":false}),
+        )
+        .unwrap();
         assert_eq!(prefs.modo_ui, ModoUi::Avanzado);
         assert!(!prefs.auto_escanear);
         // Demás campos intactos.
         assert_eq!(prefs.idioma, Idioma::Es);
         assert_eq!(prefs.posicion_pestanas, PosicionPestanas::Arriba);
         assert!(prefs.transparencia);
-        assert!(!prefs.minimizar_a_bandeja, "ausente → se conserva el default false");
+        assert!(
+            !prefs.minimizar_a_bandeja,
+            "ausente → se conserva el default false"
+        );
         // Actualización completa posterior.
         actualizar(
             &mut prefs,
@@ -381,7 +388,7 @@ mod pruebas {
         assert!(!prefs.minimizar_a_bandeja, "el rechazo no muta el estado");
         // Cuerpo que no es objeto.
         assert!(actualizar(&mut prefs, &json!("hola")).is_err());
-        assert!(actualizar(&mut prefs, &json!([1,2])).is_err());
+        assert!(actualizar(&mut prefs, &json!([1, 2])).is_err());
         // Valores válidos aceptados (sanity).
         assert!(actualizar(&mut prefs, &json!({"idioma":"en"})).is_ok());
         assert!(actualizar(&mut prefs, &json!({"posicion_pestanas":"izquierda"})).is_ok());

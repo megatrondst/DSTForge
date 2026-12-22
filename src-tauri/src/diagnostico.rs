@@ -82,15 +82,8 @@ const INVALID_HANDLE_VALUE: usize = usize::MAX;
 #[link(name = "kernel32")]
 extern "system" {
     fn GetTickCount64() -> u64;
-    fn GetSystemTimes(
-        idle: *mut FileTime,
-        kernel: *mut FileTime,
-        user: *mut FileTime,
-    ) -> i32;
-    fn FileTimeToSystemTime(
-        file_time: *const FileTime,
-        system_time: *mut SystemTimeWin,
-    ) -> i32;
+    fn GetSystemTimes(idle: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
+    fn FileTimeToSystemTime(file_time: *const FileTime, system_time: *mut SystemTimeWin) -> i32;
     fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> *mut c_void;
     fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
     fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
@@ -101,24 +94,24 @@ extern "system" {
 // Registro (advapi32 puro): lectura de solo lectura de valores REG_SZ
 // ---------------------------------------------------------------------------
 
-type HKEY = *mut c_void;
+type RegKeyHandle = *mut c_void;
 
 /// HKEY_LOCAL_MACHINE con la extensión de signo a 64 bits del macro C
 /// `((HKEY)0x80000002)`.
-const HKEY_LOCAL_MACHINE: HKEY = (-2147483646i64) as HKEY;
+const HKEY_LOCAL_MACHINE: RegKeyHandle = (-2147483646i64) as RegKeyHandle;
 const KEY_READ: u32 = 0x20019;
 
 #[link(name = "advapi32")]
 extern "system" {
     fn RegOpenKeyExW(
-        clave: HKEY,
+        clave: RegKeyHandle,
         subclave: *const u16,
         reservado: u32,
         acceso: u32,
-        resultado: *mut HKEY,
+        resultado: *mut RegKeyHandle,
     ) -> i32;
     fn RegQueryValueExW(
-        clave: HKEY,
+        clave: RegKeyHandle,
         nombre: *const u16,
         reservado: *mut u32,
         tipo: *mut u32,
@@ -126,7 +119,7 @@ extern "system" {
         tamano: *mut u32,
     ) -> i32;
     fn RegEnumKeyExW(
-        clave: HKEY,
+        clave: RegKeyHandle,
         indice: u32,
         nombre: *mut u16,
         tamano_nombre: *mut u32,
@@ -135,7 +128,7 @@ extern "system" {
         datos: *mut u8,
         tamano_datos: *mut u32,
     ) -> i32;
-    fn RegCloseKey(clave: HKEY) -> i32;
+    fn RegCloseKey(clave: RegKeyHandle) -> i32;
 }
 
 /// Cadena UTF-16 con terminador NUL (como `ctypes.create_unicode_buffer`).
@@ -147,9 +140,9 @@ fn wide(s: &str) -> Vec<u16> {
 /// acepta un handle de clave o una subruta relativa a una clave ya abierta,
 /// y la ruta «0001\DriverDesc» no se resuelve contra el manejador padre en
 /// todos los casos; se abre la subclave y se consulta sobre su handle.
-fn abrir_subclave(padre: HKEY, subclave: &str) -> Option<HKEY> {
+fn abrir_subclave(padre: RegKeyHandle, subclave: &str) -> Option<RegKeyHandle> {
     let ruta = wide(subclave);
-    let mut clave: HKEY = std::ptr::null_mut();
+    let mut clave: RegKeyHandle = std::ptr::null_mut();
     let rc = unsafe { RegOpenKeyExW(padre, ruta.as_ptr(), 0, KEY_READ, &mut clave) };
     if rc == 0 {
         Some(clave)
@@ -159,18 +152,10 @@ fn abrir_subclave(padre: HKEY, subclave: &str) -> Option<HKEY> {
 }
 
 /// Abre una subclave de HKLM en solo lectura; `None` ante cualquier fallo.
-fn abrir_hklm(subclave: &str) -> Option<HKEY> {
+fn abrir_hklm(subclave: &str) -> Option<RegKeyHandle> {
     let ruta = wide(subclave);
-    let mut clave: HKEY = std::ptr::null_mut();
-    let rc = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            ruta.as_ptr(),
-            0,
-            KEY_READ,
-            &mut clave,
-        )
-    };
+    let mut clave: RegKeyHandle = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, ruta.as_ptr(), 0, KEY_READ, &mut clave) };
     if rc == 0 {
         Some(clave)
     } else {
@@ -181,9 +166,8 @@ fn abrir_hklm(subclave: &str) -> Option<HKEY> {
 /// Decodifica un REG_SZ (UTF-16) hasta el primer NUL; descarta bytes sueltos.
 fn decodedes_sz(bytes: &[u8]) -> String {
     let mut unidades: Vec<u16> = Vec::new();
-    let mut iter = bytes.chunks_exact(2);
-    for chunk in &mut iter {
-        let u = u16::from_le_bytes([chunk[0], chunk[1]]);
+    for &chunk in bytes.as_chunks::<2>().0 {
+        let u = u16::from_le_bytes(chunk);
         if u == 0 {
             break;
         }
@@ -194,7 +178,7 @@ fn decodedes_sz(bytes: &[u8]) -> String {
 
 /// Lee un valor REG_SZ del Registro (solo lectura); `None` ante cualquier
 /// fallo (equivale al `OSError` de `winreg.QueryValueEx`).
-fn leer_valor_sz(clave: HKEY, nombre: &str) -> Option<String> {
+fn leer_valor_sz(clave: RegKeyHandle, nombre: &str) -> Option<String> {
     let valor_wide = wide(nombre);
     let mut tipo = 0u32;
     let mut tamano = 0u32;
@@ -285,8 +269,7 @@ fn muestra_cpu() -> Option<(u64, u64)> {
     if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
         return None;
     }
-    let ticks = |ft: FileTime| ((ft.dw_high_date_time as u64) << 32)
-        | (ft.dw_low_date_time as u64);
+    let ticks = |ft: FileTime| ((ft.dw_high_date_time as u64) << 32) | (ft.dw_low_date_time as u64);
     Some((ticks(idle), ticks(kernel) + ticks(user)))
 }
 
@@ -391,7 +374,6 @@ fn leer_info_so() -> (String, String, String) {
             }
         }
     }
-    let mut build = build;
     if let Some(u) = ubr_num {
         if u > 0 {
             build = format!("{build}.{u}");
@@ -401,7 +383,7 @@ fn leer_info_so() -> (String, String, String) {
 }
 
 /// Lee un REG_DWORD; None si no existe o no es DWORD (tipo != 4).
-fn leer_valor_dword(clave: HKEY, nombre: &str) -> Option<u32> {
+fn leer_valor_dword(clave: RegKeyHandle, nombre: &str) -> Option<u32> {
     let valor_wide = wide(nombre);
     let mut tipo = 0u32;
     let mut tamano = 4u32;
@@ -425,8 +407,7 @@ fn leer_valor_dword(clave: HKEY, nombre: &str) -> Option<u32> {
 /// Tamaño de pagefile.sys en bytes, o None si no se puede leer (el
 /// contenido NO se toca; sin privilegios puede estar bloqueado).
 fn tamano_pagefile() -> Option<u64> {
-    let unidad = std::env::var("SystemDrive")
-        .unwrap_or_else(|_| "C:".to_string());
+    let unidad = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
     let unidad = unidad.trim_end_matches('\\');
     let ruta = format!("{unidad}\\pagefile.sys");
     std::fs::metadata(ruta).ok().map(|m| m.len())
@@ -480,7 +461,7 @@ fn normalizar_bateria(bandera: u8, percent: u8, ac: u8) -> Value {
             "cargando": false,
         });
     }
-    let porcentaje = if percent >= PERCENTAGE_UNKNOWN {
+    let porcentaje = if percent == PERCENTAGE_UNKNOWN {
         Value::Null
     } else {
         json!(percent.min(100))
@@ -540,10 +521,7 @@ fn valor_bateria_xml(xml: &str, etiqueta: &str) -> Option<u64> {
             .chars()
             .filter(|c| *c != '<' && *c != '/' && !c.is_whitespace())
             .collect();
-        if !es_cierre
-            && nombre.len() >= objetivo.len()
-            && nombre.starts_with(&objetivo)
-        {
+        if !es_cierre && nombre.len() >= objetivo.len() && nombre.starts_with(&objetivo) {
             // a) Atributo mWh="NNN" (formato real de Windows). La aguja
             // «mwh="» mide 5 caracteres.
             if let Some(p) = tag.find("mwh=\"") {
@@ -606,9 +584,13 @@ fn parsear_bateria_xml(xml: &str) -> SaludBateria {
 /// BORRA siempre. Solo se llama con batería presente (escritorio: 0 ms, sin
 /// powercfg). Nunca lanza: ante cualquier fallo, `SaludBateria::default()`.
 fn salud_bateria_powercfg() -> SaludBateria {
-    let ruta = std::env::temp_dir().join(format!("dstforge_batteryreport_{}.xml", std::process::id()));
+    let ruta =
+        std::env::temp_dir().join(format!("dstforge_batteryreport_{}.xml", std::process::id()));
     let mut cmd = std::process::Command::new("powercfg.exe");
-    cmd.arg("/batteryreport").arg("/xml").arg("/output").arg(&ruta);
+    cmd.arg("/batteryreport")
+        .arg("/xml")
+        .arg("/output")
+        .arg(&ruta);
     let salida = api_common::ejecutar_con_sondeo(&mut cmd, Duration::from_secs(10), None);
     if salida.fallo.is_some() || salida.agotado {
         let _ = std::fs::remove_file(&ruta);
@@ -645,7 +627,10 @@ fn leer_bateria() -> Value {
         estado.ACLineStatus,
     );
     // El plan «Ahorro de energía» del Registro solo se consulta con batería.
-    let presente = valor.get("presente").and_then(Value::as_bool).unwrap_or(false);
+    let presente = valor
+        .get("presente")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     valor["ahorro_energia"] = json!(presente && ahorro_energia_activo());
     // v2.2 lote 9: salud de batería vía powercfg SOLO con batería presente
     // (en un escritorio no se ejecuta powercfg: coste 0 ms, claves en null).
@@ -667,11 +652,11 @@ fn leer_bateria() -> Value {
 const GUID_PLAN_AHORRO: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 
 /// Subclaves de solo lectura del Registro para el resumen de hardware.
-const CLAVE_POWER_SCHEMES: &str =
-    r"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes";
+const CLAVE_POWER_SCHEMES: &str = r"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes";
 const CLAVE_CPU: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
 const CLAVE_MODELO_EQUIPO: &str = r"HARDWARE\DESCRIPTION\System";
-const CLAVE_VIDEO: &str = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+const CLAVE_VIDEO: &str =
+    r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
 
 /// True si el plan de energía activo es «Ahorro de energía» (Registro);
 /// ante cualquier fallo False (nunca lanza).
@@ -777,20 +762,11 @@ fn leer_gpus() -> Vec<String> {
 /// Caché del resumen de hardware: se rellena tras la primera lectura
 /// exitosa y las llamadas posteriores devuelven una COPIA sin tocar el
 /// Registro. El lock protege lectura/escritura entre hilos.
+#[derive(Default)]
 struct HardwareCache {
     cpu: String,
     gpu: Vec<String>,
     modelo_equipo: String,
-}
-
-impl Default for HardwareCache {
-    fn default() -> Self {
-        Self {
-            cpu: String::new(),
-            gpu: Vec::new(),
-            modelo_equipo: String::new(),
-        }
-    }
 }
 
 impl HardwareCache {
@@ -819,10 +795,11 @@ fn obtener_hardware() -> Value {
             }
         }
     }
-    let mut hardware = HardwareCache::default();
-    hardware.cpu = leer_cpu();
-    hardware.gpu = leer_gpus();
-    hardware.modelo_equipo = leer_modelo_equipo();
+    let hardware = HardwareCache {
+        cpu: leer_cpu(),
+        gpu: leer_gpus(),
+        modelo_equipo: leer_modelo_equipo(),
+    };
     if hardware.alguno_util() {
         if let Ok(mut guard) = HW_CACHE.lock() {
             *guard = Some(hardware.clone_fields());
@@ -998,10 +975,7 @@ fn mapear_evento(crudo: &Value) -> Option<Value> {
     // Los mensajes de BugCheck/WER llevan saltos de línea, espacios
     // repetidos y marcas direccionales invisibles: se limpian, se colapsan a
     // una sola línea y se truncan a LIMITE_MENSAJE.
-    let mensaje_crudo = obj
-        .get("Message")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let mensaje_crudo = obj.get("Message").and_then(|v| v.as_str()).unwrap_or("");
     let mensaje = colapsar_espacios(&limpiar_marcas_invisibles(mensaje_crudo));
     let mensaje = if mensaje.chars().count() > LIMITE_MENSAJE {
         let truncado: String = mensaje.chars().take(LIMITE_MENSAJE - 1).collect();
@@ -1317,11 +1291,9 @@ pub async fn api_elevar(
         return resp;
     }
     if config::es_admin() {
-        api_common::escribir_log(&[
-            "elevar: petición recibida, el proceso ya está elevado \
+        api_common::escribir_log(&["elevar: petición recibida, el proceso ya está elevado \
              (ya_admin=true)"
-                .to_string(),
-        ]);
+            .to_string()]);
         return api_common::json_resp(json!({ "ok": true, "ya_admin": true }));
     }
     // El prompt UAC espera a que el usuario responda: se ejecuta fuera del
@@ -1334,7 +1306,11 @@ pub async fn api_elevar(
     let relanzado = code > 32;
     api_common::escribir_log(&[format!(
         "elevar: petición recibida en modo estándar; ShellExecuteW(runas) code={code} ({})",
-        if relanzado { "solicitado OK" } else { "FALLÓ (cancelado o impedido)" }
+        if relanzado {
+            "solicitado OK"
+        } else {
+            "FALLÓ (cancelado o impedido)"
+        }
     )]);
     // JSON controlado en ambos casos: `relanzado=false` (code <= 32) no cierra
     // la app; `relanzado=true` (code > 32) responde primero y cierra ~400 ms
@@ -1426,7 +1402,10 @@ mod pruebas {
 
     #[test]
     fn fecha_net_parsea_ms_con_sufijo_opcional() {
-        assert_eq!(parsear_fecha_net("/Date(1797069862760)/"), Some(1797069862760));
+        assert_eq!(
+            parsear_fecha_net("/Date(1797069862760)/"),
+            Some(1797069862760)
+        );
         assert_eq!(parsear_fecha_net("/Date(-42)/"), Some(-42));
         assert_eq!(parsear_fecha_net("/Date(123+0200)/"), Some(123));
         // Formas inválidas: None.
@@ -1496,8 +1475,7 @@ mod pruebas {
         assert_eq!(ev["mensaje"], "pánico");
 
         // Id desconocido: categoría = ProviderName o «Evento del sistema».
-        let ev2 =
-            mapear_evento(&json!({"Id": 9999, "ProviderName": "MiProv"})).unwrap();
+        let ev2 = mapear_evento(&json!({"Id": 9999, "ProviderName": "MiProv"})).unwrap();
         assert_eq!(ev2["categoria"], "MiProv");
         let ev3 = mapear_evento(&json!({"Id": 9999})).unwrap();
         assert_eq!(ev3["categoria"], "Evento del sistema");
@@ -1606,10 +1584,7 @@ mod pruebas {
     /// IMP-08: GUID del plan «Ahorro de energía» (Power saver) de Windows.
     #[test]
     fn guid_plan_ahorro_es_el_estandar() {
-        assert_eq!(
-            GUID_PLAN_AHORRO,
-            "a1841308-3541-4fab-bc81-f71556f20b4a"
-        );
+        assert_eq!(GUID_PLAN_AHORRO, "a1841308-3541-4fab-bc81-f71556f20b4a");
     }
 
     // --- v2.2 lote 9: salud de batería (parser PURO del XML de powercfg) ---

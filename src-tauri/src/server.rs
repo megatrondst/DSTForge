@@ -38,12 +38,12 @@ use crate::nvme_smart;
 use crate::procesos;
 use crate::red;
 use crate::reportes;
+use crate::scan::{EstadoEscaneo, Lanzar};
 use crate::sistema;
 use crate::tareas;
 use crate::ui_prefs;
 use crate::versiones;
 use crate::winsat;
-use crate::scan::{EstadoEscaneo, Lanzar};
 
 // ---------------------------------------------------------------------------
 // Assets embebidos en el binario (ejecutable 100% autocontenido)
@@ -71,7 +71,10 @@ pub const DSTFORGE_LOGO_PNG: &[u8] = include_bytes!("../../assets/static/dstforg
 /// `static/icons/` de DSTForge v1.7.0, empaquetada por packaging/dstforge.spec).
 macro_rules! icono_app {
     ($nombre:literal) => {
-        ($nombre, include_bytes!(concat!("../../assets/static/icons/", $nombre)))
+        (
+            $nombre,
+            include_bytes!(concat!("../../assets/static/icons/", $nombre)),
+        )
     };
 }
 
@@ -233,10 +236,7 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             "/api/limpieza/papelera_archivo",
             post(api_limpieza::api_papelera_archivo),
         )
-        .route(
-            "/api/apps/restos",
-            post(api_limpieza::api_apps_restos),
-        )
+        .route("/api/apps/restos", post(api_limpieza::api_apps_restos))
         .route(
             "/api/limpieza/auditor_ia",
             get(api_limpieza::api_auditor_ia),
@@ -248,13 +248,19 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         // Sistema (procesos.rs / diagnostico.rs): monitor de procesos,
         // servicios, diagnóstico y elevación UAC opcional.
         .route("/api/sistema/procesos", get(procesos::api_procesos))
-        .route("/api/sistema/procesos/terminar", post(procesos::api_terminar))
+        .route(
+            "/api/sistema/procesos/terminar",
+            post(procesos::api_terminar),
+        )
         .route("/api/sistema/servicios", get(procesos::api_servicios))
         .route(
             "/api/sistema/servicios/reiniciar",
             post(procesos::api_reiniciar_servicio),
         )
-        .route("/api/sistema/diagnostico", get(diagnostico::api_diagnostico))
+        .route(
+            "/api/sistema/diagnostico",
+            get(diagnostico::api_diagnostico),
+        )
         .route("/api/sistema/elevar", post(diagnostico::api_elevar))
         // Bloque 3A: salud de discos (NVMe SMART nativo), red completa y
         // evaluación WinSAT.
@@ -274,7 +280,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         // Bloque 3B: cierre de limpieza (inicio/mantenimiento/rescate),
         // actualizaciones winget y ajustes del sistema.
         .route("/api/sistema/inicio", get(sistema::api_inicio))
-        .route("/api/sistema/inicio/toggle", post(sistema::api_inicio_toggle))
+        .route(
+            "/api/sistema/inicio/toggle",
+            post(sistema::api_inicio_toggle),
+        )
         .route(
             "/api/sistema/mantenimiento/estado",
             get(sistema::api_mantenimiento_estado),
@@ -284,11 +293,17 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             post(sistema::api_mantenimiento_iniciar),
         )
         .route("/api/sistema/rescate", post(sistema::api_rescate))
-        .route("/api/sistema/estado_gaming", get(sistema::api_estado_gaming))
+        .route(
+            "/api/sistema/estado_gaming",
+            get(sistema::api_estado_gaming),
+        )
         // v2.4: gestor del Programador de tareas (listado + habilitar/
         // deshabilitar con respaldo reversible en dstforge_tareas_backup.json).
         .route("/api/sistema/tareas", get(tareas::api_tareas))
-        .route("/api/sistema/tareas/toggle", post(tareas::api_tareas_toggle))
+        .route(
+            "/api/sistema/tareas/toggle",
+            post(tareas::api_tareas_toggle),
+        )
         .route(
             "/api/actualizaciones/listar",
             get(actualizaciones::api_listar),
@@ -297,14 +312,26 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             "/api/actualizaciones/estado",
             get(actualizaciones::api_estado),
         )
-        .route("/api/actualizaciones/actualizar", post(actualizaciones::api_actualizar))
-        .route("/api/actualizaciones/instalar", post(actualizaciones::api_instalar))
-        .route("/api/actualizaciones/cancelar", post(actualizaciones::api_cancelar))
+        .route(
+            "/api/actualizaciones/actualizar",
+            post(actualizaciones::api_actualizar),
+        )
+        .route(
+            "/api/actualizaciones/instalar",
+            post(actualizaciones::api_instalar),
+        )
+        .route(
+            "/api/actualizaciones/cancelar",
+            post(actualizaciones::api_cancelar),
+        )
         .route(
             "/api/actualizaciones/recomendadas",
             get(actualizaciones::api_recomendadas),
         )
-        .route("/api/actualizaciones/drivers", get(actualizaciones::api_drivers))
+        .route(
+            "/api/actualizaciones/drivers",
+            get(actualizaciones::api_drivers),
+        )
         // v2.0.x: apertura del portal oficial del fabricante (auditor de
         // drivers) vía ShellExecuteW «open» + whitelist estricta del catálogo.
         .route(
@@ -356,7 +383,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             "/api/ajustes/punto_restauracion",
             post(ajustes::api_punto_restauracion),
         )
-        .route("/api/ajustes/tweaks/toggle", post(ajustes::api_tweaks_toggle))
+        .route(
+            "/api/ajustes/tweaks/toggle",
+            post(ajustes::api_tweaks_toggle),
+        )
         .route(
             "/api/ajustes/tweaks/restaurar_todo",
             post(ajustes::api_tweaks_restaurar_todo),
@@ -371,7 +401,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         .route("/api/config/exportar", get(ajustes::api_config_exportar))
         .route("/api/config/importar", post(ajustes::api_config_importar))
         .route("/api/ajustes/bloatware", get(ajustes::api_bloatware))
-        .route("/api/ajustes/bloatware/quitar", post(ajustes::api_bloatware_quitar))
+        .route(
+            "/api/ajustes/bloatware/quitar",
+            post(ajustes::api_bloatware_quitar),
+        )
         .route(
             "/api/ajustes/bloatware/reinstalar",
             post(ajustes::api_bloatware_reinstalar),
@@ -380,22 +413,30 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         // almacenamiento, acciones de red/DNS, respaldos y deshacer global.
         .route("/api/sistema/reporte", get(reportes::api_reporte))
         .route("/api/datos/exportar_respaldos", get(api_exportar_respaldos))
-        .route("/api/datos/exportar_entorno_ia", get(api_exportar_entorno_ia))
-        .route("/api/datos/deshacer_todo", post(api_limpieza::api_deshacer_todo))
+        .route(
+            "/api/datos/exportar_entorno_ia",
+            get(api_exportar_entorno_ia),
+        )
+        .route(
+            "/api/datos/deshacer_todo",
+            post(api_limpieza::api_deshacer_todo),
+        )
         .route(
             "/api/almacenamiento/pesados",
             get(almacenamiento::api_pesados).post(almacenamiento::api_pesados_iniciar),
         )
         .route(
             "/api/almacenamiento/duplicados",
-            get(almacenamiento::api_duplicados)
-                .post(almacenamiento::api_duplicados_iniciar),
+            get(almacenamiento::api_duplicados).post(almacenamiento::api_duplicados_iniciar),
         )
         .route(
             "/api/almacenamiento/duplicados/papelera",
             post(almacenamiento::api_duplicados_papelera),
         )
-        .route("/api/almacenamiento/papelera", post(almacenamiento::api_papelera_restos))
+        .route(
+            "/api/almacenamiento/papelera",
+            post(almacenamiento::api_papelera_restos),
+        )
         .route("/api/red/accion", post(red::api_accion))
         .route("/api/red/dns_aplicar", post(red::api_dns_aplicar))
         .route("/api/red/dns_restaurar", post(red::api_dns_restaurar))
@@ -507,18 +548,19 @@ async fn recurso_estatico(
     // Normaliza: descarta segmentos vacíos/puntuales y subdirectorios.
     let nombre = recurso
         .split('/')
-        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-        .next_back()
+        .rfind(|s| !s.is_empty() && *s != "." && *s != "..")
         .unwrap_or("");
     let (tipo, datos): (&str, Vec<u8>) = match nombre {
         "style.css" => ("text/css; charset=utf-8", STYLE_CSS.as_bytes().to_vec()),
-        "app.js" => ("application/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()),
+        "app.js" => (
+            "application/javascript; charset=utf-8",
+            APP_JS.as_bytes().to_vec(),
+        ),
         // v2.2 lote 6a: diccionarios I18N embebidos servidos como script
         // síncrono que define `window.I18N` antes de que cargue `app.js`.
         "i18n.js" => (
             "application/javascript; charset=utf-8",
-            format!("window.I18N={{\"es\":{I18N_ES_JSON},\"en\":{I18N_EN_JSON}}};")
-                .into_bytes(),
+            format!("window.I18N={{\"es\":{I18N_ES_JSON},\"en\":{I18N_EN_JSON}}};").into_bytes(),
         ),
         "dstforge.ico" => ("image/x-icon", DSTFORGE_ICO.to_vec()),
         "dstforge_logo.png" => ("image/png", DSTFORGE_LOGO_PNG.to_vec()),
@@ -550,13 +592,10 @@ async fn recurso_estatico(
 /// .ico → image/x-icon) y `Cache-Control: no-cache` para que un .exe nuevo
 /// sirva logos nuevos. Cualquier otro nombre devuelve 404 (sin path
 /// traversal posible: solo se busca el nombre exacto en la tabla embebida).
-async fn icono_app_recurso(
-    axum::extract::Path(icono): axum::extract::Path<String>,
-) -> Response {
+async fn icono_app_recurso(axum::extract::Path(icono): axum::extract::Path<String>) -> Response {
     let nombre = icono
         .split('/')
-        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-        .next_back()
+        .rfind(|s| !s.is_empty() && *s != "." && *s != "..")
         .unwrap_or("");
     let Some((_, datos)) = ICONOS_APPS.iter().find(|(n, _)| *n == nombre) else {
         // v2.2 lote 7: código estructurado + parámetro para i18n del frontend.
@@ -656,7 +695,11 @@ fn leer_ultimas_lineas(ruta: &std::path::Path, max_lineas: usize) -> std::io::Re
         let texto = String::from_utf8_lossy(&buf).into_owned();
         let partes: Vec<&str> = texto.split('\n').collect();
         // Con ventana parcial la primera línea puede estar truncada: fuera.
-        let cuerpo: &[&str] = if ventana >= tam { &partes[..] } else { &partes[1..] };
+        let cuerpo: &[&str] = if ventana >= tam {
+            &partes[..]
+        } else {
+            &partes[1..]
+        };
         let mut cuerpo = cuerpo;
         // Un archivo que termina en salto de línea no tiene esa línea final.
         if cuerpo.len() > 1 && cuerpo[cuerpo.len() - 1].is_empty() {
@@ -759,7 +802,10 @@ async fn api_ultimo_escaneo() -> impl IntoResponse {
         Some(valor) => {
             let valido = valor.is_object()
                 && valor.get("datos").map(|d| d.is_object()).unwrap_or(false)
-                && valor.get("timestamp").map(|t| t.is_string()).unwrap_or(false);
+                && valor
+                    .get("timestamp")
+                    .map(|t| t.is_string())
+                    .unwrap_or(false);
             if valido {
                 Json(json!({
                     "disponible": true,
@@ -835,7 +881,7 @@ async fn api_ui_preferencias_post(
                 400,
                 "json_invalido",
                 "El cuerpo debe ser un objeto JSON válido",
-            )
+            );
         }
     };
     let mut prefs = ui_prefs::cargar();
@@ -897,12 +943,10 @@ fn leer_json(ruta: &std::path::Path) -> Option<Value> {
 ///   * `"token_invalido"`   → falta o no coincide X-Session-Token.
 ///   * `"origen_bloqueado"` → Host/Origin/Content-Type no permitidos
 ///     (protección CSRF/DNS-rebinding; NO es un problema de permisos).
+///
 /// Los gates de elevación (ajustes HKLM, punto de restauración) devuelven
 /// `"codigo": "requiere_admin"` desde sus propios handlers.
-pub(crate) fn seguridad_post(
-    estado: &EstadoServidor,
-    headers: &HeaderMap,
-) -> Option<Response> {
+pub(crate) fn seguridad_post(estado: &EstadoServidor, headers: &HeaderMap) -> Option<Response> {
     let esperado_host = format!("127.0.0.1:{}", estado.puerto);
     let esperado_origin = format!("http://{}", esperado_host);
 
@@ -1157,7 +1201,8 @@ mod pruebas {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn raiz_envia_las_4_cabeceras_de_seguridad() {
-        const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+        const CSP: &str =
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
                            img-src 'self' data: blob:; connect-src 'self' blob:; \
                            frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
         let puerto = arrancar_servidor("token-cabeceras").await;
@@ -1191,8 +1236,14 @@ mod pruebas {
         let (codigo, html) = get(puerto, "/").await;
         assert_eq!(codigo, 200, "/ debe responder 200");
         assert!(html.contains(TOKEN), "/ debe contener el token CSRF");
-        assert!(html.contains("badge version"), "/ debe inyectar la insignia");
-        assert!(!html.contains("__SESSION_TOKEN__"), "el marcador debe sustituirse");
+        assert!(
+            html.contains("badge version"),
+            "/ debe inyectar la insignia"
+        );
+        assert!(
+            !html.contains("__SESSION_TOKEN__"),
+            "el marcador debe sustituirse"
+        );
         assert!(
             !html.contains("Modo administrador"),
             "el estado de administrador lo pinta el frontend desde /api/info, \
@@ -1210,7 +1261,10 @@ mod pruebas {
         // translúcido sin backdrop-filter.
         let (codigo, css) = get(puerto, "/static/style.css").await;
         assert_eq!(codigo, 200);
-        assert!(css.contains("color-scheme:dark"), "style.css debe forzar el esquema oscuro");
+        assert!(
+            css.contains("color-scheme:dark"),
+            "style.css debe forzar el esquema oscuro"
+        );
         assert!(
             css.contains("background:transparent!important;background-color:transparent!important;background-image:none!important"),
             "html y body deben ser 100% transparentes para el Acrylic de Windows"
@@ -1248,7 +1302,10 @@ mod pruebas {
 
         // /static/icons/<winget-id>.svg: logo embebido (200 + contenido).
         let (codigo, svg) = get(puerto, "/static/icons/7zip.7zip.svg").await;
-        assert_eq!(codigo, 200, "/static/icons/7zip.7zip.svg debe responder 200");
+        assert_eq!(
+            codigo, 200,
+            "/static/icons/7zip.7zip.svg debe responder 200"
+        );
         assert!(svg.contains("<svg"), "el icono debe ser SVG embebido");
         let (codigo, _) = get(puerto, "/static/icons/No.Existe.svg").await;
         assert_eq!(codigo, 404, "icono desconocido debe dar 404");
@@ -1416,7 +1473,8 @@ mod pruebas {
 
         // POST /api/scan sin token: 403 con codigo «token_invalido» (la causa
         // NO es de permisos: el frontend debe distinguirla de requiere_admin).
-        let (codigo, cuerpo) = post(puerto, "/api/scan", "incorrecto", r#"{"modo":"discos"}"#).await;
+        let (codigo, cuerpo) =
+            post(puerto, "/api/scan", "incorrecto", r#"{"modo":"discos"}"#).await;
         assert_eq!(codigo, 403, "POST sin token válido debe dar 403");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(
@@ -1457,8 +1515,13 @@ mod pruebas {
         );
 
         // POST /api/scan con token pero ruta de carpeta inexistente: 400.
-        let (codigo, cuerpo) =
-            post(puerto, "/api/scan", TOKEN, r#"{"modo":"carpeta","ruta":"Z:\no_existe"}"#).await;
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/scan",
+            TOKEN,
+            r#"{"modo":"carpeta","ruta":"Z:\no_existe"}"#,
+        )
+        .await;
         assert_eq!(codigo, 400, "ruta inexistente debe dar 400");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert!(valor["error"]
@@ -1549,7 +1612,9 @@ mod pruebas {
             .iter()
             .map(|p| p["id"].as_str().unwrap_or(""))
             .collect();
-        assert!(ids.contains(&"gaming") && ids.contains(&"privacidad") && ids.contains(&"equilibrado"));
+        assert!(
+            ids.contains(&"gaming") && ids.contains(&"privacidad") && ids.contains(&"equilibrado")
+        );
         // gaming incluye hags con requiere_admin=true; equilibrado es 100% HKCU.
         let gaming = perfiles.iter().find(|p| p["id"] == "gaming").unwrap();
         let hags = gaming["ajustes"]
@@ -1564,7 +1629,10 @@ mod pruebas {
         assert_eq!(equilibrado["requieren_admin"], 0);
         for p in perfiles {
             assert!(p["ya_activos"].as_u64().is_some());
-            assert!(p["nombre_i18n"].as_str().unwrap_or("").starts_with("perfil_"));
+            assert!(p["nombre_i18n"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("perfil_"));
         }
 
         // 2) POST aplicar sin token: 403 token_invalido.
@@ -1600,7 +1668,10 @@ mod pruebas {
             r#"{"id":"perfil_fantasma"}"#,
         )
         .await;
-        assert_eq!(codigo, 400, "perfil inexistente debe dar 400 (gate superado)");
+        assert_eq!(
+            codigo, 400,
+            "perfil inexistente debe dar 400 (gate superado)"
+        );
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert!(
             valor["error"]
@@ -1644,7 +1715,11 @@ mod pruebas {
             assert!(prefs.contains_key(clave), "ui_prefs debe incluir {clave}");
         }
         let tweaks = valor["tweaks"].as_object().expect("tweaks es objeto");
-        assert_eq!(tweaks.len(), 11, "tweaks debe llevar los 11 ids del catálogo");
+        assert_eq!(
+            tweaks.len(),
+            11,
+            "tweaks debe llevar los 11 ids del catálogo"
+        );
         for id in [
             "telemetria_basica",
             "busqueda_web",
@@ -1653,7 +1728,10 @@ mod pruebas {
             "desactivar_recall",
             "reducir_efectos_visuales",
         ] {
-            assert!(tweaks.get(id).and_then(Value::as_bool).is_some(), "falta tweak {id}");
+            assert!(
+                tweaks.get(id).and_then(Value::as_bool).is_some(),
+                "falta tweak {id}"
+            );
         }
 
         // 2) POST importar sin token: 403 token_invalido (gate CSRF).
@@ -1703,13 +1781,22 @@ mod pruebas {
 
         // 6) Import válido SIN secciones: 200 ok=true y 0 tweaks aplicados
         //    (no-op: no toca el Registro ni el historial por defecto).
-        let (codigo, cuerpo) = post(puerto, "/api/config/importar", TOKEN, r#"{"schema_version":1}"#).await;
+        let (codigo, cuerpo) = post(
+            puerto,
+            "/api/config/importar",
+            TOKEN,
+            r#"{"schema_version":1}"#,
+        )
+        .await;
         assert_eq!(codigo, 200, "import mínimo válido debe dar 200");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["ok"], true);
         assert_eq!(valor["ui_prefs_aplicado"], false);
         assert_eq!(valor["tweaks_aplicados"], 0);
-        assert_eq!(valor["tweaks_omitidos_admin"].as_array().map(|a| a.len()), Some(0));
+        assert_eq!(
+            valor["tweaks_omitidos_admin"].as_array().map(|a| a.len()),
+            Some(0)
+        );
         assert_eq!(valor["historial_importado"], false);
     }
 
@@ -1756,7 +1843,10 @@ mod pruebas {
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["ok"], false);
         assert_eq!(valor["codigo"], "host_no_permitido");
-        assert!(valor["error"].as_str().is_some(), "el 403 debe citar el error");
+        assert!(
+            valor["error"].as_str().is_some(),
+            "el 403 debe citar el error"
+        );
         assert_eq!(valor["params"]["host"], "evil.example");
 
         // 2) Host sin puerto (mismo host pero otra entrada): también 403.
@@ -1764,13 +1854,21 @@ mod pruebas {
         assert_eq!(codigo, 403, "Host evil.example:8080 debe dar 403");
 
         // 3) Host canónico 127.0.0.1:{puerto}: 200.
-        let (codigo, _) =
-            get_con_host(puerto, "/api/config/exportar", &format!("127.0.0.1:{puerto}")).await;
+        let (codigo, _) = get_con_host(
+            puerto,
+            "/api/config/exportar",
+            &format!("127.0.0.1:{puerto}"),
+        )
+        .await;
         assert_eq!(codigo, 200, "Host 127.0.0.1:{puerto} debe dar 200");
 
         // 4) localhost:{puerto} en mayúsculas: 200 (case-insensitive).
-        let (codigo, _) =
-            get_con_host(puerto, "/api/config/exportar", &format!("LOCALHOST:{puerto}")).await;
+        let (codigo, _) = get_con_host(
+            puerto,
+            "/api/config/exportar",
+            &format!("LOCALHOST:{puerto}"),
+        )
+        .await;
         assert_eq!(codigo, 200, "Host LOCALHOST:{puerto} debe dar 200");
 
         // 5) Rutas fuera de /api/* siguen sin guard (no rompen /index.html).
@@ -1838,10 +1936,7 @@ mod pruebas {
         assert_eq!(codigo, 400, "dominio arbitrario debe dar 400");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert!(
-            valor["error"]
-                .as_str()
-                .unwrap_or("")
-                .contains("catálogo"),
+            valor["error"].as_str().unwrap_or("").contains("catálogo"),
             "el 400 debe citar el catálogo: {:?}",
             valor["error"]
         );
@@ -1867,7 +1962,13 @@ mod pruebas {
         assert_eq!(codigo, 400, "typosquatting debe dar 400");
 
         // URL vacía / cuerpo sin url: 400.
-        let (codigo, _) = post(puerto, "/api/actualizaciones/abrir_url", TOKEN, r#"{"url":""}"#).await;
+        let (codigo, _) = post(
+            puerto,
+            "/api/actualizaciones/abrir_url",
+            TOKEN,
+            r#"{"url":""}"#,
+        )
+        .await;
         assert_eq!(codigo, 400, "url vacía debe dar 400");
         let (codigo, _) = post(puerto, "/api/actualizaciones/abrir_url", TOKEN, "{}").await;
         assert_eq!(codigo, 400, "cuerpo sin url debe dar 400");
@@ -1994,7 +2095,10 @@ mod pruebas {
             valor["transparencia"], false,
             "transparencia ausente → se conserva"
         );
-        assert_eq!(valor["modo_ui"], "normal", "modo_ui presente → se actualiza");
+        assert_eq!(
+            valor["modo_ui"], "normal",
+            "modo_ui presente → se actualiza"
+        );
         assert_eq!(
             valor["auto_escanear"], true,
             "auto_escanear presente → se actualiza"
@@ -2019,8 +2123,13 @@ mod pruebas {
         // Validación estricta → 400 sin mutar el estado.
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"idioma":"fr"}"#).await;
         assert_eq!(codigo, 400, "idioma fuera de {{es,en}} debe dar 400");
-        let (codigo, _) =
-            post(puerto, "/api/ui/preferencias", TOKEN, r#"{"auto_escanear":1}"#).await;
+        let (codigo, _) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"auto_escanear":1}"#,
+        )
+        .await;
         assert_eq!(codigo, 400, "bool no estricto debe dar 400");
         let (codigo, _) = post(
             puerto,
@@ -2035,8 +2144,17 @@ mod pruebas {
         );
         let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#""hola""#).await;
         assert_eq!(codigo, 400, "cuerpo no-objeto debe dar 400");
-        let (codigo, _) = post(puerto, "/api/ui/preferencias", TOKEN, r#"{"modo_ui":"expert"}"#).await;
-        assert_eq!(codigo, 400, "modo_ui fuera de {{normal,avanzado}} debe dar 400");
+        let (codigo, _) = post(
+            puerto,
+            "/api/ui/preferencias",
+            TOKEN,
+            r#"{"modo_ui":"expert"}"#,
+        )
+        .await;
+        assert_eq!(
+            codigo, 400,
+            "modo_ui fuera de {{normal,avanzado}} debe dar 400"
+        );
         // El estado NO mutó tras los rechazos.
         let (codigo, cuerpo) = get(puerto, "/api/ui/preferencias").await;
         assert_eq!(codigo, 200);
@@ -2111,14 +2229,12 @@ mod pruebas {
 
         // aplicar_actualizacion: gate CSRF (403 sin token) y 400 con token si
         // no hay ninguna actualización verificada previamente (sin red).
-        let (codigo, cuerpo) =
-            post(puerto, "/api/app/aplicar_actualizacion", "malo", "{}").await;
+        let (codigo, cuerpo) = post(puerto, "/api/app/aplicar_actualizacion", "malo", "{}").await;
         assert_eq!(codigo, 403, "aplicar_actualizacion sin token → 403");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["codigo"], "token_invalido");
 
-        let (codigo, _) =
-            post(puerto, "/api/app/aplicar_actualizacion", TOKEN, "{}").await;
+        let (codigo, _) = post(puerto, "/api/app/aplicar_actualizacion", TOKEN, "{}").await;
         assert_eq!(
             codigo, 400,
             "aplicar_actualizacion sin candidato verificado → 400"
@@ -2128,7 +2244,9 @@ mod pruebas {
         assert!(versiones::url_release_valida(
             "https://github.com/megatrondst/DSTForge/releases/tag/v2.1.0"
         ));
-        assert!(!versiones::url_release_valida("https://github.com/megatrondst/DSTForge/"));
+        assert!(!versiones::url_release_valida(
+            "https://github.com/megatrondst/DSTForge/"
+        ));
     }
 
     /// v2.0.x (cobertura crítica): TODAS las rutas POST destructivas pasan por
@@ -2146,7 +2264,10 @@ mod pruebas {
         // (el gate debe responder antes de que el handler toque nada).
         let rutas = [
             ("/api/clean", r#"{"scan_id":"no-existe","indices":[0]}"#),
-            ("/api/limpieza/papelera_archivo", r#"{"rutas":["C:\\Windows\\System32"]}"#),
+            (
+                "/api/limpieza/papelera_archivo",
+                r#"{"rutas":["C:\\Windows\\System32"]}"#,
+            ),
             ("/api/datos/deshacer_todo", "{}"),
             (
                 "/api/ajustes/tweaks/toggle",
@@ -2364,12 +2485,16 @@ mod pruebas {
         );
         assert!(cuerpo.contains("\"es\":{") && cuerpo.contains("\"en\":{"));
         for clave in ["modo_normal", "perfil_err"] {
-            assert!(cuerpo.contains(clave), "/static/i18n.js debe incluir {clave}");
+            assert!(
+                cuerpo.contains(clave),
+                "/static/i18n.js debe incluir {clave}"
+            );
         }
         // Paridad real servida: extraer el objeto y validar ambos idiomas.
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
-        let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
-            .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
+        let objeto: serde_json::Value =
+            serde_json::from_str(cuerpo[inicio..].trim_end_matches(';'))
+                .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
         assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1110));
         assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1110));
     }
@@ -2387,17 +2512,22 @@ mod pruebas {
         assert_eq!(codigo, 400, "JSON roto debe dar 400");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["codigo"], "json_invalido");
-        assert!(valor["error"].as_str().is_some(), "el 400 debe conservar «error»");
+        assert!(
+            valor["error"].as_str().is_some(),
+            "el 400 debe conservar «error»"
+        );
 
         // 2) Ruta inexistente → 404 `ruta_no_encontrada` con params.
         let (codigo, cuerpo) = get(puerto, "/api/no_existe_en_este_lote7").await;
         assert_eq!(codigo, 404, "ruta inexistente debe dar 404");
         let valor: Value = serde_json::from_str(&cuerpo).unwrap();
         assert_eq!(valor["codigo"], "ruta_no_encontrada");
-        assert!(valor["error"].as_str().is_some(), "el 404 debe conservar «error»");
+        assert!(
+            valor["error"].as_str().is_some(),
+            "el 404 debe conservar «error»"
+        );
         assert_eq!(
-            valor["params"]["ruta"],
-            "/api/no_existe_en_este_lote7",
+            valor["params"]["ruta"], "/api/no_existe_en_este_lote7",
             "el 404 debe citar la ruta en params"
         );
     }
@@ -2427,11 +2557,17 @@ mod pruebas_log_cola {
         let lineas = leer_ultimas_lineas(&ruta, LOG_LINEAS).unwrap();
         assert_eq!(lineas.len(), LOG_LINEAS, "deben devolverse 200 líneas");
         assert!(
-            lineas.first().map(|s| s.starts_with("linea-100")).unwrap_or(false),
+            lineas
+                .first()
+                .map(|s| s.starts_with("linea-100"))
+                .unwrap_or(false),
             "la cola debe empezar en la línea 100"
         );
         assert!(
-            lineas.last().map(|s| s.starts_with("linea-299")).unwrap_or(false),
+            lineas
+                .last()
+                .map(|s| s.starts_with("linea-299"))
+                .unwrap_or(false),
             "la cola debe terminar en la línea 299"
         );
         for (n, linea) in lineas.iter().enumerate() {
@@ -2443,7 +2579,10 @@ mod pruebas_log_cola {
         let corto = dir.join("corto.txt");
         std::fs::write(&corto, b"a\nb\nc\n").unwrap();
         let lineas = leer_ultimas_lineas(&corto, LOG_LINEAS).unwrap();
-        assert_eq!(lineas, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        assert_eq!(
+            lineas,
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
 
         // Líneas exactamente 200 con seek parcial: sin truncación visible.
         let exacto = dir.join("exacto.txt");
@@ -2455,7 +2594,10 @@ mod pruebas_log_cola {
         let lineas = leer_ultimas_lineas(&exacto, LOG_LINEAS).unwrap();
         assert_eq!(lineas.len(), LOG_LINEAS);
         assert!(
-            lineas.first().map(|s| s.starts_with("e-000")).unwrap_or(false),
+            lineas
+                .first()
+                .map(|s| s.starts_with("e-000"))
+                .unwrap_or(false),
             "con la ventana ampliada deben llegar las 200 líneas completas"
         );
 

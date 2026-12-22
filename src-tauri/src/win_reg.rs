@@ -75,8 +75,10 @@ fn codificar_utf16_multi_sz(items: &[String]) -> Vec<u8> {
 /// finales.
 fn decodificar_utf16_sz(bytes: &[u8]) -> String {
     let mut unidades: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|par| u16::from_le_bytes([par[0], par[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&par| u16::from_le_bytes(par))
         .collect();
     while unidades.last() == Some(&0) {
         unidades.pop();
@@ -88,8 +90,10 @@ fn decodificar_utf16_sz(bytes: &[u8]) -> String {
 /// hasta el doble `\0` (o el final del buffer).
 fn decodificar_utf16_multi_sz(bytes: &[u8]) -> Vec<String> {
     let unidades: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|par| u16::from_le_bytes([par[0], par[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&par| u16::from_le_bytes(par))
         .collect();
     let mut resultado = Vec::new();
     let mut inicio = 0usize;
@@ -169,7 +173,10 @@ fn formatear_error_win32(contexto: &str, err: WIN32_ERROR) -> String {
 #[cfg(windows)]
 fn convertir_valor_leido(tipo: REG_VALUE_TYPE, bytes: &[u8]) -> (String, Value) {
     match tipo {
-        REG_SZ => ("REG_SZ".to_string(), Value::String(decodificar_utf16_sz(bytes))),
+        REG_SZ => (
+            "REG_SZ".to_string(),
+            Value::String(decodificar_utf16_sz(bytes)),
+        ),
         REG_EXPAND_SZ => (
             "REG_EXPAND_SZ".to_string(),
             Value::String(decodificar_utf16_sz(bytes)),
@@ -227,7 +234,11 @@ fn valor_enumerado_a_texto(tipo: REG_VALUE_TYPE, bytes: &[u8]) -> (String, Strin
 /// Nunca entra en pánico: si la clave o el valor no existen devuelve
 /// `(false, None, None)`.
 #[cfg(windows)]
-pub fn leer_valor(colmena: &str, subclave: &str, nombre: &str) -> (bool, Option<String>, Option<Value>) {
+pub fn leer_valor(
+    colmena: &str,
+    subclave: &str,
+    nombre: &str,
+) -> (bool, Option<String>, Option<Value>) {
     let Some(raiz) = resolver_colmena(colmena) else {
         return (false, None, None);
     };
@@ -351,19 +362,32 @@ pub fn escribir_valor(
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok())
                 .or_else(|| valor.as_i64().and_then(|n| u32::try_from(n).ok()))
-                .or_else(|| valor.as_i64().and_then(|n| i32::try_from(n).ok()).map(|n| n as u32));
+                .or_else(|| {
+                    valor
+                        .as_i64()
+                        .and_then(|n| i32::try_from(n).ok())
+                        .map(|n| n as u32)
+                });
             match num {
                 Some(n) => (REG_DWORD, n.to_le_bytes().to_vec()),
-                None => return (false, format!("El valor de {nombre} no es un entero DWORD válido")),
+                None => {
+                    return (
+                        false,
+                        format!("El valor de {nombre} no es un entero DWORD válido"),
+                    )
+                }
             }
         }
         "REG_QWORD" => {
-            let num = valor
-                .as_u64()
-                .or_else(|| valor.as_i64().map(|n| n as u64));
+            let num = valor.as_u64().or_else(|| valor.as_i64().map(|n| n as u64));
             match num {
                 Some(n) => (REG_QWORD, n.to_le_bytes().to_vec()),
-                None => return (false, format!("El valor de {nombre} no es un entero QWORD válido")),
+                None => {
+                    return (
+                        false,
+                        format!("El valor de {nombre} no es un entero QWORD válido"),
+                    )
+                }
             }
         }
         "REG_MULTI_SZ" => match valor.as_array() {
@@ -628,7 +652,11 @@ pub fn enumerar_valores(colmena: &str, subclave: &str) -> Vec<(String, String, S
 // ---------------------------------------------------------------------------
 
 #[cfg(not(windows))]
-pub fn leer_valor(_colmena: &str, _subclave: &str, _nombre: &str) -> (bool, Option<String>, Option<Value>) {
+pub fn leer_valor(
+    _colmena: &str,
+    _subclave: &str,
+    _nombre: &str,
+) -> (bool, Option<String>, Option<Value>) {
     (false, None, None)
 }
 
@@ -645,22 +673,34 @@ pub fn escribir_valor(
     _tipo: &str,
     _valor: &Value,
 ) -> (bool, String) {
-    (false, "El Registro solo está disponible en Windows".to_string())
+    (
+        false,
+        "El Registro solo está disponible en Windows".to_string(),
+    )
 }
 
 #[cfg(not(windows))]
 pub fn borrar_valor(_colmena: &str, _subclave: &str, _nombre: &str) -> (bool, String) {
-    (false, "El Registro solo está disponible en Windows".to_string())
+    (
+        false,
+        "El Registro solo está disponible en Windows".to_string(),
+    )
 }
 
 #[cfg(not(windows))]
 pub fn escribir_clave_vacia(_colmena: &str, _subclave: &str) -> (bool, String) {
-    (false, "El Registro solo está disponible en Windows".to_string())
+    (
+        false,
+        "El Registro solo está disponible en Windows".to_string(),
+    )
 }
 
 #[cfg(not(windows))]
 pub fn eliminar_clave(_colmena: &str, _subclave: &str) -> (bool, String) {
-    (false, "El Registro solo está disponible en Windows".to_string())
+    (
+        false,
+        "El Registro solo está disponible en Windows".to_string(),
+    )
 }
 
 #[cfg(not(windows))]
@@ -709,7 +749,9 @@ mod pruebas {
     fn detectar_error_permiso() {
         assert!(es_error_permiso(MSG_PERMISO_DENEGADO));
         assert!(es_error_permiso("Permiso denegado: falta elevación"));
-        assert!(!es_error_permiso("No se pudo abrir la clave (Win32 error 2)"));
+        assert!(!es_error_permiso(
+            "No se pudo abrir la clave (Win32 error 2)"
+        ));
     }
 
     #[cfg(windows)]
@@ -736,10 +778,7 @@ mod pruebas {
         );
         assert!(existe, "ProductName debe existir en HKLM");
         assert_eq!(tipo.as_deref(), Some("REG_SZ"));
-        let texto = valor
-            .as_ref()
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let texto = valor.as_ref().and_then(Value::as_str).unwrap_or("");
         assert!(!texto.is_empty(), "ProductName no debe estar vacío");
     }
 
@@ -770,7 +809,13 @@ mod pruebas {
         assert!(!existe_clave("HKCU", &subclave));
 
         // 2. Escribir y leer todos los tipos soportados.
-        let (ok, err) = escribir_valor("HKCU", &subclave, "ValSz", "REG_SZ", &json!("Texto de prueba"));
+        let (ok, err) = escribir_valor(
+            "HKCU",
+            &subclave,
+            "ValSz",
+            "REG_SZ",
+            &json!("Texto de prueba"),
+        );
         assert!(ok, "REG_SZ fallo: {err}");
         let (ex, tp, vl) = leer_valor("HKCU", &subclave, "ValSz");
         assert!(ex);
@@ -798,7 +843,13 @@ mod pruebas {
         assert_eq!(vl, Some(json!(42)));
 
         let qword_val: u64 = 5_000_000_000;
-        let (ok, err) = escribir_valor("HKCU", &subclave, "ValQword", "REG_QWORD", &json!(qword_val));
+        let (ok, err) = escribir_valor(
+            "HKCU",
+            &subclave,
+            "ValQword",
+            "REG_QWORD",
+            &json!(qword_val),
+        );
         assert!(ok, "REG_QWORD fallo: {err}");
         let (ex, tp, vl) = leer_valor("HKCU", &subclave, "ValQword");
         assert!(ex);
@@ -814,7 +865,8 @@ mod pruebas {
         assert_eq!(vl, Some(multi_val));
 
         // Validación de tipo incorrecto.
-        let (ok_bad, _) = escribir_valor("HKCU", &subclave, "BadDword", "REG_DWORD", &json!("no_num"));
+        let (ok_bad, _) =
+            escribir_valor("HKCU", &subclave, "BadDword", "REG_DWORD", &json!("no_num"));
         assert!(!ok_bad);
 
         assert!(existe_clave("HKCU", &subclave));
@@ -825,9 +877,9 @@ mod pruebas {
         assert!(enumerados
             .iter()
             .any(|(n, t, v)| n == "ValSz" && t == "REG_SZ" && v == "Texto de prueba"));
-        assert!(enumerados
-            .iter()
-            .any(|(n, t, v)| n == "ValExpand" && t == "REG_EXPAND_SZ" && v == "%SystemRoot%\\System32"));
+        assert!(enumerados.iter().any(|(n, t, v)| n == "ValExpand"
+            && t == "REG_EXPAND_SZ"
+            && v == "%SystemRoot%\\System32"));
 
         // 4. Borrar un valor y comprobar idempotencia.
         let (ok, err) = borrar_valor("HKCU", &subclave, "ValSz");

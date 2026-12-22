@@ -93,11 +93,7 @@ extern "system" {
         kernel: *mut FileTime,
         user: *mut FileTime,
     ) -> i32;
-    fn GetSystemTimes(
-        idle: *mut FileTime,
-        kernel: *mut FileTime,
-        user: *mut FileTime,
-    ) -> i32;
+    fn GetSystemTimes(idle: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -144,12 +140,7 @@ fn system_ticks() -> Option<u64> {
     let mut idle = FileTime::default();
     let mut kernel = FileTime::default();
     let mut user = FileTime::default();
-    if unsafe { GetSystemTimes(
-        &mut idle,
-        &mut kernel,
-        &mut user,
-    ) } == 0
-    {
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
         return None;
     }
     Some(file_time_union(kernel) + file_time_union(user))
@@ -318,11 +309,7 @@ fn recolectar_procesos() -> (Vec<ProcesoMuestra>, Option<u64>, HashMap<u32, u64>
                 // OpenProcess con permisos limitados; fallback a completos.
                 let mut handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                 if handle.is_null() {
-                    handle = OpenProcess(
-                        PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
-                        0,
-                        pid,
-                    );
+                    handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
                 }
                 if !handle.is_null() {
                     // RAM: WorkingSetSize + PrivateUsage (struct de Python).
@@ -352,13 +339,8 @@ fn recolectar_procesos() -> (Vec<ProcesoMuestra>, Option<u64>, HashMap<u32, u64>
                     let mut exit = FileTime::default();
                     let mut kernel = FileTime::default();
                     let mut user = FileTime::default();
-                    if GetProcessTimes(
-                        handle,
-                        &mut creation,
-                        &mut exit,
-                        &mut kernel,
-                        &mut user,
-                    ) != 0
+                    if GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user)
+                        != 0
                     {
                         let k_val = file_time_union(kernel);
                         let u_val = file_time_union(user);
@@ -432,10 +414,7 @@ pub fn obtener_procesos(limite: usize, agrupar: bool) -> (Value, Value, usize) {
     // real en vez de 0.0 — la primera recolección queda como base y la
     // segunda es la que se muestra. Corre en hilo bloqueante (`bloqueante`),
     // así que la espera no toca el runtime async.
-    let mut prev: Option<CpuSnapshot> = cpu_snapshot()
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or(None);
+    let mut prev: Option<CpuSnapshot> = cpu_snapshot().lock().map(|g| g.clone()).unwrap_or(None);
     if prev.is_none() && sys_ticks.is_some() {
         let base = (sys_ticks.unwrap(), mapa_ticks.clone());
         std::thread::sleep(Duration::from_millis(400));
@@ -445,9 +424,9 @@ pub fn obtener_procesos(limite: usize, agrupar: bool) -> (Value, Value, usize) {
         sys_ticks = s2.or(sys_ticks);
         mapa_ticks = map2;
     }
-    if sys_ticks.is_some() {
+    if let Some(ticks) = sys_ticks {
         let mut guard = cpu_snapshot().lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some((sys_ticks.unwrap(), mapa_ticks));
+        *guard = Some((ticks, mapa_ticks));
     }
     let sys_delta = match (sys_ticks, prev.as_ref().map(|s| s.0)) {
         (Some(n), Some(p)) => n.saturating_sub(p),
@@ -508,15 +487,14 @@ fn construir_filas(
             let mut pids: Vec<u32> = idxs.iter().map(|&i| muestras[i].pid).collect();
             pids.sort_unstable();
             let ram_total_inst: u64 = idxs.iter().map(|&i| muestras[i].ram_bytes).sum();
-            let privado_total_inst: u64 =
-                idxs.iter().map(|&i| muestras[i].privado_bytes).sum();
+            let privado_total_inst: u64 = idxs.iter().map(|&i| muestras[i].privado_bytes).sum();
             let cpu_suma: f64 = idxs
                 .iter()
                 .map(|&i| cpu_por_pid.get(&muestras[i].pid).copied().unwrap_or(0.0))
                 .sum();
             let instancias = idxs.len();
             let protegido =
-                instancias_protegidas(&muestras, &idxs, primera.nombre.to_lowercase(), pid_propio);
+                instancias_protegidas(muestras, &idxs, primera.nombre.to_lowercase(), pid_propio);
             filas.push(ProcesoJson {
                 nombre: primera.nombre.clone(),
                 pid: primera.pid,
@@ -542,9 +520,7 @@ fn construir_filas(
                 instancias: 1,
                 ram_bytes: m.ram_bytes,
                 privado_bytes: m.privado_bytes,
-                cpu_pct: redondear_1_decimal(
-                    cpu_por_pid.get(&m.pid).copied().unwrap_or(0.0),
-                ),
+                cpu_pct: redondear_1_decimal(cpu_por_pid.get(&m.pid).copied().unwrap_or(0.0)),
                 protegido,
                 terminable: !protegido,
             });
@@ -631,7 +607,7 @@ fn asistente_ram(
     let disponible_estimada = ram_total.min(ram_disponible.saturating_add(recuperable));
 
     let mut candidatos: Vec<Candidato> = mapa.into_values().collect();
-    candidatos.sort_by(|a, b| b.ram_bytes.cmp(&a.ram_bytes));
+    candidatos.sort_by_key(|a| std::cmp::Reverse(a.ram_bytes));
 
     json!({
         "ram_total_bytes": ram_total,
@@ -660,7 +636,10 @@ const CARACTERES_PROHIBIDOS: [char; 14] = [
 
 /// Resultado de `terminar_proceso`, equivalente a las excepciones de Python:
 /// `Ok(mensaje)` 200, `Err(codigo, protegido, mensaje)`.
-pub fn terminar_proceso(pid: Option<i64>, nombre: Option<&str>) -> Result<String, (u16, bool, String)> {
+pub fn terminar_proceso(
+    pid: Option<i64>,
+    nombre: Option<&str>,
+) -> Result<String, (u16, bool, String)> {
     // ---- sin pid ni nombre --------------------------------------------------
     if pid.is_none() && nombre.is_none() {
         return Err((400, false, "Falta el PID o el nombre del proceso".into()));
@@ -720,10 +699,7 @@ pub fn terminar_proceso(pid: Option<i64>, nombre: Option<&str>) -> Result<String
         )
     } else {
         let n = nombre.unwrap_or("");
-        (
-            terminar_por_nombre(n),
-            format!("TerminateProcess IM {n}"),
-        )
+        (terminar_por_nombre(n), format!("TerminateProcess IM {n}"))
     };
 
     match resultado {
@@ -945,7 +921,11 @@ fn nombre_por_pid(pid: u32) -> Option<String> {
                         .unwrap_or(entrada.sz_exe_file.len());
                     let nombre = String::from_utf16_lossy(&entrada.sz_exe_file[..fin]);
                     // Cadena vacía => None (como `str(...) or None` de Python).
-                    encontrado = if nombre.is_empty() { None } else { Some(nombre) };
+                    encontrado = if nombre.is_empty() {
+                        None
+                    } else {
+                        Some(nombre)
+                    };
                     break;
                 }
                 if Process32NextW(snapshot, &mut entrada) == 0 {
@@ -1179,7 +1159,8 @@ pub fn reiniciar_servicio(nombre: &str, admin: bool) -> Result<String, (u16, Str
     if !reiniciable {
         return Err((
             403,
-            nota.unwrap_or("Este servicio no se puede reiniciar").to_string(),
+            nota.unwrap_or("Este servicio no se puede reiniciar")
+                .to_string(),
         ));
     }
     if !admin {
@@ -1197,7 +1178,10 @@ pub fn reiniciar_servicio(nombre: &str, admin: bool) -> Result<String, (u16, Str
         }
         Err(e) => {
             let recortado: String = e.chars().take(240).collect();
-            Err((500, format!("No se pudo reiniciar el servicio: {recortado}")))
+            Err((
+                500,
+                format!("No se pudo reiniciar el servicio: {recortado}"),
+            ))
         }
     }
 }
@@ -1236,7 +1220,9 @@ pub async fn api_procesos(
 
 /// `POST /api/sistema/procesos/terminar` `{pid?, nombre?}` + CSRF.
 pub async fn api_terminar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -1275,10 +1261,7 @@ pub async fn api_terminar(
                 api_common::json_resp_codigo(codigo, json!({ "ok": false, "error": mensaje }))
             }
         }
-        Err(e) => api_common::json_error(
-            500,
-            &format!("No se pudo terminar el proceso: {e}"),
-        ),
+        Err(e) => api_common::json_error(500, &format!("No se pudo terminar el proceso: {e}")),
     }
 }
 
@@ -1292,7 +1275,9 @@ pub async fn api_servicios() -> axum::response::Response {
 
 /// `POST /api/sistema/servicios/reiniciar` `{nombre}` + CSRF.
 pub async fn api_reiniciar_servicio(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -1315,10 +1300,7 @@ pub async fn api_reiniciar_servicio(
         Ok(Err((codigo, mensaje))) => {
             api_common::json_resp_codigo(codigo, json!({ "ok": false, "error": mensaje }))
         }
-        Err(e) => api_common::json_error(
-            500,
-            &format!("No se pudo reiniciar el servicio: {e}"),
-        ),
+        Err(e) => api_common::json_error(500, &format!("No se pudo reiniciar el servicio: {e}")),
     }
 }
 
@@ -1367,7 +1349,10 @@ mod pruebas {
 
     #[test]
     fn sin_agrupar_mantiene_una_fila_por_proceso() {
-        let muestras = vec![muestra(100, "notepad.exe", 10), muestra(200, "notepad.exe", 20)];
+        let muestras = vec![
+            muestra(100, "notepad.exe", 10),
+            muestra(200, "notepad.exe", 20),
+        ];
         let (filas, total) = construir_filas(&muestras, &HashMap::new(), false, 999_999);
         assert_eq!(total, 2);
         assert_eq!(filas.len(), 2);
@@ -1377,7 +1362,10 @@ mod pruebas {
     #[test]
     fn nombres_criticos_son_protegidos_sin_importar_mayusculas() {
         for nombre in ["svchost.exe", "SVCHOST.EXE", "System", "Memory Compression"] {
-            assert!(protegido_por_nombre(nombre), "{nombre} debe estar protegido");
+            assert!(
+                protegido_por_nombre(nombre),
+                "{nombre} debe estar protegido"
+            );
         }
         assert!(!protegido_por_nombre("notepad.exe"));
         assert!(!protegido_por_nombre("chrome.exe"));
@@ -1387,11 +1375,26 @@ mod pruebas {
     fn grupo_con_pid_critico_o_propio_es_protegido() {
         let muestras = vec![muestra(4, "algo.exe", 1), muestra(500, "otro.exe", 2)];
         // PID 4 (System) dentro del grupo => todo el grupo protegido.
-        assert!(instancias_protegidas(&muestras, &[0], "algo.exe".into(), 999_999));
+        assert!(instancias_protegidas(
+            &muestras,
+            &[0],
+            "algo.exe".into(),
+            999_999
+        ));
         // PID propio dentro del grupo => protegido.
-        assert!(instancias_protegidas(&muestras, &[1], "otro.exe".into(), 500));
+        assert!(instancias_protegidas(
+            &muestras,
+            &[1],
+            "otro.exe".into(),
+            500
+        ));
         // Grupo normal => terminable.
-        assert!(!instancias_protegidas(&muestras, &[1], "otro.exe".into(), 999_999));
+        assert!(!instancias_protegidas(
+            &muestras,
+            &[1],
+            "otro.exe".into(),
+            999_999
+        ));
     }
 
     #[test]
@@ -1451,7 +1454,9 @@ mod pruebas {
         for bueno in ["Spooler", "wuauserv", "a_b-c.d", "WSearch"] {
             assert!(nombre_servicio_valido(bueno), "{bueno}");
         }
-        for malo in ["", "a b", "a;b", "a|b", "a&b", "a$b", "a`b", "a\"b", "a\tb", "aéb"] {
+        for malo in [
+            "", "a b", "a;b", "a|b", "a&b", "a$b", "a`b", "a\"b", "a\tb", "aéb",
+        ] {
             assert!(!nombre_servicio_valido(malo), "debe rechazar {malo:?}");
         }
     }

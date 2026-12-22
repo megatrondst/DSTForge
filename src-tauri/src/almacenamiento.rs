@@ -56,7 +56,11 @@ fn ruta_abs_expandida(ruta: &str) -> String {
     let expandida = if ruta == "~" {
         std::env::var("USERPROFILE").unwrap_or_default()
     } else if ruta.starts_with("~/") || ruta.starts_with("~\\") {
-        format!("{}{}", std::env::var("USERPROFILE").unwrap_or_default(), &ruta[1..])
+        format!(
+            "{}{}",
+            std::env::var("USERPROFILE").unwrap_or_default(),
+            &ruta[1..]
+        )
     } else {
         ruta.to_string()
     };
@@ -66,7 +70,10 @@ fn ruta_abs_expandida(ruta: &str) -> String {
 /// Carpeta «Descargas» del usuario como ruta inicial sugerida de la UI
 /// (`os.path.join(os.path.expanduser("~"), "Downloads")`).
 fn carpeta_sugerida() -> String {
-    format!("{}\\Downloads", std::env::var("USERPROFILE").unwrap_or_default())
+    format!(
+        "{}\\Downloads",
+        std::env::var("USERPROFILE").unwrap_or_default()
+    )
 }
 
 /// Carpetas críticas del sistema (normcase) bajo la unidad del sistema
@@ -96,11 +103,7 @@ fn dirs_criticas() -> Vec<String> {
 fn ruta_bloqueada(ruta: &str) -> bool {
     let abso = crate::api_common::normaliza_puntos(&ruta_abs_expandida(ruta));
     let bytes = abso.as_bytes();
-    if bytes.len() < 3
-        || !bytes[0].is_ascii_alphabetic()
-        || bytes[1] != b':'
-        || bytes[2] != b'\\'
-    {
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
         return true; // no local (UNC, relativa...): rechazar
     }
     if abso.trim_end_matches('\\').len() <= 2 {
@@ -186,15 +189,12 @@ fn categorias_pesados() -> Vec<(&'static str, &'static [&'static str])> {
                 ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".cab", ".zst",
             ],
         ),
-        (
-            "instaladores",
-            &[".exe", ".msi", ".msix", ".appx", ".apk"],
-        ),
+        ("instaladores", &[".exe", ".msi", ".msix", ".appx", ".apk"]),
         (
             "videos",
             &[
-                ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v",
-                ".mpg", ".mpeg", ".ts",
+                ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg",
+                ".ts",
             ],
         ),
     ]
@@ -290,9 +290,7 @@ fn buscar_pesados(raiz: &str, min_bytes: u64, categoria: &str) -> Vec<Value> {
     let mut pila = vec![crate::api_limpieza::abspath(raiz)];
     while let Some(carpeta) = pila.pop() {
         {
-            let mut e = estado_pesados()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut e = estado_pesados().lock().unwrap_or_else(|e| e.into_inner());
             e.actual = carpeta.clone();
         }
         let Ok(lectura) = std::fs::read_dir(&carpeta) else {
@@ -322,9 +320,7 @@ fn buscar_pesados(raiz: &str, min_bytes: u64, categoria: &str) -> Vec<Value> {
             }
             encontrados.push(json!({ "bytes": tam, "ruta": path_s, "ext": ext }));
             {
-                let mut e = estado_pesados()
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut e = estado_pesados().lock().unwrap_or_else(|e| e.into_inner());
                 e.archivos += 1;
                 e.bytes += tam;
             }
@@ -370,9 +366,7 @@ fn iniciar_busqueda_pesados(ruta: &str, min_bytes: u64, categoria: &str) -> Resu
         return Err(format!("Categoría no válida: {categoria}"));
     }
     {
-        let mut e = estado_pesados()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut e = estado_pesados().lock().unwrap_or_else(|e| e.into_inner());
         if e.running {
             return Err("Ya hay una búsqueda de pesados en curso".to_string());
         }
@@ -392,9 +386,7 @@ fn iniciar_busqueda_pesados(ruta: &str, min_bytes: u64, categoria: &str) -> Resu
     std::thread::spawn(move || {
         let t0 = mono_s();
         let res = buscar_pesados(&raiz_hilo, min_bytes, &categoria);
-        let mut e = estado_pesados()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut e = estado_pesados().lock().unwrap_or_else(|e| e.into_inner());
         e.running = false;
         e.resultado = Some(Value::Array(res));
         e.segundos = redondear1(mono_s() - t0);
@@ -451,10 +443,7 @@ fn estado_duplicados_json(e: &EstadoDuplicados) -> Value {
     m.insert("archivos".into(), json!(e.archivos));
     m.insert("bytes".into(), json!(e.bytes));
     m.insert("actual".into(), json!(e.actual));
-    m.insert(
-        "grupos".into(),
-        e.grupos.clone().unwrap_or(Value::Null),
-    );
+    m.insert("grupos".into(), e.grupos.clone().unwrap_or(Value::Null));
     m.insert("ahorro_bytes".into(), json!(e.ahorro_bytes));
     m.insert(
         "error".into(),
@@ -594,7 +583,11 @@ fn detectar_duplicados(raiz: &str) -> (Vec<Value>, u64, u64) {
     // ---- Fases 2 y 3: hash parcial -> SHA-256 completo -------------------
     let mut grupos: Vec<Value> = Vec::new();
     for tam in tamanos {
-        let Some(rutas) = por_tam.iter().find(|(t, _)| *t == tam).map(|(_, r)| r.clone()) else {
+        let Some(rutas) = por_tam
+            .iter()
+            .find(|(t, _)| *t == tam)
+            .map(|(_, r)| r.clone())
+        else {
             continue;
         };
         let mut por_prefijo: HashMap<String, Vec<String>> = HashMap::new();
@@ -662,9 +655,7 @@ fn detectar_duplicados(raiz: &str) -> (Vec<Value>, u64, u64) {
         let ahorro_b = b["ahorro_bytes"].as_u64().unwrap_or(0);
         let bytes_a = a["bytes"].as_u64().unwrap_or(0);
         let bytes_b = b["bytes"].as_u64().unwrap_or(0);
-        ahorro_b
-            .cmp(&ahorro_a)
-            .then_with(|| bytes_a.cmp(&bytes_b))
+        ahorro_b.cmp(&ahorro_a).then_with(|| bytes_a.cmp(&bytes_b))
     });
     grupos.truncate(MAX_DUP_GRUPOS);
     let n_bytes: u64 = candidatos.iter().map(|(_, t)| *t).sum();
@@ -750,24 +741,22 @@ fn validar_seleccion_duplicados(
         return (
             vec![],
             vec![],
-            Some(
-                "scan_id de duplicados obsoleto o desconocido; vuelve a buscar"
-                    .to_string(),
-            ),
+            Some("scan_id de duplicados obsoleto o desconocido; vuelve a buscar".to_string()),
         );
     };
     if scan_id != activo {
         return (
             vec![],
             vec![],
-            Some(
-                "scan_id de duplicados obsoleto o desconocido; vuelve a buscar"
-                    .to_string(),
-            ),
+            Some("scan_id de duplicados obsoleto o desconocido; vuelve a buscar".to_string()),
         );
     }
     if estado.running {
-        return (vec![], vec![], Some("hay un análisis de duplicados en curso".to_string()));
+        return (
+            vec![],
+            vec![],
+            Some("hay un análisis de duplicados en curso".to_string()),
+        );
     }
     let grupos: Vec<Value> = estado
         .grupos
@@ -857,19 +846,18 @@ fn validar_seleccion_duplicados(
         }
     }
     if validas.is_empty() {
-        return (vec![], vec![], Some("ninguna ruta seleccionada es válida".to_string()));
+        return (
+            vec![],
+            vec![],
+            Some("ninguna ruta seleccionada es válida".to_string()),
+        );
     }
     (validas, invalidas, None)
 }
 
 /// Resultado común de los envíos a la papelera (misma shape que
 /// `enviar_duplicados_a_papelera` / `enviar_restos_a_papelera` de AAL).
-fn resultado_papelera(
-    ok: bool,
-    movidas: usize,
-    invalidas: Vec<Value>,
-    liberado: u64,
-) -> Value {
+fn resultado_papelera(ok: bool, movidas: usize, invalidas: Vec<Value>, liberado: u64) -> Value {
     json!({
         "ok": ok,
         "movidas": movidas,
@@ -907,14 +895,7 @@ fn enviar_duplicados_a_papelera(scan_id: &str, rutas: &Value) -> Value {
         liberado += crate::api_limpieza::tamano_archivo(r);
     }
     let (ok, movidas) = crate::api_common::enviar_a_papelera(&validas);
-    crate::api_limpieza::auditar_papelera(
-        &marca,
-        "Duplicados",
-        &validas,
-        movidas,
-        &invalidas,
-        ok,
-    );
+    crate::api_limpieza::auditar_papelera(&marca, "Duplicados", &validas, movidas, &invalidas, ok);
     resultado_papelera(ok, movidas, invalidas, liberado)
 }
 
@@ -960,7 +941,9 @@ pub async fn api_pesados() -> Response {
 /// el frontend sondea `GET /api/almacenamiento/pesados`. Errores de
 /// validación -> 400 `{"error": ...}`; éxito -> `{"ok": true, "ruta": ...}`.
 pub async fn api_pesados_iniciar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Response {
@@ -991,10 +974,8 @@ pub async fn api_pesados_iniciar(
         .and_then(Value::as_str)
         .unwrap_or("todo")
         .to_string();
-    match api_common::bloqueante(move || {
-        iniciar_busqueda_pesados(&ruta, min_bytes, &categoria)
-    })
-    .await
+    match api_common::bloqueante(move || iniciar_busqueda_pesados(&ruta, min_bytes, &categoria))
+        .await
     {
         Ok(Ok(raiz)) => crate::api_common::json_resp(json!({ "ok": true, "ruta": raiz })),
         Ok(Err(mensaje)) => crate::api_common::json_error(400, &mensaje),
@@ -1014,7 +995,9 @@ pub async fn api_duplicados() -> Response {
 /// frontend sondea `GET /api/almacenamiento/duplicados`. Éxito ->
 /// `{"ok": true, "ruta": ..., "scan_id": ...}`; errores -> 400.
 pub async fn api_duplicados_iniciar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Response {
@@ -1028,9 +1011,9 @@ pub async fn api_duplicados_iniciar(
         .unwrap_or("")
         .to_string();
     match api_common::bloqueante(move || iniciar_busqueda_duplicados(&ruta)).await {
-        Ok(Ok((raiz, scan_id))) => crate::api_common::json_resp(
-            json!({ "ok": true, "ruta": raiz, "scan_id": scan_id }),
-        ),
+        Ok(Ok((raiz, scan_id))) => {
+            crate::api_common::json_resp(json!({ "ok": true, "ruta": raiz, "scan_id": scan_id }))
+        }
         Ok(Err(mensaje)) => crate::api_common::json_error(400, &mensaje),
         Err(e) => crate::api_common::json_error(500, &e),
     }
@@ -1041,7 +1024,9 @@ pub async fn api_duplicados_iniciar(
 /// backend rechaza la selección si intenta eliminar todas las copias de un
 /// grupo (400 con `validacion: true`); fallo del envío -> 500.
 pub async fn api_duplicados_papelera(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Response {
@@ -1055,22 +1040,23 @@ pub async fn api_duplicados_papelera(
         .unwrap_or("")
         .to_string();
     let rutas = cuerpo.get("rutas").cloned().unwrap_or(Value::Null);
-    let resultado = api_common::bloqueante(move || {
-        enviar_duplicados_a_papelera(&scan_id, &rutas)
-    })
-    .await
-    .unwrap_or_else(|e| {
-        json!({
-            "ok": false,
-            "movidas": 0,
-            "invalidas": [],
-            "liberado_bytes": 0,
-            "error": e,
-            "validacion": false,
-            "simulado": false,
-        })
-    });
-    let ok = resultado.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    let resultado = api_common::bloqueante(move || enviar_duplicados_a_papelera(&scan_id, &rutas))
+        .await
+        .unwrap_or_else(|e| {
+            json!({
+                "ok": false,
+                "movidas": 0,
+                "invalidas": [],
+                "liberado_bytes": 0,
+                "error": e,
+                "validacion": false,
+                "simulado": false,
+            })
+        });
+    let ok = resultado
+        .get("ok")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let validacion = resultado
         .get("validacion")
         .and_then(Value::as_bool)
@@ -1089,7 +1075,9 @@ pub async fn api_duplicados_papelera(
 /// nada. ValueError -> 400 `{"error": ...}`; fallo del envío -> 500 con la
 /// estructura completa.
 pub async fn api_papelera_restos(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Response {
@@ -1146,9 +1134,11 @@ mod pruebas {
 
     #[test]
     fn categorias_pesados_conocidas() {
-        let nombres: Vec<&str> =
-            categorias_pesados().into_iter().map(|(n, _)| n).collect();
-        assert_eq!(nombres, vec!["iso", "comprimidos", "instaladores", "videos"]);
+        let nombres: Vec<&str> = categorias_pesados().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(
+            nombres,
+            vec!["iso", "comprimidos", "instaladores", "videos"]
+        );
         // "todo"/vacío = sin filtro; categoría desconocida = conjunto vacío.
         assert!(extensiones_pesados("todo").is_none());
         assert!(extensiones_pesados("").is_none());
@@ -1161,10 +1151,7 @@ mod pruebas {
 
     #[test]
     fn hash_parcial_solo_lea_los_primeros_bytes() {
-        let dir = std::env::temp_dir().join(format!(
-            "dstforge_test_hash_{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir = std::env::temp_dir().join(format!("dstforge_test_hash_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let ruta = dir.join("amo.bin");
         let ruta_s = ruta.to_string_lossy().to_string();
@@ -1179,7 +1166,7 @@ mod pruebas {
         let hc = hash_completo(&ruta_s).unwrap();
         assert_eq!(hp, hc); // archivo < 64 KB: parcial == completo
         assert_eq!(hp.len(), 64); // SHA-256 en hex
-        // Archivo inexistente: None, sin pánico.
+                                  // Archivo inexistente: None, sin pánico.
         assert!(hash_parcial(&faltante_s).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1227,6 +1214,9 @@ mod pruebas {
         );
         // Ruta normal del usuario: no bloqueada (con "." intercalado).
         let perfil = std::env::var("USERPROFILE").unwrap_or_default();
-        assert!(!ruta_bloqueada(&format!("{perfil}\\.\\Downloads")), "descargas permitidas");
+        assert!(
+            !ruta_bloqueada(&format!("{perfil}\\.\\Downloads")),
+            "descargas permitidas"
+        );
     }
 }

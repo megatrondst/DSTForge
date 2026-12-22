@@ -6,22 +6,22 @@
 //! Réplica en Rust de `core/red.py`:
 //!
 //!   * `info`  -> `_red_info_powershell` (Get-NetAdapter + Resolve-DnsInfo)
-//!                con respaldo de `ipconfig /all` + `netsh ... show config`.
+//!     con respaldo de `ipconfig /all` + `netsh ... show config`.
 //!   * `wifi`  -> `netsh wlan show interfaces` parseado tolerante es/en.
 //!   * `dns`   -> benchmark de resoluciones reales por UDP:53 (consulta DNS
-//!                RFC 1035 tipo A contra www.google.com) para los DNS del
-//!                sistema + los 4 públicos (Cloudflare, Google, Quad9,
-//!                OpenDNS) + uno personalizado opcional validado estrictamente.
+//!     RFC 1035 tipo A contra www.google.com) para los DNS del
+//!     sistema + los 4 públicos (Cloudflare, Google, Quad9,
+//!     OpenDNS) + uno personalizado opcional validado estrictamente.
 //!   * `puertos` -> `Get-NetTCPConnection` (Listen primero, luego por puerto).
 //!   * `ip_publica` -> `Invoke-RestMethod` contra api.ipify.org con timeout
-//!                corto (3 s); nunca da error HTTP 500: ante fallo devuelve
-//!                `{ok:false, ip:null, error}`.
+//!     corto (3 s); nunca da error HTTP 500: ante fallo devuelve
+//!     `{ok:false, ip:null, error}`.
 //!   * `estabilidad` -> `ping -n N -w timeout*1000 -4 host` con parseo
-//!                tolerante es/en (`tiempo=`/`time=`) + jitter.
+//!     tolerante es/en (`tiempo=`/`time=`) + jitter.
 //!   * `tracert` -> validación ESTRICTA del host sobre el texto crudo (sin
-//!                espacios/caracteres de control, ≤253, no empieza por «-»,
-//!                solo ASCII hostname/IPv4/IPv6) y `tracert -d -h 12 -w 1000`
-//!                con el host como argumento aislado (sin `cmd /C`).
+//!     espacios/caracteres de control, ≤253, no empieza por «-»,
+//!     solo ASCII hostname/IPv4/IPv6) y `tracert -d -h 12 -w 1000`
+//!     con el host como argumento aislado (sin `cmd /C`).
 
 use crate::api_common;
 use serde_json::{json, Value};
@@ -47,13 +47,20 @@ fn ejecutar_proceso(programa: &str, args: &[&str], timeout: Duration) -> (i32, S
     let salida = crate::api_common::ejecutar_con_sondeo(&mut cmd, timeout, None);
 
     if let Some(e) = salida.fallo {
-        return (1, String::new(), format!("No se pudo ejecutar {programa}: {e}"));
+        return (
+            1,
+            String::new(),
+            format!("No se pudo ejecutar {programa}: {e}"),
+        );
     }
     if salida.agotado {
         return (
             -1,
             String::new(),
-            format!("{programa} excedió el tiempo máximo ({:?})", timeout.as_secs()),
+            format!(
+                "{programa} excedió el tiempo máximo ({:?})",
+                timeout.as_secs()
+            ),
         );
     }
     (salida.codigo, salida.stdout, salida.stderr)
@@ -61,7 +68,11 @@ fn ejecutar_proceso(programa: &str, args: &[&str], timeout: Duration) -> (i32, S
 
 /// Variante pública del helper para que winsat.rs ejecute «winsat formal»
 /// con la misma semántica (CREATE_NO_WINDOW, salida conservada, timeout).
-pub(crate) fn ejecutar_proceso_publico(programa: &str, args: &[&str], timeout: Duration) -> (i32, String, String) {
+pub(crate) fn ejecutar_proceso_publico(
+    programa: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> (i32, String, String) {
     ejecutar_proceso(programa, args, timeout)
 }
 
@@ -160,10 +171,18 @@ fn normalizar_info_red(info: Value) -> Value {
     base["nombre"] = json!(nombre);
     base["ip"] = json!(ip);
     base["adaptador"] = json!(nombre);
-    base["ipv4"] = json!(if api_common::es_ipv4(&ip) { ip.clone() } else { String::new() });
+    base["ipv4"] = json!(if api_common::es_ipv4(&ip) {
+        ip.clone()
+    } else {
+        String::new()
+    });
     // gateway: sólo IPv4 válida.
     let gw = texto(&base["gateway"]);
-    base["gateway"] = json!(if api_common::es_ipv4(&gw) { gw } else { String::new() });
+    base["gateway"] = json!(if api_common::es_ipv4(&gw) {
+        gw
+    } else {
+        String::new()
+    });
     // dns: siempre lista (cadena única o array) de IPv4 válidas, nunca None.
     let mut dns: Vec<String> = Vec::new();
     match base["dns"].clone() {
@@ -298,7 +317,10 @@ fn wifi_info() -> Value {
         let t = linea.trim();
         let baja = t.to_lowercase();
         let valor = valor_de_linea(t);
-        if baja.starts_with("ssid") || baja.starts_with("nombre de la sesión") || baja.starts_with("name of session") {
+        if baja.starts_with("ssid")
+            || baja.starts_with("nombre de la sesión")
+            || baja.starts_with("name of session")
+        {
             if !valor.is_empty() && !valor.starts_with("BSSID") {
                 ssid = Some(valor);
             }
@@ -383,8 +405,8 @@ fn consulta_dns(id: u16, host: &str) -> Vec<u8> {
     q.extend_from_slice(&id.to_be_bytes());
     q.extend_from_slice(&[0x01, 0x00]); // flags: estándar iterativo
     q.extend_from_slice(&[0x00, 0x01]); // QDCOUNT = 1
-    // ANCOUNT = NSCOUNT = ARCOUNT = 0 (3 contadores u16 = 6 bytes; el
-    // encabezado RFC 1035 mide 12 bytes).
+                                        // ANCOUNT = NSCOUNT = ARCOUNT = 0 (3 contadores u16 = 6 bytes; el
+                                        // encabezado RFC 1035 mide 12 bytes).
     q.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     for etiqueta in host.split('.') {
         q.push(etiqueta.len() as u8);
@@ -406,9 +428,7 @@ fn resolver_con(dns: &str, host: &str, id: u16, timeout: Duration) -> Option<f64
     socket.set_write_timeout(Some(timeout)).ok()?;
     let consulta = consulta_dns(id, host);
     let inicio = Instant::now();
-    socket
-        .send_to(&consulta, format!("{dns}:53"))
-        .ok()?;
+    socket.send_to(&consulta, format!("{dns}:53")).ok()?;
     let mut buf = [0u8; 512];
     let (_n, origen) = socket.recv_from(&mut buf).ok()?;
     // El origen debe ser el propio servidor consultado (evita falsos positivos
@@ -497,13 +517,11 @@ fn benchmark_dns(dns_personalizado: Option<&str>) -> Value {
     resultados.sort_by(|a, b| {
         let pa = a["promedio"].as_f64();
         let pb = b["promedio"].as_f64();
-        pa.is_none()
-            .cmp(&pb.is_none())
-            .then_with(|| {
-                pa.unwrap_or(f64::MAX)
-                    .partial_cmp(&pb.unwrap_or(f64::MAX))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
+        pa.is_none().cmp(&pb.is_none()).then_with(|| {
+            pa.unwrap_or(f64::MAX)
+                .partial_cmp(&pb.unwrap_or(f64::MAX))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     });
     if let Some(mejor) = resultados.first_mut() {
         if mejor["promedio"].is_number() {
@@ -543,7 +561,9 @@ fn ipv4_canonico(texto: &str) -> bool {
 }
 
 /// Handler de `GET /api/red/dns` (query opcional `dns=IP`).
-pub async fn api_dns(axum::extract::RawQuery(query): axum::extract::RawQuery) -> axum::response::Response {
+pub async fn api_dns(
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> axum::response::Response {
     let params = api_common::parse_query(query.as_deref());
     let mut personalizado: Option<String> = None;
     if let Some(valor) = params.get("dns") {
@@ -560,11 +580,11 @@ pub async fn api_dns(axum::extract::RawQuery(query): axum::extract::RawQuery) ->
         }
     }
     let personalizado_clon = personalizado.clone();
-    let benchmark = match api_common::bloqueante(move || benchmark_dns(personalizado_clon.as_deref())).await
-    {
-        Ok(v) => v,
-        Err(e) => json!({ "error": format!("No se pudo ejecutar el benchmark: {e}") }),
-    };
+    let benchmark =
+        match api_common::bloqueante(move || benchmark_dns(personalizado_clon.as_deref())).await {
+            Ok(v) => v,
+            Err(e) => json!({ "error": format!("No se pudo ejecutar el benchmark: {e}") }),
+        };
     api_common::json_resp(json!({ "ok": true, "benchmark": benchmark }))
 }
 
@@ -797,9 +817,16 @@ fn medir_estabilidad(host: String, n: i64, timeout_ms: i64) -> Value {
 
 /// `GET /api/red/estabilidad?host=8.8.8.8&n=10&timeout=2` (equivalente a
 /// `medir_estabilidad`, líneas 750-801).
-pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQuery) -> axum::response::Response {
+pub async fn api_estabilidad(
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> axum::response::Response {
     let params = api_common::parse_query(query.as_deref());
-    let host = params.get("host").map(String::as_str).unwrap_or("").trim().to_string();
+    let host = params
+        .get("host")
+        .map(String::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let n = params
         .get("n")
         .and_then(|v| v.parse::<i64>().ok())
@@ -813,7 +840,11 @@ pub async fn api_estabilidad(axum::extract::RawQuery(query): axum::extract::RawQ
 
     // Host simple (nombre/IPv4/IPv6 sin caracteres raros): se pasa como
     // argumento aislado, nunca por shell.
-    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '_') {
+    if host.is_empty()
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '_')
+    {
         return api_common::json_resp(json!({
             "ok": true,
             "estabilidad": { "host": host, "error": "Host no válido para el ping" },
@@ -897,8 +928,7 @@ fn es_host_seguro(texto: &str) -> Result<(), String> {
         let b = e.as_bytes();
         b[0].is_ascii_alphanumeric()
             && b[b.len() - 1].is_ascii_alphanumeric()
-            && b.iter()
-                .all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+            && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
     };
     let etiquetas: Vec<&str> = host.split('.').collect();
     if etiquetas.is_empty() || !etiquetas.iter().all(|e| valida_etiqueta(e)) {
@@ -910,7 +940,9 @@ fn es_host_seguro(texto: &str) -> Result<(), String> {
 /// `POST /api/red/tracert`: traza corta `tracert -d -h 12 -w 1000` con el host
 /// validado estrictamente y pasado como argumento aislado (sin `cmd /C`).
 pub async fn api_tracert(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -975,8 +1007,14 @@ pub async fn api_tracert(
 pub fn red_acciones() -> Vec<(&'static str, &'static str)> {
     vec![
         ("flushdns", "Limpiar caché DNS (ipconfig /flushdns)"),
-        ("renovar_ip", "Liberar y renovar IP (ipconfig /release y /renew)"),
-        ("winsock", "Restablecer catálogo Winsock (netsh winsock reset)"),
+        (
+            "renovar_ip",
+            "Liberar y renovar IP (ipconfig /release y /renew)",
+        ),
+        (
+            "winsock",
+            "Restablecer catálogo Winsock (netsh winsock reset)",
+        ),
     ]
 }
 
@@ -1069,8 +1107,13 @@ fn aplicar_dns(dns: &str, nombre: &str, dns2: &str) -> (bool, String) {
         let (rc, _, _) = ejecutar_proceso(
             "netsh",
             &[
-                "interface", "ip", "set", "dns",
-                &format!("name={nombre}"), "static", dns,
+                "interface",
+                "ip",
+                "set",
+                "dns",
+                &format!("name={nombre}"),
+                "static",
+                dns,
             ],
             TIMEOUT_RED,
         );
@@ -1081,8 +1124,13 @@ fn aplicar_dns(dns: &str, nombre: &str, dns2: &str) -> (bool, String) {
             rc = ejecutar_proceso(
                 "netsh",
                 &[
-                    "interface", "ip", "add", "dns",
-                    &format!("name={nombre}"), &dns2, "index=2",
+                    "interface",
+                    "ip",
+                    "add",
+                    "dns",
+                    &format!("name={nombre}"),
+                    &dns2,
+                    "index=2",
                 ],
                 TIMEOUT_RED,
             )
@@ -1097,8 +1145,13 @@ fn aplicar_dns(dns: &str, nombre: &str, dns2: &str) -> (bool, String) {
             let (rc_idx, _, _) = ejecutar_proceso(
                 "netsh",
                 &[
-                    "interface", "ip", "set", "dns",
-                    &format!("name={idx}"), "static", dns,
+                    "interface",
+                    "ip",
+                    "set",
+                    "dns",
+                    &format!("name={idx}"),
+                    "static",
+                    dns,
                 ],
                 TIMEOUT_RED,
             );
@@ -1107,22 +1160,33 @@ fn aplicar_dns(dns: &str, nombre: &str, dns2: &str) -> (bool, String) {
                 rc_idx = ejecutar_proceso(
                     "netsh",
                     &[
-                        "interface", "ip", "add", "dns",
-                        &format!("name={idx}"), &dns2, "index=2",
+                        "interface",
+                        "ip",
+                        "add",
+                        "dns",
+                        &format!("name={idx}"),
+                        &dns2,
+                        "index=2",
                     ],
                     TIMEOUT_RED,
                 )
                 .0;
             }
             if rc_idx == 0 {
-                return (true, format!("DNS {etiqueta} aplicado al adaptador activo."));
+                return (
+                    true,
+                    format!("DNS {etiqueta} aplicado al adaptador activo."),
+                );
             }
         }
     }
 
     // Respaldo: PowerShell Set-DnsClientServerAddress (acepta el índice).
     let Some(idx) = indice_adaptador() else {
-        return (false, "No se detectó el adaptador de red activo.".to_string());
+        return (
+            false,
+            "No se detectó el adaptador de red activo.".to_string(),
+        );
     };
     let lista: Vec<String> = servidores.iter().map(|s| format!("'{s}'")).collect();
     let script = format!(
@@ -1132,7 +1196,10 @@ fn aplicar_dns(dns: &str, nombre: &str, dns2: &str) -> (bool, String) {
     );
     let (rc, out, err) = ps_proceso(&script, TIMEOUT_RED);
     if rc == 0 {
-        return (true, format!("DNS {etiqueta} aplicado al adaptador activo."));
+        return (
+            true,
+            format!("DNS {etiqueta} aplicado al adaptador activo."),
+        );
     }
     let base = primera_salida(&[&err, &out]);
     let base = if base.is_empty() {
@@ -1154,20 +1221,31 @@ fn restaurar_dns(nombre: &str) -> (bool, String) {
         let (rc, _, _) = ejecutar_proceso(
             "netsh",
             &[
-                "interface", "ip", "set", "dns",
-                &format!("name={nombre}"), "dhcp",
+                "interface",
+                "ip",
+                "set",
+                "dns",
+                &format!("name={nombre}"),
+                "dhcp",
             ],
             TIMEOUT_RED,
         );
         if rc == 0 {
-            return (true, format!("DNS automático (DHCP) restaurado en «{nombre}»."));
+            return (
+                true,
+                format!("DNS automático (DHCP) restaurado en «{nombre}»."),
+            );
         }
         if let Some(idx) = indice_adaptador() {
             let (rc_idx, _, _) = ejecutar_proceso(
                 "netsh",
                 &[
-                    "interface", "ip", "set", "dns",
-                    &format!("name={idx}"), "dhcp",
+                    "interface",
+                    "ip",
+                    "set",
+                    "dns",
+                    &format!("name={idx}"),
+                    "dhcp",
                 ],
                 TIMEOUT_RED,
             );
@@ -1179,7 +1257,10 @@ fn restaurar_dns(nombre: &str) -> (bool, String) {
 
     // Respaldo válido: vaciar la lista estática de servidores del adaptador.
     let Some(idx) = indice_adaptador() else {
-        return (false, "No se detectó el adaptador de red activo.".to_string());
+        return (
+            false,
+            "No se detectó el adaptador de red activo.".to_string(),
+        );
     };
     let script = format!(
         "Set-DnsClientServerAddress -InterfaceIndex {} -ResetServerAddresses -ErrorAction Stop",
@@ -1205,8 +1286,7 @@ fn restaurar_dns(nombre: &str) -> (bool, String) {
 /// desconocida: ...» (el handler valida antes contra `red_acciones`).
 fn accion_red(accion: &str) -> Value {
     if accion == "flushdns" {
-        let (rc, out, err) =
-            ejecutar_proceso("ipconfig", &["/flushdns"], Duration::from_secs(30));
+        let (rc, out, err) = ejecutar_proceso("ipconfig", &["/flushdns"], Duration::from_secs(30));
         let mensaje = if rc == 0 {
             "Caché DNS vaciada.".to_string()
         } else {
@@ -1228,8 +1308,7 @@ fn accion_red(accion: &str) -> Value {
     if accion == "renovar_ip" {
         let (rc1, out1, err1) =
             ejecutar_proceso("ipconfig", &["/release"], Duration::from_secs(60));
-        let (rc2, out2, err2) =
-            ejecutar_proceso("ipconfig", &["/renew"], Duration::from_secs(120));
+        let (rc2, out2, err2) = ejecutar_proceso("ipconfig", &["/renew"], Duration::from_secs(120));
         let ok = rc1 == 0 && rc2 == 0;
         let mensaje = if ok {
             "IP liberada y renovada.".to_string()
@@ -1254,7 +1333,8 @@ fn accion_red(accion: &str) -> Value {
         let (rc, out, err) =
             ejecutar_proceso("netsh", &["winsock", "reset"], Duration::from_secs(60));
         let mensaje = if rc == 0 {
-            "Catálogo Winsock restablecido: reinicia el equipo para aplicar los cambios.".to_string()
+            "Catálogo Winsock restablecido: reinicia el equipo para aplicar los cambios."
+                .to_string()
         } else {
             let base = primera_salida(&[&err, &out]);
             let base = if base.is_empty() {
@@ -1294,7 +1374,9 @@ fn respuesta_requiere_admin(mensaje: &str) -> axum::response::Response {
 /// `{"error": "Acción no válida: ..."}`. Sin administrador -> 403
 /// `{codigo: "requiere_admin"}`. Respuesta `{ok, resultado}`.
 pub async fn api_accion(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -1332,7 +1414,10 @@ pub async fn api_accion(
                 "requiere_reinicio": false,
             })
         });
-    let ok = resultado.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    let ok = resultado
+        .get("ok")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mensaje = resultado
         .get("mensaje")
         .and_then(Value::as_str)
@@ -1348,7 +1433,9 @@ pub async fn api_accion(
 /// tocar el sistema. Respuesta `{ok, mensaje}` (nunca 500 por fallo netsh:
 /// el mensaje explica el error).
 pub async fn api_dns_aplicar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -1384,10 +1471,7 @@ pub async fn api_dns_aplicar(
         return api_common::json_error(400, &format!("Dirección DNS no válida: {dns}"));
     }
     if !dns2.is_empty() && !api_common::es_ipv4(&dns2) {
-        return api_common::json_error(
-            400,
-            &format!("Dirección DNS secundaria no válida: {dns2}"),
-        );
+        return api_common::json_error(400, &format!("Dirección DNS secundaria no válida: {dns2}"));
     }
     if nombre.chars().count() > 120 || nombre.contains('"') {
         return api_common::json_error(400, "Nombre de adaptador no válido");
@@ -1408,7 +1492,9 @@ pub async fn api_dns_aplicar(
 /// `POST /api/red/dns_restaurar`: devuelve el DNS a la configuración
 /// automática (DHCP). Respuesta `{ok, mensaje}` (nunca 500).
 pub async fn api_dns_restaurar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> axum::response::Response {
@@ -1428,10 +1514,9 @@ pub async fn api_dns_restaurar(
         .unwrap_or("")
         .trim()
         .to_string();
-    let (ok, mensaje) =
-        api_common::bloqueante(move || restaurar_dns(&nombre))
-            .await
-            .unwrap_or((false, "No se pudo restaurar el DNS".to_string()));
+    let (ok, mensaje) = api_common::bloqueante(move || restaurar_dns(&nombre))
+        .await
+        .unwrap_or((false, "No se pudo restaurar el DNS".to_string()));
     log_red("Restaurar DNS (DHCP)", Some(&mensaje));
     api_common::json_resp(json!({ "ok": ok, "mensaje": mensaje }))
 }
@@ -1506,13 +1591,28 @@ mod pruebas {
 
     #[test]
     fn rtt_extrae_valores_es_en() {
-        assert_eq!(rtt_de_linea("Respuesta desde 8.8.8.8: bytes=32 tiempo=14ms TTL=117"), Some(14.0));
-        assert_eq!(rtt_de_linea("Reply from 8.8.8.8: bytes=32 time=14ms TTL=117"), Some(14.0));
-        assert_eq!(rtt_de_linea("Reply from 1.1.1.1: bytes=32 time<1ms TTL=57"), Some(1.0));
-        assert_eq!(rtt_de_linea("Respuesta desde 1.1.1.1: bytes=32 tiempo<1ms TTL=57"), Some(1.0));
+        assert_eq!(
+            rtt_de_linea("Respuesta desde 8.8.8.8: bytes=32 tiempo=14ms TTL=117"),
+            Some(14.0)
+        );
+        assert_eq!(
+            rtt_de_linea("Reply from 8.8.8.8: bytes=32 time=14ms TTL=117"),
+            Some(14.0)
+        );
+        assert_eq!(
+            rtt_de_linea("Reply from 1.1.1.1: bytes=32 time<1ms TTL=57"),
+            Some(1.0)
+        );
+        assert_eq!(
+            rtt_de_linea("Respuesta desde 1.1.1.1: bytes=32 tiempo<1ms TTL=57"),
+            Some(1.0)
+        );
         assert_eq!(rtt_de_linea("tiempo=1.23ms"), Some(1.23));
         // Líneas que no son respuestas.
-        assert_eq!(rtt_de_linea("Haciendo ping a 8.8.8.8 con 32 bytes de datos:"), None);
+        assert_eq!(
+            rtt_de_linea("Haciendo ping a 8.8.8.8 con 32 bytes de datos:"),
+            None
+        );
         assert_eq!(rtt_de_linea("Estadísticas de ping para 8.8.8.8:"), None);
     }
 
@@ -1632,10 +1732,22 @@ mod pruebas {
         assert!(res.get("escuchando").and_then(Value::as_u64).is_some());
 
         if let Some(primera) = conexiones.first() {
-            assert!(primera.get("direccion_local").and_then(Value::as_str).is_some());
-            assert!(primera.get("puerto_local").and_then(Value::as_u64).is_some());
-            assert!(primera.get("direccion_remota").and_then(Value::as_str).is_some());
-            assert!(primera.get("puerto_remoto").and_then(Value::as_u64).is_some());
+            assert!(primera
+                .get("direccion_local")
+                .and_then(Value::as_str)
+                .is_some());
+            assert!(primera
+                .get("puerto_local")
+                .and_then(Value::as_u64)
+                .is_some());
+            assert!(primera
+                .get("direccion_remota")
+                .and_then(Value::as_str)
+                .is_some());
+            assert!(primera
+                .get("puerto_remoto")
+                .and_then(Value::as_u64)
+                .is_some());
             assert!(primera.get("estado").and_then(Value::as_str).is_some());
             assert!(primera.get("pid").and_then(Value::as_u64).is_some());
             assert!(primera.get("proceso").and_then(Value::as_str).is_some());

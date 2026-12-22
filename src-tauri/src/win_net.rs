@@ -79,7 +79,7 @@ pub(crate) fn prefijo_a_mascara(bits: u8) -> String {
 /// Formatea un valor con hasta 1 decimal, omitiendo `.0` cuando es exacto.
 fn formatear_unidad(valor: f64, unidad: &str) -> String {
     let decimas = (valor * 10.0).round() as u64;
-    if decimas % 10 == 0 {
+    if decimas.is_multiple_of(10) {
         format!("{} {unidad}", decimas / 10)
     } else {
         format!("{}.{} {unidad}", decimas / 10, decimas % 10)
@@ -708,7 +708,13 @@ mod tests {
     #[test]
     fn resolver_origen_dns_prioriza_nameserver_estatico() {
         assert_eq!(
-            resolver_origen_dns(Some("1.1.1.1,8.8.8.8"), Some("192.168.1.1"), Some(1), true, true),
+            resolver_origen_dns(
+                Some("1.1.1.1,8.8.8.8"),
+                Some("192.168.1.1"),
+                Some(1),
+                true,
+                true
+            ),
             (false, "Estático (manual)".to_string())
         );
         assert_eq!(
@@ -739,7 +745,10 @@ mod tests {
     #[test]
     fn smoke_info_adaptador_principal_windows() {
         if let Some(a) = info_adaptador_principal() {
-            assert!(!a.nombre.is_empty(), "nombre de adaptador no debe estar vacío");
+            assert!(
+                !a.nombre.is_empty(),
+                "nombre de adaptador no debe estar vacío"
+            );
             assert!(!a.ip.is_empty(), "ip no debe estar vacía");
             if !a.mascara.is_empty() {
                 assert!(

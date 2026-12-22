@@ -55,7 +55,8 @@ use crate::sistema;
 
 /// Mensaje estructurado cuando winget.exe no está en el PATH. Incluye la vía
 /// de instalación oficial («Instalador de aplicación» en Microsoft Store).
-const WINGET_AUSENTE_MSG: &str = "No se encontró winget (Instalador de aplicación) en este equipo. \
+const WINGET_AUSENTE_MSG: &str =
+    "No se encontró winget (Instalador de aplicación) en este equipo. \
 Instálalo desde Microsoft Store buscando «Instalador de aplicación» (App Installer) o desde \
 https://aka.ms/getwinget; también está en las releases de github.com/microsoft/winget-cli.";
 
@@ -106,54 +107,135 @@ const APPS_RECOMENDADAS: &[CategoriaRecomendada] = &[
         // en la tarjeta (atributo title) vía nota_app().
         descripcion: None,
         apps: &[
-            AppRecomendada { nombre: "Brave", id: "Brave.Brave" },
-            AppRecomendada { nombre: "Mozilla Firefox", id: "Mozilla.Firefox" },
-            AppRecomendada { nombre: "Google Chrome", id: "Google.Chrome" },
-            AppRecomendada { nombre: "Helium", id: "ImputNet.Helium" },
+            AppRecomendada {
+                nombre: "Brave",
+                id: "Brave.Brave",
+            },
+            AppRecomendada {
+                nombre: "Mozilla Firefox",
+                id: "Mozilla.Firefox",
+            },
+            AppRecomendada {
+                nombre: "Google Chrome",
+                id: "Google.Chrome",
+            },
+            AppRecomendada {
+                nombre: "Helium",
+                id: "ImputNet.Helium",
+            },
         ],
     },
     CategoriaRecomendada {
         categoria: "Juegos y streaming",
         descripcion: None,
         apps: &[
-            AppRecomendada { nombre: "Steam", id: "Valve.Steam" },
-            AppRecomendada { nombre: "Discord", id: "Discord.Discord" },
-            AppRecomendada { nombre: "Epic Games Launcher", id: "EpicGames.EpicGamesLauncher" },
-            AppRecomendada { nombre: "OBS Studio", id: "OBSProject.OBSStudio" },
-            AppRecomendada { nombre: "CurseForge", id: "Overwolf.CurseForge" },
+            AppRecomendada {
+                nombre: "Steam",
+                id: "Valve.Steam",
+            },
+            AppRecomendada {
+                nombre: "Discord",
+                id: "Discord.Discord",
+            },
+            AppRecomendada {
+                nombre: "Epic Games Launcher",
+                id: "EpicGames.EpicGamesLauncher",
+            },
+            AppRecomendada {
+                nombre: "OBS Studio",
+                id: "OBSProject.OBSStudio",
+            },
+            AppRecomendada {
+                nombre: "CurseForge",
+                id: "Overwolf.CurseForge",
+            },
         ],
     },
     CategoriaRecomendada {
         categoria: "Utilidades esenciales",
         descripcion: None,
         apps: &[
-            AppRecomendada { nombre: "7-Zip", id: "7zip.7zip" },
-            AppRecomendada { nombre: "VLC", id: "VideoLAN.VLC" },
-            AppRecomendada { nombre: "Notepad++", id: "Notepad++.Notepad++" },
-            AppRecomendada { nombre: "Everything", id: "voidtools.Everything" },
-            AppRecomendada { nombre: "Microsoft PowerToys", id: "Microsoft.PowerToys" },
-            AppRecomendada { nombre: "Visual Studio Code", id: "Microsoft.VisualStudioCode" },
-            AppRecomendada { nombre: "WinRAR", id: "RARLab.WinRAR" },
-            AppRecomendada { nombre: "Java (Temurin JRE)", id: "EclipseAdoptium.Temurin.21.JRE" },
-            AppRecomendada { nombre: "NVIDIA Profile Inspector", id: "Orbmu2k.nvidiaProfileInspector" },
-            AppRecomendada { nombre: "DDU (Display Driver Uninstaller)", id: "Wagnardsoft.DisplayDriverUninstaller" },
-            AppRecomendada { nombre: "FanControl", id: "Rem0o.FanControl" },
-            AppRecomendada { nombre: "HWiNFO64", id: "REALiX.HWiNFO" },
+            AppRecomendada {
+                nombre: "7-Zip",
+                id: "7zip.7zip",
+            },
+            AppRecomendada {
+                nombre: "VLC",
+                id: "VideoLAN.VLC",
+            },
+            AppRecomendada {
+                nombre: "Notepad++",
+                id: "Notepad++.Notepad++",
+            },
+            AppRecomendada {
+                nombre: "Everything",
+                id: "voidtools.Everything",
+            },
+            AppRecomendada {
+                nombre: "Microsoft PowerToys",
+                id: "Microsoft.PowerToys",
+            },
+            AppRecomendada {
+                nombre: "Visual Studio Code",
+                id: "Microsoft.VisualStudioCode",
+            },
+            AppRecomendada {
+                nombre: "WinRAR",
+                id: "RARLab.WinRAR",
+            },
+            AppRecomendada {
+                nombre: "Java (Temurin JRE)",
+                id: "EclipseAdoptium.Temurin.21.JRE",
+            },
+            AppRecomendada {
+                nombre: "NVIDIA Profile Inspector",
+                id: "Orbmu2k.nvidiaProfileInspector",
+            },
+            AppRecomendada {
+                nombre: "DDU (Display Driver Uninstaller)",
+                id: "Wagnardsoft.DisplayDriverUninstaller",
+            },
+            AppRecomendada {
+                nombre: "FanControl",
+                id: "Rem0o.FanControl",
+            },
+            AppRecomendada {
+                nombre: "HWiNFO64",
+                id: "REALiX.HWiNFO",
+            },
             // v2.0.x: AMDNR Launcher es una tarjeta NORMAL del catálogo (se
             // instala con «Instalar seleccionadas»; el hilo de instalación la
             // descarga del release oficial de GitHub en vez de winget).
-            AppRecomendada { nombre: "AMDNR Launcher", id: AMDNR_ID },
+            AppRecomendada {
+                nombre: "AMDNR Launcher",
+                id: AMDNR_ID,
+            },
         ],
     },
     CategoriaRecomendada {
         categoria: "IA y Asistentes",
         descripcion: None,
         apps: &[
-            AppRecomendada { nombre: "ChatGPT", id: "OpenAI.ChatGPT" },
-            AppRecomendada { nombre: "Claude", id: "Anthropic.Claude" },
-            AppRecomendada { nombre: "Gemini", id: "Google.GeminiDesktop" },
-            AppRecomendada { nombre: "Ollama", id: "Ollama.Ollama" },
-            AppRecomendada { nombre: "LM Studio", id: "ElementLabs.LMStudio" },
+            AppRecomendada {
+                nombre: "ChatGPT",
+                id: "OpenAI.ChatGPT",
+            },
+            AppRecomendada {
+                nombre: "Claude",
+                id: "Anthropic.Claude",
+            },
+            AppRecomendada {
+                nombre: "Gemini",
+                id: "Google.GeminiDesktop",
+            },
+            AppRecomendada {
+                nombre: "Ollama",
+                id: "Ollama.Ollama",
+            },
+            AppRecomendada {
+                nombre: "LM Studio",
+                id: "ElementLabs.LMStudio",
+            },
         ],
     },
     CategoriaRecomendada {
@@ -163,24 +245,60 @@ const APPS_RECOMENDADAS: &[CategoriaRecomendada] = &[
 (PowerShell, CMD o Windows Terminal), no tienen ventana propia.",
         ),
         apps: &[
-            AppRecomendada { nombre: "PowerShell 7", id: "Microsoft.PowerShell" },
-            AppRecomendada { nombre: "Git", id: "Git.Git" },
-            AppRecomendada { nombre: "Node.js (LTS)", id: "OpenJS.NodeJS.LTS" },
-            AppRecomendada { nombre: "Python (última versión)", id: "Python.PythonInstallManager" },
-            AppRecomendada { nombre: "Rust (rustup)", id: "Rustlang.Rustup" },
-            AppRecomendada { nombre: "Lua", id: "DEVCOM.Lua" },
-            AppRecomendada { nombre: "Strata", id: "Niko1221.Strata" },
-            AppRecomendada { nombre: "OpenCode", id: "Anomaly.OpenCode" },
+            AppRecomendada {
+                nombre: "PowerShell 7",
+                id: "Microsoft.PowerShell",
+            },
+            AppRecomendada {
+                nombre: "Git",
+                id: "Git.Git",
+            },
+            AppRecomendada {
+                nombre: "Node.js (LTS)",
+                id: "OpenJS.NodeJS.LTS",
+            },
+            AppRecomendada {
+                nombre: "Python (última versión)",
+                id: "Python.PythonInstallManager",
+            },
+            AppRecomendada {
+                nombre: "Rust (rustup)",
+                id: "Rustlang.Rustup",
+            },
+            AppRecomendada {
+                nombre: "Lua",
+                id: "DEVCOM.Lua",
+            },
+            AppRecomendada {
+                nombre: "Strata",
+                id: "Niko1221.Strata",
+            },
+            AppRecomendada {
+                nombre: "OpenCode",
+                id: "Anomaly.OpenCode",
+            },
         ],
     },
     CategoriaRecomendada {
         categoria: "Desarrollo e IA",
         descripcion: None,
         apps: &[
-            AppRecomendada { nombre: "Google Antigravity", id: "Google.Antigravity" },
-            AppRecomendada { nombre: "Visual Studio 2022 Build Tools", id: "Microsoft.VisualStudio.2022.BuildTools" },
-            AppRecomendada { nombre: "Inno Setup 6", id: "JRSoftware.InnoSetup" },
-            AppRecomendada { nombre: "Roblox Studio", id: "Roblox.RobloxStudio" },
+            AppRecomendada {
+                nombre: "Google Antigravity",
+                id: "Google.Antigravity",
+            },
+            AppRecomendada {
+                nombre: "Visual Studio 2022 Build Tools",
+                id: "Microsoft.VisualStudio.2022.BuildTools",
+            },
+            AppRecomendada {
+                nombre: "Inno Setup 6",
+                id: "JRSoftware.InnoSetup",
+            },
+            AppRecomendada {
+                nombre: "Roblox Studio",
+                id: "Roblox.RobloxStudio",
+            },
         ],
     },
 ];
@@ -304,7 +422,8 @@ fn catalogo_recomendadas() -> Value {
 /// Id especial del catálogo para AMDNR (no es un id de winget).
 pub(crate) const AMDNR_ID: &str = "AMDNR";
 /// API oficial de releases del repositorio AMD-NR / OptiScaler.
-const AMDNR_REPO_API: &str = "https://api.github.com/repos/3zwr1/AMD-NR---OptiScaler/releases/latest";
+const AMDNR_REPO_API: &str =
+    "https://api.github.com/repos/3zwr1/AMD-NR---OptiScaler/releases/latest";
 /// User-Agent exigido por la API de GitHub (y por la política del proyecto).
 const AMDNR_UA: &str = "DSTForge/2.3.0";
 /// Enlace público de la página de releases (fallback cuando la descarga falla).
@@ -761,8 +880,10 @@ fn es_error_ambito_usuario(out: &str, err: &str) -> bool {
 fn re_ansi() -> &'static Regex {
     static RX: OnceLock<Regex> = OnceLock::new();
     RX.get_or_init(|| {
-        Regex::new("\u{1b}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^\u{7}\u{1b}]*(?:\u{7}|\u{1b}\\\\)|[@-Z\\\\-_])")
-            .expect("regex válida")
+        Regex::new(
+            "\u{1b}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^\u{7}\u{1b}]*(?:\u{7}|\u{1b}\\\\)|[@-Z\\\\-_])",
+        )
+        .expect("regex válida")
     })
 }
 
@@ -798,16 +919,20 @@ fn re_sep() -> &'static Regex {
 fn re_resumen() -> &'static Regex {
     static RX: OnceLock<Regex> = OnceLock::new();
     RX.get_or_init(|| {
-        Regex::new(r"(?i)^\s*\d+\s+(?:actualizaci[oó]n(?:es)?\s+disponibles?|upgrades?\s+available)")
-            .expect("regex válida")
+        Regex::new(
+            r"(?i)^\s*\d+\s+(?:actualizaci[oó]n(?:es)?\s+disponibles?|upgrades?\s+available)",
+        )
+        .expect("regex válida")
     })
 }
 
 fn re_sin_paquetes() -> &'static Regex {
     static RX: OnceLock<Regex> = OnceLock::new();
     RX.get_or_init(|| {
-        Regex::new(r"(?i)no\s+se\s+encontr[oó]\s+ning[uú]n\s+paquete|no\s+packages?\s+(?:found|matching)")
-            .expect("regex válida")
+        Regex::new(
+            r"(?i)no\s+se\s+encontr[oó]\s+ning[uú]n\s+paquete|no\s+packages?\s+(?:found|matching)",
+        )
+        .expect("regex válida")
     })
 }
 
@@ -905,11 +1030,25 @@ fn fila_desde_linea(linea: &str, pos: &[usize]) -> Option<Value> {
     ];
     for k in 0..5 {
         let desde = pos[k].min(largo);
-        let hasta = if k + 1 < pos.len() { pos[k + 1].min(largo) } else { largo };
+        let hasta = if k + 1 < pos.len() {
+            pos[k + 1].min(largo)
+        } else {
+            largo
+        };
         let hasta = hasta.max(desde);
-        vals[k] = chars[desde..hasta].iter().collect::<String>().trim().to_string();
+        vals[k] = chars[desde..hasta]
+            .iter()
+            .collect::<String>()
+            .trim()
+            .to_string();
     }
-    let (nombre, pid, v_act, v_disp, origen) = (vals[0].clone(), vals[1].clone(), vals[2].clone(), vals[3].clone(), vals[4].clone());
+    let (nombre, pid, v_act, v_disp, origen) = (
+        vals[0].clone(),
+        vals[1].clone(),
+        vals[2].clone(),
+        vals[3].clone(),
+        vals[4].clone(),
+    );
     if nombre.is_empty() || pid.is_empty() {
         return None;
     }
@@ -1041,7 +1180,7 @@ fn listar_actualizaciones() -> Value {
             "error": "winget_timeout",
             "mensaje": format!(
                 "winget no respondió en {} s consultando las fuentes \
-(Microsoft Store y «winget»). Comprueba tu conexión y vuelve a intentarlo.",
+        (Microsoft Store y «winget»). Comprueba tu conexión y vuelve a intentarlo.",
                 TIMEOUT_LISTAR_SEGS
             ),
             "fuente": "ninguna",
@@ -1049,11 +1188,16 @@ fn listar_actualizaciones() -> Value {
         });
     }
     let rc = rc_w;
-    let detalle = [err_w.as_str(), out_w.as_str(), err_m.as_str(), out_m.as_str()]
-        .iter()
-        .find(|s| !s.trim().is_empty())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
+    let detalle = [
+        err_w.as_str(),
+        out_w.as_str(),
+        err_m.as_str(),
+        out_m.as_str(),
+    ]
+    .iter()
+    .find(|s| !s.trim().is_empty())
+    .map(|s| s.trim().to_string())
+    .unwrap_or_default();
     // Auditoría: si winget falla al listar, dejar rastro de los códigos y la
     // ruta resuelta (diagnóstico de errores como 0x80070002 sin salida).
     api_common::escribir_log(&[format!(
@@ -1064,9 +1208,9 @@ stderr_w={:?} stdout_w={:?} stderr_m={:?}",
         rc_m,
         rc_m as u32,
         ruta,
-        &err_w.chars().take(200).collect::<String>(),
-        &out_w.chars().take(200).collect::<String>(),
-        &err_m.chars().take(200).collect::<String>()
+        err_w.chars().take(200).collect::<String>(),
+        out_w.chars().take(200).collect::<String>(),
+        err_m.chars().take(200).collect::<String>()
     )]);
     let mensaje = if detalle.is_empty() {
         format!("winget devolvió el código {rc}")
@@ -1103,7 +1247,7 @@ fn decidir_instaladas(
         );
     };
     for id in ids {
-        if !instaladas.iter().any(|x| *x == id) {
+        if !instaladas.contains(&id) {
             instaladas.push(id);
         }
     }
@@ -1144,8 +1288,8 @@ fn apps_instaladas_recomendadas() -> (Option<Vec<String>>, bool) {
             rc as u32,
             ruta,
             crate::config::es_admin(),
-            &err.chars().take(200).collect::<String>(),
-            &out.chars().take(200).collect::<String>()
+            err.chars().take(200).collect::<String>(),
+            out.chars().take(200).collect::<String>()
         )]);
         return decidir_instaladas(&locales, None);
     }
@@ -1154,7 +1298,11 @@ fn apps_instaladas_recomendadas() -> (Option<Vec<String>>, bool) {
         .iter()
         .filter(|p| {
             p.get("id").and_then(Value::as_str).is_some_and(|id| {
-                es_id_recomendado(id) && !p.get("id_truncado").and_then(Value::as_bool).unwrap_or(false)
+                es_id_recomendado(id)
+                    && !p
+                        .get("id_truncado")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
             })
         })
         .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string))
@@ -1224,12 +1372,12 @@ fn es_dir_familia_paquete(nombre: &str) -> bool {
 ///   * git.exe            -> Git.Git
 ///   * node.exe           -> OpenJS.NodeJS.LTS
 ///   * python.exe         -> Python.PythonInstallManager (el alias 0-byte de
-///                           WindowsApps se descarta por tamaño)
+///     WindowsApps se descarta por tamaño)
 ///   * rustup.exe         -> Rustlang.Rustup
 ///   * pwsh.exe           -> Microsoft.PowerShell (PowerShell 7; powershell.exe
-///                           es el 5.1 del SO y NO cuenta). El pwsh del Store
-///                           (reparse point 0-byte DENTRO de
-///                           WindowsApps\Microsoft.PowerShell_<hash>) SÍ cuenta.
+///     es el 5.1 del SO y NO cuenta). El pwsh del Store
+///     (reparse point 0-byte DENTRO de
+///     WindowsApps\Microsoft.PowerShell_<hash>) SÍ cuenta.
 ///   * opencode(.exe/.cmd/.ps1) -> Anomaly.OpenCode (shims npm)
 ///   * lua.exe            -> DEVCOM.Lua
 ///   * java.exe           -> EclipseAdoptium.Temurin.21.JRE
@@ -1296,7 +1444,9 @@ fn mapear_app_registry(display: &str, publisher: &str) -> Option<&'static str> {
     }
     let d_bajo = d.to_lowercase();
     // -- Navegadores ---------------------------------------------------------
-    if contiene_palabra(d, "brave") && (contiene_palabra(p, "brave") || d.eq_ignore_ascii_case("brave")) {
+    if contiene_palabra(d, "brave")
+        && (contiene_palabra(p, "brave") || d.eq_ignore_ascii_case("brave"))
+    {
         return Some("Brave.Brave");
     }
     if contiene_palabra(d, "firefox") {
@@ -1306,14 +1456,20 @@ fn mapear_app_registry(display: &str, publisher: &str) -> Option<&'static str> {
     if contiene_palabra(d, "google chrome") {
         return Some("Google.Chrome");
     }
-    if contiene_palabra(d, "helium") && (contiene_palabra(p, "imput") || d.eq_ignore_ascii_case("helium")) {
+    if contiene_palabra(d, "helium")
+        && (contiene_palabra(p, "imput") || d.eq_ignore_ascii_case("helium"))
+    {
         return Some("ImputNet.Helium");
     }
     // -- Juegos y streaming ----------------------------------------------------
-    if (contiene_palabra(d, "steam") && contiene_palabra(p, "valve")) || d.eq_ignore_ascii_case("steam") {
+    if (contiene_palabra(d, "steam") && contiene_palabra(p, "valve"))
+        || d.eq_ignore_ascii_case("steam")
+    {
         return Some("Valve.Steam");
     }
-    if contiene_palabra(d, "discord") && (contiene_palabra(p, "discord") || d.eq_ignore_ascii_case("discord")) {
+    if contiene_palabra(d, "discord")
+        && (contiene_palabra(p, "discord") || d.eq_ignore_ascii_case("discord"))
+    {
         return Some("Discord.Discord");
     }
     if contiene_palabra(d, "epic games launcher") {
@@ -1400,7 +1556,8 @@ fn mapear_app_registry(display: &str, publisher: &str) -> Option<&'static str> {
     if contiene_palabra(d, "python") && contiene_palabra(p, "python") {
         return Some("Python.PythonInstallManager");
     }
-    if contiene_palabra(d, "rustup") || (contiene_palabra(d, "rust") && contiene_palabra(p, "rust")) {
+    if contiene_palabra(d, "rustup") || (contiene_palabra(d, "rust") && contiene_palabra(p, "rust"))
+    {
         return Some("Rustlang.Rustup");
     }
     // Lua: «Lua for Windows» (publisher «LuaForWindows», una sola palabra: se
@@ -1422,11 +1579,11 @@ fn mapear_app_registry(display: &str, publisher: &str) -> Option<&'static str> {
 /// raro, permisos): la detección nunca falla en bloque.
 #[cfg(target_os = "windows")]
 fn ids_registry_uninstall() -> Vec<String> {
+    use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
-        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_SZ, REG_SAM_FLAGS, REG_VALUE_TYPE,
+        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE,
     };
-    use windows::core::{PCWSTR, PWSTR};
 
     const ERROR_SUCCESS: u32 = 0;
     const ERROR_MORE_DATA: u32 = 234;
@@ -1499,8 +1656,10 @@ fn ids_registry_uninstall() -> Vec<String> {
             return None;
         }
         let units: Vec<u16> = buf[..tam2 as usize]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         let texto = String::from_utf16_lossy(&units);
         let texto = texto.trim_end_matches('\0').trim().to_string();
@@ -1513,7 +1672,10 @@ fn ids_registry_uninstall() -> Vec<String> {
 
     let mut ids: Vec<String> = Vec::new();
     for (raiz, subruta, wow64) in RAICES {
-        let raiz_wide: Vec<u16> = (*subruta).encode_utf16().chain(std::iter::once(0)).collect();
+        let raiz_wide: Vec<u16> = (*subruta)
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         // v2.1.1 CRI-06: `ulOptions` (3.º argumento) debía ir a 0; el flag
         // KEY_WOW64_64KEY pertenece a `samDesired` (4.º argumento). Pasarlo en
         // ulOptions hacía que RegOpenKeyExW devolviera ERROR_INVALID_PARAMETER
@@ -1525,15 +1687,8 @@ fn ids_registry_uninstall() -> Vec<String> {
             KEY_READ
         };
         let mut hk = HKEY::default();
-        let rc = unsafe {
-            RegOpenKeyExW(
-                *raiz,
-                PCWSTR::from_raw(raiz_wide.as_ptr()),
-                0,
-                sam,
-                &mut hk,
-            )
-        };
+        let rc =
+            unsafe { RegOpenKeyExW(*raiz, PCWSTR::from_raw(raiz_wide.as_ptr()), 0, sam, &mut hk) };
         if rc.0 != ERROR_SUCCESS {
             continue; // raíz/subclave ausente: se tolera
         }
@@ -1580,7 +1735,9 @@ fn ids_registry_uninstall() -> Vec<String> {
                 break; // defensa: nunca un bucle infinito
             }
         }
-        unsafe { let _ = RegCloseKey(hk); };
+        unsafe {
+            let _ = RegCloseKey(hk);
+        };
     }
     ids
 }
@@ -1606,7 +1763,7 @@ fn detectar_instaladas_locales() -> Vec<String> {
     #[cfg(target_os = "windows")]
     {
         for id in ids_registry_uninstall() {
-            if !ids.iter().any(|x| *x == id) {
+            if !ids.contains(&id) {
                 ids.push(id);
             }
         }
@@ -1644,7 +1801,9 @@ const RC_VERSION_NO_DETERMINADA: i32 = 0x8A15002Bu32 as i32;
 /// stderr/stdout (blindado contra variaciones de compilación de winget).
 fn es_version_no_determinada(rc: i32, salida: &str) -> bool {
     rc == RC_VERSION_NO_DETERMINADA
-        || salida.to_lowercase().contains("version cannot be determined")
+        || salida
+            .to_lowercase()
+            .contains("version cannot be determined")
 }
 
 #[derive(Clone)]
@@ -1697,7 +1856,8 @@ impl EstadoCola {
             "modo": self.modo,
         });
         let transcurrida = if con_transcurrida && self.activo {
-            self.inicio.map(|i| sistema::redondear_1(sistema::ahora_epoch() - i))
+            self.inicio
+                .map(|i| sistema::redondear_1(sistema::ahora_epoch() - i))
         } else {
             self.duracion_s
         };
@@ -1743,7 +1903,11 @@ fn recorte_mensaje(mensaje: &str, comando: &str) -> String {
         Some(corte) if corte > 0 => recorte[..corte].to_string(),
         _ => recorte,
     };
-    format!("{}: {}", cortado.trim_end_matches(|c| matches!(c, ' ' | '.' | ',' | ';' | ':')), comando)
+    format!(
+        "{}: {}",
+        cortado.trim_end_matches([' ', '.', ',', ';', ':']),
+        comando
+    )
 }
 
 /// Procesa la cola de forma secuencial (nunca lanza). «accion» distingue las
@@ -1753,14 +1917,37 @@ fn recorte_mensaje(mensaje: &str, comando: &str) -> String {
 fn hilo_actualizacion(ids: Vec<String>, accion: &str) {
     let ruta = winget_ruta().unwrap_or_else(|| "winget".to_string());
     let es_instalacion = accion == "install";
-    let etiqueta = if es_instalacion { "Instalación" } else { "Actualización" };
-    let origen_log = if es_instalacion { "Instalación de apps" } else { "Actualizaciones" };
-    let verbo_ok = if es_instalacion { "Instalado correctamente" } else { "Actualizado correctamente" };
-    let verbo_fallo = if es_instalacion { "instalarse" } else { "actualizarse" };
+    let etiqueta = if es_instalacion {
+        "Instalación"
+    } else {
+        "Actualización"
+    };
+    let origen_log = if es_instalacion {
+        "Instalación de apps"
+    } else {
+        "Actualizaciones"
+    };
+    let verbo_ok = if es_instalacion {
+        "Instalado correctamente"
+    } else {
+        "Actualizado correctamente"
+    };
+    let verbo_fallo = if es_instalacion {
+        "instalarse"
+    } else {
+        "actualizarse"
+    };
 
     api_common::escribir_log(&[
-        format!("=== {origen_log} {} — Inicio ===", api_common::marca_local()),
-        format!("INICIO | cola de {} paquete(s): {}", ids.len(), ids.join(", ")),
+        format!(
+            "=== {origen_log} {} — Inicio ===",
+            api_common::marca_local()
+        ),
+        format!(
+            "INICIO | cola de {} paquete(s): {}",
+            ids.len(),
+            ids.join(", ")
+        ),
     ]);
 
     let timeout = Duration::from_secs(TIMEOUT_PAQUETE_SEGS);
@@ -1891,7 +2078,9 @@ proceso elevado: {detalle_original}\n[DSTForge] El paquete está instalado en el
             });
             let cola: String = salida_pkg.chars().rev().take(4000).collect();
             let cola: String = cola.chars().rev().collect();
-            estado.salida.push_str(&format!("\n=== {pkg_id} ===\n{cola}"));
+            estado
+                .salida
+                .push_str(&format!("\n=== {pkg_id} ===\n{cola}"));
         }
         api_common::escribir_log(&[format!(
             "[{}] {} | {} | {} | código={} | {}",
@@ -1908,9 +2097,7 @@ proceso elevado: {detalle_original}\n[DSTForge] El paquete está instalado en el
         let estado = act_estado().lock().unwrap_or_else(|e| e.into_inner());
         let n = estado.resultados.len() as i64;
         let n_ok = estado.resultados.iter().filter(|r| r.ok).count() as i64;
-        let duracion = sistema::redondear_1(
-            sistema::ahora_epoch() - estado.inicio.unwrap_or(0.0),
-        );
+        let duracion = sistema::redondear_1(sistema::ahora_epoch() - estado.inicio.unwrap_or(0.0));
         (estado.cancelando, n, n_ok, duracion)
     };
     let verbo_fin = if cancelada { "CANCELADA" } else { "FIN" };
@@ -1990,7 +2177,11 @@ fn iniciar_actualizacion(ids: &[Value]) -> (bool, u16, String) {
         let _g = ACT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut estado = act_estado().lock().unwrap_or_else(|e| e.into_inner());
         if estado.activo {
-            return (false, 409, "Ya hay una cola de actualización en ejecución".to_string());
+            return (
+                false,
+                409,
+                "Ya hay una cola de actualización en ejecución".to_string(),
+            );
         }
         *estado = EstadoCola::nueva("upgrade", n as i64);
     }
@@ -2050,11 +2241,7 @@ recomendadas: solo se instalan IDs oficiales de esa lista"
         *estado = EstadoCola::nueva("install", n as i64);
     }
     std::thread::spawn(move || hilo_actualizacion(ids_validos, "install"));
-    (
-        true,
-        200,
-        format!("Instalación iniciada ({n} app(s))"),
-    )
+    (true, 200, format!("Instalación iniciada ({n} app(s))"))
 }
 
 /// Pide la cancelación cooperativa; True si había una cola activa. La bandera
@@ -2145,7 +2332,10 @@ fn txt_wmi(valor: &Value) -> String {
     };
     let sin_marcas: String = s
         .chars()
-        .filter(|&c| !(c.is_control() && c != '\t') && !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'))
+        .filter(|&c| {
+            !(c.is_control() && c != '\t')
+                && !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+        })
         .collect();
     sin_marcas.trim().to_string()
 }
@@ -2155,7 +2345,7 @@ fn dias_desde_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = y - i64::from(m <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
-    let doy = (153 * (m + i64::from((m > 2).then_some(-3).unwrap_or(9))) + 2) / 5 + d - 1;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
 }
@@ -2178,7 +2368,7 @@ fn civil_desde_dias(z: i64) -> (i64, u32, u32) {
 fn fecha_hoy_local() -> String {
     #[repr(C)]
     #[derive(Default)]
-    struct SYSTEMTIME {
+    struct SystemTimeWin {
         year: u16,
         month: u16,
         day_of_week: u16,
@@ -2190,9 +2380,9 @@ fn fecha_hoy_local() -> String {
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetLocalTime(lp: *mut SYSTEMTIME);
+        fn GetLocalTime(lp: *mut SystemTimeWin);
     }
-    let mut t = SYSTEMTIME::default();
+    let mut t = SystemTimeWin::default();
     unsafe {
         GetLocalTime(&mut t);
     }
@@ -2208,7 +2398,10 @@ fn normalizar_fecha_drv(valor: &Value) -> String {
         return String::new();
     }
     if let Some(caps) = re_fecha_net().captures(&s) {
-        let ms: i64 = caps.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(i64::MAX);
+        let ms: i64 = caps
+            .get(1)
+            .and_then(|m| m.as_str().parse().ok())
+            .unwrap_or(i64::MAX);
         if ms == i64::MAX {
             return String::new();
         }
@@ -2229,9 +2422,18 @@ fn normalizar_fecha_drv(valor: &Value) -> String {
         );
     }
     if let Some(caps) = re_fecha_wmi().captures(&s) {
-        let anio: i32 = caps.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
-        let mes: u32 = caps.get(2).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
-        let dia: u32 = caps.get(3).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
+        let anio: i32 = caps
+            .get(1)
+            .and_then(|m| m.as_str().parse().ok())
+            .unwrap_or(0);
+        let mes: u32 = caps
+            .get(2)
+            .and_then(|m| m.as_str().parse().ok())
+            .unwrap_or(0);
+        let dia: u32 = caps
+            .get(3)
+            .and_then(|m| m.as_str().parse().ok())
+            .unwrap_or(0);
         if (1..=12).contains(&mes) && (1..=31).contains(&dia) {
             return format!("{anio:04}-{mes:02}-{dia:02}");
         }
@@ -2245,7 +2447,7 @@ fn normalizar_fecha_drv(valor: &Value) -> String {
 fn desfase_local_segundos() -> i64 {
     #[repr(C)]
     #[derive(Default)]
-    struct SYSTEMTIME {
+    struct SystemTimeWin {
         year: u16,
         month: u16,
         day_of_week: u16,
@@ -2257,11 +2459,11 @@ fn desfase_local_segundos() -> i64 {
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetLocalTime(lp: *mut SYSTEMTIME);
-        fn GetSystemTime(lp: *mut SYSTEMTIME);
+        fn GetLocalTime(lp: *mut SystemTimeWin);
+        fn GetSystemTime(lp: *mut SystemTimeWin);
     }
-    let mut local = SYSTEMTIME::default();
-    let mut utc = SYSTEMTIME::default();
+    let mut local = SystemTimeWin::default();
+    let mut utc = SystemTimeWin::default();
     unsafe {
         GetLocalTime(&mut local);
         GetSystemTime(&mut utc);
@@ -2348,19 +2550,33 @@ const URL_INTEL: &str = "https://www.intel.com/content/www/us/en/download-center
 /// buscan con límites de palabra sobre «fabricante + modelo» en minúsculas;
 /// el primer grupo que coincida gana. Un fabricante fuera del catálogo
 /// devuelve None: la UI deja solo el botón «Copiar modelo».
-fn enlaces_oficiales(categoria: &str) -> Option<&'static [(&'static [&'static str], &'static str)]> {
+fn enlaces_oficiales(
+    categoria: &str,
+) -> Option<&'static [(&'static [&'static str], &'static str)]> {
     match categoria.trim().to_lowercase().as_str() {
         "gpu" => Some(&[
-            (&["amd", "radeon", "ati"], "https://www.amd.com/en/support/download/drivers.html"),
-            (&["nvidia", "geforce", "quadro"], "https://www.nvidia.com/en-us/drivers/"),
+            (
+                &["amd", "radeon", "ati"],
+                "https://www.amd.com/en/support/download/drivers.html",
+            ),
+            (
+                &["nvidia", "geforce", "quadro"],
+                "https://www.nvidia.com/en-us/drivers/",
+            ),
             (&["intel"], URL_INTEL),
         ]),
         "placa_bios" => Some(&[
-            (&["asus", "rog", "maximus", "tuf"], "https://www.asus.com/support/download-center/"),
+            (
+                &["asus", "rog", "maximus", "tuf"],
+                "https://www.asus.com/support/download-center/",
+            ),
             (&["msi"], "https://www.msi.com/support/download"),
             (&["gigabyte", "aorus"], "https://www.gigabyte.com/Support"),
             (&["asrock"], "https://www.asrock.com/support/index.asp"),
-            (&["biostar"], "https://www.biostar.com.tw/app/en/support/download/"),
+            (
+                &["biostar"],
+                "https://www.biostar.com.tw/app/en/support/download/",
+            ),
             (
                 &["lenovo", "thinkpad", "thinkcentre", "legion"],
                 "https://support.lenovo.com/us/en/product_security/home",
@@ -2369,8 +2585,14 @@ fn enlaces_oficiales(categoria: &str) -> Option<&'static [(&'static [&'static st
                 &["dell", "inspiron", "optiplex", "vostro", "xps"],
                 "https://www.dell.com/support/home/en-us/drivers/driversfind",
             ),
-            (&["hp", "hewlett", "probook", "elitebook"], "https://support.hp.com/drivers"),
-            (&["acer", "predator", "aspire"], "https://www.acer.com/ac/en/US/content/support-product"),
+            (
+                &["hp", "hewlett", "probook", "elitebook"],
+                "https://support.hp.com/drivers",
+            ),
+            (
+                &["acer", "predator", "aspire"],
+                "https://www.acer.com/ac/en/US/content/support-product",
+            ),
             (
                 &["microsoft", "surface"],
                 "https://support.microsoft.com/en-us/surface",
@@ -2379,16 +2601,28 @@ fn enlaces_oficiales(categoria: &str) -> Option<&'static [(&'static [&'static st
             (&["razer"], "https://www.razer.com/support"),
         ]),
         "red" => Some(&[
-            (&["realtek"], "https://www.realtek.com/Download/Index?cate_id=194"),
+            (
+                &["realtek"],
+                "https://www.realtek.com/Download/Index?cate_id=194",
+            ),
             (&["killer", "rivet"], URL_INTEL),
             (&["mediatek"], "https://www.mediatek.com/support"),
             (&["qualcomm", "atheros"], "https://www.qualcomm.com/support"),
             (&["intel", "proset"], URL_INTEL),
-            (&["broadcom"], "https://www.broadcom.com/support/download-search"),
+            (
+                &["broadcom"],
+                "https://www.broadcom.com/support/download-search",
+            ),
         ]),
         "audio" => Some(&[
-            (&["realtek"], "https://www.realtek.com/Download/Index?cate_id=194"),
-            (&["creative"], "https://support.creative.com/downloads/downloads.aspx"),
+            (
+                &["realtek"],
+                "https://www.realtek.com/Download/Index?cate_id=194",
+            ),
+            (
+                &["creative"],
+                "https://support.creative.com/downloads/downloads.aspx",
+            ),
             (&["intel"], URL_INTEL),
             (&["mediatek"], "https://www.mediatek.com/support"),
         ]),
@@ -2423,7 +2657,10 @@ fn enlaces_oficiales(categoria: &str) -> Option<&'static [(&'static [&'static st
                 &["corsair"],
                 "https://www.corsair.com/eu/en/support/downloads",
             ),
-            (&["adata", "xpg"], "https://www.adata.com/en/support/download/"),
+            (
+                &["adata", "xpg"],
+                "https://www.adata.com/en/support/download/",
+            ),
             (&["lexar"], "https://www.lexar.com/support/downloads/"),
         ]),
         _ => None,
@@ -2448,7 +2685,8 @@ fn contiene_palabra(texto: &str, palabra: &str) -> bool {
             continue;
         }
         let antes_ok = i == 0 || !tchars[i - 1].is_alphanumeric();
-        let despues_ok = i + pchars.len() == tchars.len() || !tchars[i + pchars.len()].is_alphanumeric();
+        let despues_ok =
+            i + pchars.len() == tchars.len() || !tchars[i + pchars.len()].is_alphanumeric();
         if antes_ok && despues_ok {
             encontrado = true;
             break 'buscar;
@@ -2458,7 +2696,11 @@ fn contiene_palabra(texto: &str, palabra: &str) -> bool {
 }
 
 /// URL https:// del portal oficial del fabricante, o None (nunca lanza).
-fn resolver_enlaces_oficiales(categoria: &str, fabricante: &str, modelo: &str) -> Option<&'static str> {
+fn resolver_enlaces_oficiales(
+    categoria: &str,
+    fabricante: &str,
+    modelo: &str,
+) -> Option<&'static str> {
     let grupo = enlaces_oficiales(categoria)?;
     let texto = format!("{fabricante} {modelo}").to_lowercase();
     if texto.trim().is_empty() {
@@ -2497,7 +2739,7 @@ pub(crate) fn abrir_url_valida(url: &str) -> bool {
     if !url.starts_with("https://") {
         return false; // solo HTTPS: nunca http://, file://, javascript:…
     }
-    urls_catalogo().iter().any(|x| *x == url)
+    urls_catalogo().contains(&url)
 }
 
 /// Abre `url` en el navegador predeterminado con `ShellExecuteW` (verbo
@@ -2512,12 +2754,12 @@ pub(crate) fn shell_abrir_url(url: &str) -> Result<(), String> {
     {
         use std::os::windows::ffi::OsStrExt;
 
+        use windows::core::PCWSTR;
         use windows::Win32::System::Com::{
             CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
         };
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::PCWSTR;
 
         let wide = |s: &str| -> Vec<u16> {
             std::ffi::OsStr::new(s)
@@ -2616,7 +2858,10 @@ fn componentes_vacios() -> Value {
 
 /// Sección «clave» del JSON como lista de objetos (objeto único incluido).
 fn seccion(datos: &Value, clave: &str) -> Vec<Value> {
-    datos.get(clave).map(|v| crate::api_common::a_lista(Some(v))).unwrap_or_default()
+    datos
+        .get(clave)
+        .map(|v| crate::api_common::a_lista(Some(v)))
+        .unwrap_or_default()
 }
 
 /// {DeviceID normalizado: (version, fecha)} de Win32_PnPSignedDriver.
@@ -2733,7 +2978,11 @@ pub(crate) fn inventario_drivers() -> Value {
     for crudo in seccion(&datos, "gpu") {
         let nombre = {
             let n = txt_wmi(crudo.get("Name").unwrap_or(&Value::Null));
-            if n.is_empty() { "Tarjeta gráfica".to_string() } else { n }
+            if n.is_empty() {
+                "Tarjeta gráfica".to_string()
+            } else {
+                n
+            }
         };
         let compatibilidad = txt_wmi(crudo.get("AdapterCompatibility").unwrap_or(&Value::Null));
         let driver_version = txt_wmi(crudo.get("DriverVersion").unwrap_or(&Value::Null));
@@ -2770,8 +3019,14 @@ pub(crate) fn inventario_drivers() -> Value {
     let placas = seccion(&datos, "placa");
     let bioses = seccion(&datos, "bios");
     let placa_bios = if !placas.is_empty() || !bioses.is_empty() {
-        let p = placas.first().cloned().unwrap_or(Value::Object(serde_json::Map::new()));
-        let b = bioses.first().cloned().unwrap_or(Value::Object(serde_json::Map::new()));
+        let p = placas
+            .first()
+            .cloned()
+            .unwrap_or(Value::Object(serde_json::Map::new()));
+        let b = bioses
+            .first()
+            .cloned()
+            .unwrap_or(Value::Object(serde_json::Map::new()));
         let fabricante = {
             let f = txt_wmi(p.get("Manufacturer").unwrap_or(&Value::Null));
             if f.is_empty() {
@@ -2801,7 +3056,11 @@ pub(crate) fn inventario_drivers() -> Value {
             let n = txt_wmi(crudo.get("Name").unwrap_or(&Value::Null));
             if n.is_empty() {
                 let c = txt_wmi(crudo.get("NetConnectionID").unwrap_or(&Value::Null));
-                if c.is_empty() { "Adaptador de red".to_string() } else { c }
+                if c.is_empty() {
+                    "Adaptador de red".to_string()
+                } else {
+                    c
+                }
             } else {
                 n
             }
@@ -2822,7 +3081,11 @@ pub(crate) fn inventario_drivers() -> Value {
     for crudo in seccion(&datos, "audio") {
         let nombre = {
             let n = txt_wmi(crudo.get("Name").unwrap_or(&Value::Null));
-            if n.is_empty() { "Dispositivo de audio".to_string() } else { n }
+            if n.is_empty() {
+                "Dispositivo de audio".to_string()
+            } else {
+                n
+            }
         };
         audio.push(entrada_dispositivo(
             &nombre,
@@ -2839,7 +3102,11 @@ pub(crate) fn inventario_drivers() -> Value {
     for crudo in seccion(&datos, "disk") {
         let modelo = {
             let m = txt_wmi(crudo.get("Model").unwrap_or(&Value::Null));
-            if m.is_empty() { "Disco".to_string() } else { m }
+            if m.is_empty() {
+                "Disco".to_string()
+            } else {
+                m
+            }
         };
         almacenamiento.push(json!({
             "modelo": modelo,
@@ -2850,7 +3117,10 @@ pub(crate) fn inventario_drivers() -> Value {
         }));
     }
 
-    let total = gpu.len() + red.len() + audio.len() + almacenamiento.len()
+    let total = gpu.len()
+        + red.len()
+        + audio.len()
+        + almacenamiento.len()
         + usize::from(placa_bios.is_some());
     let antiguos = gpu
         .iter()
@@ -2956,11 +3226,11 @@ pub async fn api_actualizar(
             );
         }
     };
-    let (ok, codigo, mensaje) = match api_common::bloqueante(move || iniciar_actualizacion(&ids)).await
-    {
-        Ok(t) => t,
-        Err(e) => (false, 500, e),
-    };
+    let (ok, codigo, mensaje) =
+        match api_common::bloqueante(move || iniciar_actualizacion(&ids)).await {
+            Ok(t) => t,
+            Err(e) => (false, 500, e),
+        };
     api_common::json_resp_codigo(
         codigo,
         json!({
@@ -2991,11 +3261,11 @@ pub async fn api_instalar(
             );
         }
     };
-    let (ok, codigo, mensaje) = match api_common::bloqueante(move || instalar_apps_recomendadas(&ids)).await
-    {
-        Ok(t) => t,
-        Err(e) => (false, 500, e),
-    };
+    let (ok, codigo, mensaje) =
+        match api_common::bloqueante(move || instalar_apps_recomendadas(&ids)).await {
+            Ok(t) => t,
+            Err(e) => (false, 500, e),
+        };
     api_common::json_resp_codigo(
         codigo,
         json!({
@@ -3064,7 +3334,11 @@ pub async fn api_amdnr_descargar(
         // No se pudo lanzar el hilo: liberar el flag para no bloquear nunca.
         AMDNR_DESCARGANDO.store(false, Ordering::SeqCst);
         // v2.2 lote 7: código estructurado (`be_descarga_hilo_fallido`).
-        return api_common::json_error_codigo(500, "descarga_hilo_fallido", "No se pudo iniciar la descarga en segundo plano");
+        return api_common::json_error_codigo(
+            500,
+            "descarga_hilo_fallido",
+            "No se pudo iniciar la descarga en segundo plano",
+        );
     }
     api_common::json_resp(json!({
         "ok": true,
@@ -3085,7 +3359,11 @@ pub async fn api_amdnr_abrir(
     let ruta = amdnr_ruta();
     if !ruta.is_file() {
         // v2.2 lote 7: código estructurado (`be_amdnr_no_instalado`).
-        return api_common::json_error_codigo(400, "amdnr_no_instalado", "AMDNR Launcher no está instalado todavía");
+        return api_common::json_error_codigo(
+            400,
+            "amdnr_no_instalado",
+            "AMDNR Launcher no está instalado todavía",
+        );
     }
     use std::os::windows::process::CommandExt;
     match std::process::Command::new(&ruta)
@@ -3110,7 +3388,11 @@ pub async fn api_amdnr_abrir_carpeta(
     let ruta = amdnr_ruta();
     if !ruta.is_file() {
         // v2.2 lote 7: código estructurado (`be_amdnr_no_instalado`).
-        return api_common::json_error_codigo(400, "amdnr_no_instalado", "AMDNR Launcher no está instalado todavía");
+        return api_common::json_error_codigo(
+            400,
+            "amdnr_no_instalado",
+            "AMDNR Launcher no está instalado todavía",
+        );
     }
     use std::os::windows::process::CommandExt;
     // /select resalta el .exe dentro de la carpeta (raíz de Descargas); la
@@ -3145,7 +3427,10 @@ mod pruebas {
             "The version cannot be determined for the installed package."
         ));
         // Otros fallos no se clasifican.
-        assert!(!es_version_no_determinada(0x8A150001u32 as i32, "catalog data error"));
+        assert!(!es_version_no_determinada(
+            0x8A150001u32 as i32,
+            "catalog data error"
+        ));
         assert!(!es_version_no_determinada(0, ""));
     }
 
@@ -3212,8 +3497,20 @@ mod pruebas {
     #[test]
     fn parser_multibyte_sin_panic_y_campos_completos() {
         let cab = cab_es(); // Nombre / Id / Versión / Disponible / Origen
-        let fila_a = linea(&["Firefox™ Navegador", "Mozilla.Firefox", "1.2.3—beta", "134.0.1", "winget"]);
-        let fila_b = linea(&["Café® Editor…", "Editor.Cafe", "2.1.0-rc1…", "2.2.0", "winget"]);
+        let fila_a = linea(&[
+            "Firefox™ Navegador",
+            "Mozilla.Firefox",
+            "1.2.3—beta",
+            "134.0.1",
+            "winget",
+        ]);
+        let fila_b = linea(&[
+            "Café® Editor…",
+            "Editor.Cafe",
+            "2.1.0-rc1…",
+            "2.2.0",
+            "winget",
+        ]);
         let texto = format!(
             "{}\r\n{}\r\n{}\r\n{}\r\n\r\n2 actualizaciones disponibles.\r\n",
             cab,
@@ -3299,7 +3596,9 @@ mod pruebas {
     fn parser_sin_encabezado_devuelve_vacio() {
         assert!(parsear_salida_upgrade("").is_empty());
         assert!(parsear_salida_upgrade("No se encontró ningún paquete disponible.").is_empty());
-        assert!(parsear_salida_upgrade("No packages found matching the input criteria.").is_empty());
+        assert!(
+            parsear_salida_upgrade("No packages found matching the input criteria.").is_empty()
+        );
     }
 
     #[test]
@@ -3403,7 +3702,10 @@ context on packages installed within the user scope.";
 administrador en paquetes instalados dentro del ámbito de usuario.";
         assert!(es_error_ambito_usuario("", err_es));
         // Errores normales: NO mencionan ambos conceptos.
-        assert!(!es_error_ambito_usuario("", "No se encontró un paquete aplicable."));
+        assert!(!es_error_ambito_usuario(
+            "",
+            "No se encontró un paquete aplicable."
+        ));
         assert!(!es_error_ambito_usuario("administrator context", ""));
         assert!(!es_error_ambito_usuario("", "user scope"));
         assert!(!es_error_ambito_usuario("", ""));
@@ -3414,7 +3716,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         let aviso = "El paquete está en el ámbito de usuario y no pudo actualizarse desde el modo administrador. Ejecuta en una terminal normal: ";
         let cmd = "winget upgrade --id Some.Really.Long.Package.Id.That.Is.Long --exact";
         let msg = recorte_mensaje(&(aviso.to_string() + cmd), cmd);
-        assert!(msg.ends_with(cmd), "el comando debe quedar íntegro al final");
+        assert!(
+            msg.ends_with(cmd),
+            "el comando debe quedar íntegro al final"
+        );
         assert!(msg.chars().count() <= 200 + cmd.chars().count());
     }
 
@@ -3455,9 +3760,15 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     #[test]
     fn fechas_drv_normalizacion() {
         // ISO
-        assert_eq!(normalizar_fecha_drv(&json!("2024-03-15T00:00:00")), "2024-03-15");
+        assert_eq!(
+            normalizar_fecha_drv(&json!("2024-03-15T00:00:00")),
+            "2024-03-15"
+        );
         // WMI crudo
-        assert_eq!(normalizar_fecha_drv(&json!("20240315000000.000000+000")), "2024-03-15");
+        assert_eq!(
+            normalizar_fecha_drv(&json!("20240315000000.000000+000")),
+            "2024-03-15"
+        );
         // /Date(ms)/ -> fecha local (epoch 2024-03-15 00:00 UTC = 1710460800000)
         let f = normalizar_fecha_drv(&json!("/Date(1710460800000)/"));
         assert_eq!(f.len(), 10, "fecha local con formato: {f}");
@@ -3474,7 +3785,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         let _ = futuro;
         assert_eq!(clasificar_antiguedad(""), ("sin_fecha", "Sin fecha"));
         assert_eq!(clasificar_antiguedad("basura"), ("sin_fecha", "Sin fecha"));
-        assert_eq!(clasificar_antiguedad("2999-01-01"), ("reciente", "Reciente"));
+        assert_eq!(
+            clasificar_antiguedad("2999-01-01"),
+            ("reciente", "Reciente")
+        );
         // Hoy mismo -> reciente.
         let hoy = fecha_hoy_local();
         assert_eq!(clasificar_antiguedad(&hoy), ("reciente", "Reciente"));
@@ -3495,9 +3809,15 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     #[test]
     fn version_adrenalin_desde_registro() {
         let amd = json!({ "RadeonSoftwareVersion": "24.12.1" });
-        assert_eq!(version_adrenalin(&amd).as_deref(), Some("Adrenalin 24.12.1"));
+        assert_eq!(
+            version_adrenalin(&amd).as_deref(),
+            Some("Adrenalin 24.12.1")
+        );
         let amd2 = json!({ "ReleaseVersion": "Adrenalin 25.3.2" });
-        assert_eq!(version_adrenalin(&amd2).as_deref(), Some("Adrenalin 25.3.2"));
+        assert_eq!(
+            version_adrenalin(&amd2).as_deref(),
+            Some("Adrenalin 25.3.2")
+        );
         assert_eq!(version_adrenalin(&json!({})), None);
         assert_eq!(version_adrenalin(&Value::Null), None);
     }
@@ -3512,7 +3832,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         );
         // «wd» con límite de palabra.
         assert!(resolver_enlaces_oficiales("almacenamiento", "", "WD Blue SN5000").is_some());
-        assert_eq!(resolver_enlaces_oficiales("almacenamiento", "", "Wdsonic"), None);
+        assert_eq!(
+            resolver_enlaces_oficiales("almacenamiento", "", "Wdsonic"),
+            None
+        );
         // Categoría desconocida -> None.
         assert_eq!(resolver_enlaces_oficiales("otro", "Intel", "X"), None);
         // GPU NVIDIA.
@@ -3529,7 +3852,14 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     #[test]
     fn catalogo_fabricantes_cobertura_completa() {
         let casos: &[(&str, &[(&str, &str)])] = &[
-            ("gpu", &[("NVIDIA", "GeForce RTX 4090"), ("AMD", "Radeon RX 7900 XT"), ("Intel", "Arc A770")]),
+            (
+                "gpu",
+                &[
+                    ("NVIDIA", "GeForce RTX 4090"),
+                    ("AMD", "Radeon RX 7900 XT"),
+                    ("Intel", "Arc A770"),
+                ],
+            ),
             (
                 "placa_bios",
                 &[
@@ -3603,12 +3933,17 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     /// componentes resuelven a portales oficiales del catálogo.
     #[test]
     fn perfiles_hardware_simulados_enlaces_oficiales() {
-        let perfiles: Vec<(&str, Vec<(&str, &str, &str)>)> = vec![
+        type ComponenteSimulado<'a> = (&'a str, &'a str, &'a str);
+        let perfiles: Vec<(&str, Vec<ComponenteSimulado<'_>>)> = vec![
             (
                 "Gaming ASUS + NVIDIA + Realtek + Samsung",
                 vec![
                     ("gpu", "NVIDIA", "GeForce RTX 4070"),
-                    ("placa_bios", "ASUSTeK COMPUTER INC.", "TUF GAMING B650-PLUS WIFI"),
+                    (
+                        "placa_bios",
+                        "ASUSTeK COMPUTER INC.",
+                        "TUF GAMING B650-PLUS WIFI",
+                    ),
                     ("red", "Realtek", "Realtek Gaming GBE Family Controller"),
                     ("audio", "Realtek", "Realtek High Definition Audio"),
                     ("almacenamiento", "Samsung", "Samsung SSD 970 EVO Plus 2TB"),
@@ -3620,14 +3955,22 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
                     ("gpu", "Intel", "Intel(R) UHD Graphics 770"),
                     ("placa_bios", "Dell Inc.", "0X23NT"),
                     ("red", "Intel", "Intel(R) Wi-Fi 6 AX201 160MHz"),
-                    ("almacenamiento", "Western Digital", "WD Blue SN570 NVMe SSD"),
+                    (
+                        "almacenamiento",
+                        "Western Digital",
+                        "WD Blue SN570 NVMe SSD",
+                    ),
                 ],
             ),
             (
                 "MSI + AMD + Killer + Crucial",
                 vec![
                     ("gpu", "Advanced Micro Devices", "AMD Radeon RX 7900 XTX"),
-                    ("placa_bios", "Micro-Star International", "MS-7D70 (MSI MAG X670)"),
+                    (
+                        "placa_bios",
+                        "Micro-Star International",
+                        "MS-7D70 (MSI MAG X670)",
+                    ),
                     ("red", "Intel", "Killer AX1650 Wireless"),
                     ("almacenamiento", "Crucial", "CT2000P5PSSD5 P5 Plus"),
                 ],
@@ -3657,10 +4000,15 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
             for (categoria, fabricante, modelo) in componentes {
                 let url = resolver_enlaces_oficiales(categoria, fabricante, modelo);
                 let url = url.unwrap_or_else(|| {
-                    panic!("perfil «{nombre}»: sin enlace oficial [{categoria}] {fabricante} {modelo}")
+                    panic!(
+                        "perfil «{nombre}»: sin enlace oficial [{categoria}] {fabricante} {modelo}"
+                    )
                 });
                 assert!(url.starts_with("https://"), "perfil «{nombre}»: {url}");
-                assert!(abrir_url_valida(url), "perfil «{nombre}»: {url} fuera de la whitelist");
+                assert!(
+                    abrir_url_valida(url),
+                    "perfil «{nombre}»: {url} fuera de la whitelist"
+                );
             }
         }
     }
@@ -3670,15 +4018,21 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     #[test]
     fn abrir_url_valida_solo_catalogo_https() {
         // URLs del catálogo: aceptadas.
-        assert!(abrir_url_valida("https://www.intel.com/content/www/us/en/download-center/home.html"));
+        assert!(abrir_url_valida(
+            "https://www.intel.com/content/www/us/en/download-center/home.html"
+        ));
         assert!(abrir_url_valida("https://www.nvidia.com/en-us/drivers/"));
         assert!(abrir_url_valida("https://support.hp.com/drivers"));
-        assert!(abrir_url_valida("https://www.seagate.com/support/downloads/"));
+        assert!(abrir_url_valida(
+            "https://www.seagate.com/support/downloads/"
+        ));
         // Dominios arbitrarios: rechazados.
         assert!(!abrir_url_valida("https://evil.example/x"));
         assert!(!abrir_url_valida("https://www.intel.com.ejil.com/x"));
         // Esquemas no HTTPS: rechazados aunque el dominio sea del catálogo.
-        assert!(!abrir_url_valida("http://www.intel.com/content/www/us/en/download-center/home.html"));
+        assert!(!abrir_url_valida(
+            "http://www.intel.com/content/www/us/en/download-center/home.html"
+        ));
         assert!(!abrir_url_valida("file:///C:/Windows/notepad.exe"));
         assert!(!abrir_url_valida("javascript:alert(1)"));
         // Vacías / basura: rechazadas.
@@ -3686,14 +4040,20 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         assert!(!abrir_url_valida("   "));
         // La whitelist contiene exactamente las URLs del catálogo (sindup).
         let urls = urls_catalogo();
-        assert!(urls.len() >= 20, "el catálogo debe crecer con los fabricantes nuevos");
+        assert!(
+            urls.len() >= 20,
+            "el catálogo debe crecer con los fabricantes nuevos"
+        );
         let mut sin_dup = urls.clone();
         let antes = sin_dup.len();
         sin_dup.sort_unstable();
         sin_dup.dedup();
         assert_eq!(sin_dup.len(), antes, "urls_catalogo no debe duplicar URLs");
         for u in &urls {
-            assert!(abrir_url_valida(u), "toda URL del catálogo debe ser aceptada: {u}");
+            assert!(
+                abrir_url_valida(u),
+                "toda URL del catálogo debe ser aceptada: {u}"
+            );
         }
     }
 
@@ -3703,28 +4063,61 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
     #[test]
     fn mapear_app_registry_reales_y_falsos_positivos() {
         // Casos reales (DisplayName, Publisher) -> ID exacto.
-        assert_eq!(mapear_app_registry("Brave", "Brave Software"), Some("Brave.Brave"));
-        assert_eq!(mapear_app_registry("Google Chrome", "Google LLC"), Some("Google.Chrome"));
+        assert_eq!(
+            mapear_app_registry("Brave", "Brave Software"),
+            Some("Brave.Brave")
+        );
+        assert_eq!(
+            mapear_app_registry("Google Chrome", "Google LLC"),
+            Some("Google.Chrome")
+        );
         assert_eq!(
             mapear_app_registry("Mozilla Firefox (x64 es-ES)", "Mozilla"),
             Some("Mozilla.Firefox")
         );
-        assert_eq!(mapear_app_registry("Steam", "Valve Corporation"), Some("Valve.Steam"));
-        assert_eq!(mapear_app_registry("Discord", "Discord Inc."), Some("Discord.Discord"));
+        assert_eq!(
+            mapear_app_registry("Steam", "Valve Corporation"),
+            Some("Valve.Steam")
+        );
+        assert_eq!(
+            mapear_app_registry("Discord", "Discord Inc."),
+            Some("Discord.Discord")
+        );
         assert_eq!(
             mapear_app_registry("Epic Games Launcher", "Epic Games, Inc."),
             Some("EpicGames.EpicGamesLauncher")
         );
-        assert_eq!(mapear_app_registry("OBS Studio", "OBS Project"), Some("OBSProject.OBSStudio"));
-        assert_eq!(mapear_app_registry("7-Zip 23.01 (x64)", "Igor Pavlov"), Some("7zip.7zip"));
-        assert_eq!(mapear_app_registry("VLC 3.0.20", "VideoLAN"), Some("VideoLAN.VLC"));
-        assert_eq!(mapear_app_registry("Notepad++ (64-bit x64)", "Notepad++ Team"), Some("Notepad++.Notepad++"));
-        assert_eq!(mapear_app_registry("Everything", "David Carpenter"), Some("voidtools.Everything"));
         assert_eq!(
-            mapear_app_registry("Microsoft Visual Studio Code (User)", "Microsoft Corporation"),
+            mapear_app_registry("OBS Studio", "OBS Project"),
+            Some("OBSProject.OBSStudio")
+        );
+        assert_eq!(
+            mapear_app_registry("7-Zip 23.01 (x64)", "Igor Pavlov"),
+            Some("7zip.7zip")
+        );
+        assert_eq!(
+            mapear_app_registry("VLC 3.0.20", "VideoLAN"),
+            Some("VideoLAN.VLC")
+        );
+        assert_eq!(
+            mapear_app_registry("Notepad++ (64-bit x64)", "Notepad++ Team"),
+            Some("Notepad++.Notepad++")
+        );
+        assert_eq!(
+            mapear_app_registry("Everything", "David Carpenter"),
+            Some("voidtools.Everything")
+        );
+        assert_eq!(
+            mapear_app_registry(
+                "Microsoft Visual Studio Code (User)",
+                "Microsoft Corporation"
+            ),
             Some("Microsoft.VisualStudioCode")
         );
-        assert_eq!(mapear_app_registry("WinRAR 6.24 (64-bit)", "win.rar GmbH"), Some("RARLab.WinRAR"));
+        assert_eq!(
+            mapear_app_registry("WinRAR 6.24 (64-bit)", "win.rar GmbH"),
+            Some("RARLab.WinRAR")
+        );
         assert_eq!(
             mapear_app_registry("Eclipse Temurin 21 JRE", "Eclipse Adoptium"),
             Some("EclipseAdoptium.Temurin.21.JRE")
@@ -3737,36 +4130,84 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
             mapear_app_registry("Display Driver Uninstaller version 19.0.0.9", "Wagnardsoft"),
             Some("Wagnardsoft.DisplayDriverUninstaller")
         );
-        assert_eq!(mapear_app_registry("FanControl 64-bit", "Rem0o"), Some("Rem0o.FanControl"));
-        assert_eq!(mapear_app_registry("HWiNFO64 7.50", "REALiX"), Some("REALiX.HWiNFO"));
+        assert_eq!(
+            mapear_app_registry("FanControl 64-bit", "Rem0o"),
+            Some("Rem0o.FanControl")
+        );
+        assert_eq!(
+            mapear_app_registry("HWiNFO64 7.50", "REALiX"),
+            Some("REALiX.HWiNFO")
+        );
         assert_eq!(
             mapear_app_registry("HWiNFO 64 version 7.62", "REALiX"),
             Some("REALiX.HWiNFO")
         );
-        assert_eq!(mapear_app_registry("ChatGPT", "OpenAI"), Some("OpenAI.ChatGPT"));
-        assert_eq!(mapear_app_registry("Claude", "Anthropic"), Some("Anthropic.Claude"));
-        assert_eq!(mapear_app_registry("Ollama", "Ollama"), Some("Ollama.Ollama"));
-        assert_eq!(mapear_app_registry("LM Studio", "Element Labs"), Some("ElementLabs.LMStudio"));
-        assert_eq!(mapear_app_registry("Git version 2.47.0", "Git For Windows"), Some("Git.Git"));
-        assert_eq!(mapear_app_registry("Git", ""), Some("Git.Git"));
-        assert_eq!(mapear_app_registry("Node.js Runtime v20.11.0", "Node.js"), Some("OpenJS.NodeJS.LTS"));
         assert_eq!(
-            mapear_app_registry("Python 3.12.8 Executable (64-bit)", "Python Software Foundation"),
+            mapear_app_registry("ChatGPT", "OpenAI"),
+            Some("OpenAI.ChatGPT")
+        );
+        assert_eq!(
+            mapear_app_registry("Claude", "Anthropic"),
+            Some("Anthropic.Claude")
+        );
+        assert_eq!(
+            mapear_app_registry("Ollama", "Ollama"),
+            Some("Ollama.Ollama")
+        );
+        assert_eq!(
+            mapear_app_registry("LM Studio", "Element Labs"),
+            Some("ElementLabs.LMStudio")
+        );
+        assert_eq!(
+            mapear_app_registry("Git version 2.47.0", "Git For Windows"),
+            Some("Git.Git")
+        );
+        assert_eq!(mapear_app_registry("Git", ""), Some("Git.Git"));
+        assert_eq!(
+            mapear_app_registry("Node.js Runtime v20.11.0", "Node.js"),
+            Some("OpenJS.NodeJS.LTS")
+        );
+        assert_eq!(
+            mapear_app_registry(
+                "Python 3.12.8 Executable (64-bit)",
+                "Python Software Foundation"
+            ),
             Some("Python.PythonInstallManager")
         );
-        assert_eq!(mapear_app_registry("Rustup", "Rust"), Some("Rustlang.Rustup"));
-        assert_eq!(mapear_app_registry("Lua for Windows 5.1", "LuaForWindows"), Some("DEVCOM.Lua"));
-        assert_eq!(mapear_app_registry("Helium", "ImputNet"), Some("ImputNet.Helium"));
+        assert_eq!(
+            mapear_app_registry("Rustup", "Rust"),
+            Some("Rustlang.Rustup")
+        );
+        assert_eq!(
+            mapear_app_registry("Lua for Windows 5.1", "LuaForWindows"),
+            Some("DEVCOM.Lua")
+        );
+        assert_eq!(
+            mapear_app_registry("Helium", "ImputNet"),
+            Some("ImputNet.Helium")
+        );
         // Falsos positivos known -> None.
-        assert_eq!(mapear_app_registry("Chrome Remote Desktop", "Google LLC"), None);
+        assert_eq!(
+            mapear_app_registry("Chrome Remote Desktop", "Google LLC"),
+            None
+        );
         assert_eq!(mapear_app_registry("VLC media runtime", ""), None);
-        assert_eq!(mapear_app_registry("Python Tools for Visual Studio", "Microsoft"), None);
+        assert_eq!(
+            mapear_app_registry("Python Tools for Visual Studio", "Microsoft"),
+            None
+        );
         assert_eq!(
             mapear_app_registry("Visual Studio Build Tools 2022", "Microsoft Corporation"),
             None
         );
-        assert_eq!(mapear_app_registry("Git Extensions", "Patrick Winter"), None);
-        assert_eq!(mapear_app_registry("Everything Toolbar", "toeverything.com"), None);
+        assert_eq!(
+            mapear_app_registry("Git Extensions", "Patrick Winter"),
+            None
+        );
+        assert_eq!(
+            mapear_app_registry("Everything Toolbar", "toeverything.com"),
+            None
+        );
         assert_eq!(mapear_app_registry("Claude Code", "Alguien"), None); // sin publisher Anthropic
         assert_eq!(mapear_app_registry("", "Brave"), None);
         assert_eq!(mapear_app_registry("App desconocido", "Nadie"), None);
@@ -3780,7 +4221,14 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Binarios reales simulados (contenido > 0 bytes).
-        for nombre in ["git.exe", "node.exe", "rustup.exe", "pwsh.exe", "lua.exe", "java.exe"] {
+        for nombre in [
+            "git.exe",
+            "node.exe",
+            "rustup.exe",
+            "pwsh.exe",
+            "lua.exe",
+            "java.exe",
+        ] {
             std::fs::write(dir.join(nombre), b"MZ fake").unwrap();
         }
         // Shims npm de OpenCode (.cmd y .ps1).
@@ -3790,12 +4238,14 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         std::fs::write(dir.join("python.exe"), b"").unwrap();
         // Paquete Store REAL: ejecutable 0-byte dentro de un directorio de
         // familia (<Nombre>_<hash 13>) bajo «WindowsApps» -> SÍ cuenta.
-        let store = dir.join("WindowsApps").join("PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0");
+        let store = dir
+            .join("WindowsApps")
+            .join("PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0");
         std::fs::create_dir_all(&store).unwrap();
         std::fs::write(store.join("python.exe"), b"").unwrap();
 
         // Sin el directorio del paquete Store: el alias 0-byte NO cuenta.
-        let ids = binarios_cli_detectados(&[dir.clone()]);
+        let ids = binarios_cli_detectados(std::slice::from_ref(&dir));
         assert!(
             !ids.iter().any(|x| x == "Python.PythonInstallManager"),
             "el alias 0-byte no debe contarse: {ids:?}"
@@ -3815,7 +4265,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
             "EclipseAdoptium.Temurin.21.JRE",
             "Anomaly.OpenCode",
         ] {
-            assert!(ids.iter().any(|x| x == esperado), "falta {esperado} en {ids:?}");
+            assert!(
+                ids.iter().any(|x| x == esperado),
+                "falta {esperado} en {ids:?}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3837,7 +4290,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         assert_eq!(dias_desde_civil(1970, 1, 1), 0);
         assert_eq!(civil_desde_dias(0), (1970, 1, 1));
         // Bisiesto.
-        assert_eq!(civil_desde_dias(dias_desde_civil(2024, 2, 29)), (2024, 2, 29));
+        assert_eq!(
+            civil_desde_dias(dias_desde_civil(2024, 2, 29)),
+            (2024, 2, 29)
+        );
     }
 
     #[test]
@@ -3894,7 +4350,9 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         assert!(!amdnr_url_valida("http://github.com/x.exe")); // sin TLS
         assert!(!amdnr_url_valida("https://evil.com/x.exe"));
         assert!(!amdnr_url_valida("https://github.com.evil.com/x.exe"));
-        assert!(!amdnr_url_valida("https://objects.githubusercontent.com.evil.com/x.exe"));
+        assert!(!amdnr_url_valida(
+            "https://objects.githubusercontent.com.evil.com/x.exe"
+        ));
         assert!(!amdnr_url_valida("file:///C:/Windows/System32/cmd.exe"));
         assert!(!amdnr_url_valida(""));
     }
@@ -3924,7 +4382,10 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         assert!(elegir_asset_amdnr(&malo).is_none());
         // Fallback: cualquier .exe válido cuando ninguno trae «launcher».
         let otro = json!({ "assets": [ { "name": "amdnr.exe", "browser_download_url": "https://github.com/x/amdnr.exe" } ] });
-        assert_eq!(elegir_asset_amdnr(&otro).as_deref(), Some("https://github.com/x/amdnr.exe"));
+        assert_eq!(
+            elegir_asset_amdnr(&otro).as_deref(),
+            Some("https://github.com/x/amdnr.exe")
+        );
         // JSON sin «assets»: None sin pánico.
         assert!(elegir_asset_amdnr(&json!({})).is_none());
     }
@@ -4020,10 +4481,7 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
             .iter()
             .find(|a| a["id"] == "ImputNet.Helium")
             .expect("Helium en el catálogo");
-        assert!(helium["nota"]
-            .as_str()
-            .unwrap_or("")
-            .contains("Chromium"));
+        assert!(helium["nota"].as_str().unwrap_or("").contains("Chromium"));
     }
 
     /// v2.0.x (bug 4/7b): la fusión de detecciones NO borra las apps ya
@@ -4055,11 +4513,13 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
         assert!(!fallo);
         assert_eq!(
             ids.as_deref(),
-            Some(&[
-                "7zip.7zip".to_string(),
-                "AMDNR".to_string(),
-                "ImputNet.Helium".to_string(),
-            ][..]),
+            Some(
+                &[
+                    "7zip.7zip".to_string(),
+                    "AMDNR".to_string(),
+                    "ImputNet.Helium".to_string(),
+                ][..]
+            ),
             "fusión ordenada y deduplicada: {ids:?}"
         );
 
@@ -4089,12 +4549,15 @@ administrador en paquetes instalados dentro del ámbito de usuario.";
             "el nombre del ejecutable debe ser AMDNR-Launcher.exe"
         );
         let padre = ruta.parent().expect("ruta absoluta con padre");
-        assert!(padre.is_absolute(), "la raíz de Descargas debe ser absoluta");
+        assert!(
+            padre.is_absolute(),
+            "la raíz de Descargas debe ser absoluta"
+        );
 
         // El padre debe coincidir EXACTAMENTE con la raíz de Descargas
         // resuelta (SHGetKnownFolderPath) o con el respaldo de perfil.
-        let respaldo = std::env::var_os("USERPROFILE")
-            .map(|u| std::path::PathBuf::from(u).join("Downloads"));
+        let respaldo =
+            std::env::var_os("USERPROFILE").map(|u| std::path::PathBuf::from(u).join("Downloads"));
         let esperada = carpeta_descargas_usuario().or(respaldo);
         assert_eq!(
             Some(padre),

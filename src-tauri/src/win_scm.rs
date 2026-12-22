@@ -93,17 +93,13 @@ mod imp {
     fn consultar_estado_num(svc: &ScHandle, nombre: &str) -> Result<u32, String> {
         let mut buf = [0u8; std::mem::size_of::<SERVICE_STATUS_PROCESS>()];
         let mut needed = 0u32;
-        unsafe {
-            QueryServiceStatusEx(
-                svc.0,
-                SC_STATUS_PROCESS_INFO,
-                Some(&mut buf),
-                &mut needed,
-            )
-        }
-        .map_err(|e| formatear_error(&format!("Error al consultar estado de '{nombre}'"), &e))?;
+        unsafe { QueryServiceStatusEx(svc.0, SC_STATUS_PROCESS_INFO, Some(&mut buf), &mut needed) }
+            .map_err(|e| {
+                formatear_error(&format!("Error al consultar estado de '{nombre}'"), &e)
+            })?;
 
-        let status = unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const SERVICE_STATUS_PROCESS) };
+        let status =
+            unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const SERVICE_STATUS_PROCESS) };
         Ok(status.dwCurrentState.0)
     }
 
@@ -136,12 +132,7 @@ mod imp {
                 &mut needed2,
             )
         }
-        .map_err(|e| {
-            formatear_error(
-                &format!("Error al leer configuración de '{nombre}'"),
-                &e,
-            )
-        })?;
+        .map_err(|e| formatear_error(&format!("Error al leer configuración de '{nombre}'"), &e))?;
 
         let cfg = unsafe { &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW) };
         let display_name = if cfg.lpDisplayName.is_null() {
@@ -215,20 +206,17 @@ mod imp {
         let scm = abrir_scm()?;
         let mut salida = Vec::with_capacity(nombres.len());
         for &nombre in nombres {
-            let svc = match abrir_servicio(
-                &scm,
-                nombre,
-                SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG,
-            ) {
-                Ok(s) => s,
-                Err(e) if codigo_win32(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST) => continue,
-                Err(e) => {
-                    return Err(formatear_error(
-                        &format!("No se pudo abrir el servicio '{nombre}'"),
-                        &e,
-                    ));
-                }
-            };
+            let svc =
+                match abrir_servicio(&scm, nombre, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG) {
+                    Ok(s) => s,
+                    Err(e) if codigo_win32(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST) => continue,
+                    Err(e) => {
+                        return Err(formatear_error(
+                            &format!("No se pudo abrir el servicio '{nombre}'"),
+                            &e,
+                        ));
+                    }
+                };
             let estado_num = consultar_estado_num(&svc, nombre)?;
             let (display_name, tipo_inicio_num) = consultar_config(&svc, nombre)?;
             salida.push(InfoServicio {
@@ -327,8 +315,10 @@ mod imp {
         nombre: &str,
         deadline: Instant,
     ) -> Result<(), String> {
-        let svc = abrir_servicio(scm, nombre, SERVICE_START | SERVICE_QUERY_STATUS)
-            .map_err(|e| formatear_error(&format!("No se pudo abrir el servicio '{nombre}'"), &e))?;
+        let svc =
+            abrir_servicio(scm, nombre, SERVICE_START | SERVICE_QUERY_STATUS).map_err(|e| {
+                formatear_error(&format!("No se pudo abrir el servicio '{nombre}'"), &e)
+            })?;
 
         if consultar_estado_num(&svc, nombre)? == SERVICE_RUNNING.0 {
             return Ok(());
@@ -469,7 +459,8 @@ mod pruebas {
             "debe devolver al menos un servicio real de Windows"
         );
         assert!(
-            res.iter().all(|s| s.nombre != "ServicioInexistente_DSTForge"),
+            res.iter()
+                .all(|s| s.nombre != "ServicioInexistente_DSTForge"),
             "el servicio inexistente debe omitirse"
         );
         for svc in &res {

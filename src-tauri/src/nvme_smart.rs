@@ -53,8 +53,8 @@
 //! datos inesperados) `leer_smart_nvme` devuelve None limpiamente: nunca entra
 //! en pánico, para que el llamador pueda conservar los datos de CIM.
 
-use crate::api_common::num_o_none;
 use crate::api_common;
+use crate::api_common::num_o_none;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -201,7 +201,11 @@ fn abrir_dispositivo(ruta: &str, acceso: u32) -> Option<ManejadorDispositivo> {
 /// El mismo buffer sirve de entrada y de salida (METHOD_BUFFERED): el
 /// controlador escribe el descriptor (STORAGE_PROTOCOL_DATA_DESCRIPTOR) y la
 /// página de log en él.
-fn intentar_consulta(manejador: &ManejadorDispositivo, propiedad: u32, sub_valor: u32) -> Option<[u8; TAM_LOG_PAGINA]> {
+fn intentar_consulta(
+    manejador: &ManejadorDispositivo,
+    propiedad: u32,
+    sub_valor: u32,
+) -> Option<[u8; TAM_LOG_PAGINA]> {
     use windows::Win32::System::IO::DeviceIoControl;
 
     let mut buffer = BufferConsulta {
@@ -402,7 +406,9 @@ fn letras_normalizadas(valor: Option<&Value>) -> Vec<String> {
             _ => continue,
         };
         let s = s.trim().to_uppercase();
-        let Some(first) = s.chars().next() else { continue };
+        let Some(first) = s.chars().next() else {
+            continue;
+        };
         if first.is_ascii_alphabetic() {
             letras.insert(format!("{first}:"));
         }
@@ -419,7 +425,12 @@ fn normalizar_discos(crudos: &[Value]) -> Vec<Value> {
     let mut discos = Vec::new();
     for d in crudos {
         let tipo_crudo = d.get("TYPE").and_then(Value::as_str).unwrap_or("");
-        let bus = d.get("BUS").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let bus = d
+            .get("BUS")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let mut tipo = tipo_crudo.trim().to_string();
         if format!("{tipo} {bus}").to_lowercase().contains("nvme") {
             tipo = "NVMe".to_string();
@@ -537,14 +548,13 @@ fn fusionar_smart_nvme(disco: &mut Value, smart: Option<&Value>) {
     let nvme_trajo = trae_alguna(smart, &NVME_SMART_CLAVES);
     if let Some(smart) = smart {
         for clave in NVME_SMART_CLAVES {
-            let Some(valor) = smart.get(clave) else { continue };
+            let Some(valor) = smart.get(clave) else {
+                continue;
+            };
             if valor.is_null() {
                 continue;
             }
-            let entrada_vacia = disco_obj
-                .get(clave)
-                .map(|v| v.is_null())
-                .unwrap_or(true);
+            let entrada_vacia = disco_obj.get(clave).map(|v| v.is_null()).unwrap_or(true);
             if entrada_vacia {
                 disco_obj.insert(clave.to_string(), valor.clone());
             }
@@ -694,14 +704,14 @@ mod pruebas {
     fn pagina_de_prueba() -> Vec<u8> {
         let mut p = vec![0u8; 512];
         p[0] = 0x11; // critical_warning: bitmask de alerta
-        // Temperatura 35 °C -> 308 K = 0x0134 LE.
+                     // Temperatura 35 °C -> 308 K = 0x0134 LE.
         p[1] = 0x34;
         p[2] = 0x01;
         p[3] = 90; // available_spare
         p[4] = 10; // available_spare_threshold
         p[5] = 42; // percentage_used
-        // Data Units Read = 1 000 000 (u128 LE en 32..48): 1e6 * 512000 / 1e12
-        // = 0.512 TB -> 0.51.
+                   // Data Units Read = 1 000 000 (u128 LE en 32..48): 1e6 * 512000 / 1e12
+                   // = 0.512 TB -> 0.51.
         p[32..40].copy_from_slice(&1_000_000u64.to_le_bytes());
         // Data Units Written = 2 500 000 -> 1.28 TB.
         p[48..56].copy_from_slice(&2_500_000u64.to_le_bytes());
@@ -840,7 +850,10 @@ mod pruebas {
 
     #[test]
     fn letras_normalizadas_acepta_cadena_o_lista() {
-        assert_eq!(letras_normalizadas(Some(&json!("c:"))), vec!["C:".to_string()]);
+        assert_eq!(
+            letras_normalizadas(Some(&json!("c:"))),
+            vec!["C:".to_string()]
+        );
         // «basura» empieza por letra: como en AAL se toma la primera letra
         // («B:»); los números y nulos se descartan (primera letra no
         // alfabética).

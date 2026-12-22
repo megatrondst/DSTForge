@@ -54,13 +54,13 @@ const NOMBRES_ULTIMATE: [&str; 2] = ["ultimate performance", "máximo rendimient
 
 /// Rutas del Registro usadas por los bloques de energía/arranque.
 const CLAVE_POWER: &str = "SYSTEM\\CurrentControlSet\\Control\\Power";
-const CLAVE_POWER_SESION: &str =
-    "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power";
+const CLAVE_POWER_SESION: &str = "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power";
 const RUTA_HIBERFIL: &str = "C:\\hiberfil.sys";
 
 /// Clave CLSID del menú contextual clásico de Windows 11 (hack conocido:
 /// crear InprocServer32 con valor por defecto «» devuelve el menú clásico).
-const CLSID_MENU_CONTEXTUAL: &str = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32";
+const CLSID_MENU_CONTEXTUAL: &str =
+    "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32";
 
 /// Longitud máxima aceptable de la descripción de un punto de restauración.
 const DESC_MAX: usize = 120;
@@ -71,7 +71,11 @@ const DESC_MAX: usize = 120;
 
 /// Lee un valor del Registro. Devuelve `(existia, tipo_nombre, valor)`.
 /// Nunca lanza: una clave o valor ausente devuelve `(false, None, None)`.
-fn reg_leer_valor(colmena: &str, subclave: &str, nombre: &str) -> (bool, Option<String>, Option<Value>) {
+fn reg_leer_valor(
+    colmena: &str,
+    subclave: &str,
+    nombre: &str,
+) -> (bool, Option<String>, Option<Value>) {
     crate::win_reg::leer_valor(colmena, subclave, nombre)
 }
 
@@ -145,14 +149,13 @@ fn re_parentesis() -> &'static Regex {
 /// minúsculas para que el frontend empareje `select.value` con `plan_activo`.
 fn parsear_powercfg_list(texto: &str) -> Vec<Value> {
     let mut planes = Vec::new();
+    let re_activo = Regex::new(r"\(\s*\*\s*\)").ok();
     for linea in texto.replace('\x00', "").lines() {
         let Some(m) = re_guid().find(linea) else {
             continue;
         };
         let guid = m.as_str().to_lowercase();
-        let activo = Regex::new(r"\(\s*\*\s*\)")
-            .map(|r| r.is_match(linea))
-            .unwrap_or(false)
+        let activo = re_activo.as_ref().is_some_and(|r| r.is_match(linea))
             || linea.trim_end().ends_with('*')
             || linea.trim_start().starts_with('*');
         // El nombre vive entre paréntesis: se descarta «(*)», «(Active)»,
@@ -162,7 +165,10 @@ fn parsear_powercfg_list(texto: &str) -> Vec<Value> {
         for caps in re_parentesis().captures_iter(linea) {
             let Some(g) = caps.get(1) else { continue };
             let g = g.as_str().trim();
-            if matches!(g.to_lowercase().as_str(), "*" | "active" | "activo" | "activa") {
+            if matches!(
+                g.to_lowercase().as_str(),
+                "*" | "active" | "activo" | "activa"
+            ) {
                 continue;
             }
             nombre = g.to_string();
@@ -178,11 +184,8 @@ fn parsear_powercfg_list(texto: &str) -> Vec<Value> {
 /// Devuelve {"ok": bool, "planes": [...], "plan_activo": guid|None,
 /// "ultimate_presente": bool, "error": str|None}.
 fn listar_planes_energia() -> Value {
-    let (rc, out, err) = red::ejecutar_proceso_publico(
-        "powercfg",
-        &["/list"],
-        Duration::from_secs(30),
-    );
+    let (rc, out, err) =
+        red::ejecutar_proceso_publico("powercfg", &["/list"], Duration::from_secs(30));
     let mut texto = out.clone();
     if texto.trim().is_empty() {
         texto = err.clone();
@@ -233,13 +236,14 @@ fn activar_plan_guid(guid: &str) -> (bool, String) {
         return (false, "GUID de plan de energía no válido".to_string());
     }
     let guid = guid.trim().to_string();
-    let (rc, out, err) = red::ejecutar_proceso_publico(
-        "powercfg",
-        &["/setactive", &guid],
-        Duration::from_secs(30),
-    );
+    let (rc, out, err) =
+        red::ejecutar_proceso_publico("powercfg", &["/setactive", &guid], Duration::from_secs(30));
     if rc != 0 {
-        let detalle = if !err.trim().is_empty() { err.clone() } else { out.clone() };
+        let detalle = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        };
         let detalle: String = detalle.trim().chars().take(300).collect();
         let detalle = if detalle.is_empty() {
             format!("powercfg devolvió el código {rc}")
@@ -279,7 +283,11 @@ fn desbloquear_maximo_rendimiento() -> (bool, String) {
         Duration::from_secs(30),
     );
     if rc != 0 {
-        let detalle = if !err.trim().is_empty() { err.clone() } else { out.clone() };
+        let detalle = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        };
         let detalle: String = detalle.trim().chars().take(300).collect();
         let detalle = if detalle.is_empty() {
             format!("powercfg devolvió el código {rc}")
@@ -342,21 +350,32 @@ fn cambiar_hibernacion(habilitar: bool) -> (bool, String) {
         Duration::from_secs(60),
     );
     if rc != 0 {
-        let detalle = if !err.trim().is_empty() { err.clone() } else { out.clone() };
+        let detalle = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        };
         let detalle: String = detalle.trim().chars().take(300).collect();
         let detalle = if detalle.is_empty() {
             format!("powercfg devolvió el código {rc}")
         } else {
             detalle
         };
-        return (false, format!("No se pudo cambiar la hibernación: {detalle}"));
+        return (
+            false,
+            format!("No se pudo cambiar la hibernación: {detalle}"),
+        );
     }
     let marca = api_common::marca_local();
     api_common::escribir_log(&[
         format!("=== Ajustes {marca} — Energía ==="),
         format!(
             "[{marca}] Hibernación {} (powercfg /h {})",
-            if habilitar { "HABILITADA" } else { "DESACTIVADA" },
+            if habilitar {
+                "HABILITADA"
+            } else {
+                "DESACTIVADA"
+            },
             if habilitar { "on" } else { "off" }
         ),
     ]);
@@ -406,7 +425,11 @@ fn cambiar_inicio_rapido(valor: i64) -> (bool, String) {
         format!("=== Ajustes {marca} — Arranque ==="),
         format!(
             "[{marca}] Inicio rápido {} (HiberbootEnabled={valor})",
-            if valor == 1 { "ACTIVADO" } else { "DESACTIVADO" }
+            if valor == 1 {
+                "ACTIVADO"
+            } else {
+                "DESACTIVADO"
+            }
         ),
     ]);
     if valor == 1 {
@@ -422,17 +445,14 @@ fn cambiar_inicio_rapido(valor: i64) -> (bool, String) {
 
 /// Sanea la descripción: recorta, quita comillas/comodines y limita largo.
 fn saneamiento_descripcion(desc: &str) -> String {
-    let s: String = desc
-        .trim()
-        .chars()
-        .filter(|ch| *ch >= ' ')
-        .collect();
-    let s = s.replace('"', "").replace('`', "").replace('&', " y ");
+    let s: String = desc.trim().chars().filter(|ch| *ch >= ' ').collect();
+    let s = s.replace(['"', '`'], "").replace('&', " y ");
     let s = s.trim().to_string();
     s.chars().take(DESC_MAX).collect()
 }
 
 /// Estado global de la creación asíncrona de puntos (lo sondea el frontend).
+#[derive(Default)]
 struct EstadoRestauracion {
     activo: bool,
     descripcion: String,
@@ -441,20 +461,6 @@ struct EstadoRestauracion {
     duracion_s: Option<f64>,
     ok: Option<bool>,
     mensaje: String,
-}
-
-impl Default for EstadoRestauracion {
-    fn default() -> Self {
-        Self {
-            activo: false,
-            descripcion: String::new(),
-            inicio: None,
-            fin: None,
-            duracion_s: None,
-            ok: None,
-            mensaje: String::new(),
-        }
-    }
 }
 
 static REST_ESTADO: OnceLock<Mutex<EstadoRestauracion>> = OnceLock::new();
@@ -508,7 +514,11 @@ if($r.Count){ ConvertTo-Json -InputObject $r -Depth 3 -Compress }\
             }
         }
     } else {
-        let detalle = if !err.trim().is_empty() { err.clone() } else { out.clone() };
+        let detalle = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        };
         let detalle: String = detalle.trim().chars().take(300).collect();
         error = Some(if detalle.is_empty() {
             "PowerShell no pudo consultar los puntos de restauración".to_string()
@@ -666,7 +676,11 @@ catch {{ Write-Error $_; exit 1 }};\
     let texto_error = {
         let t = out.replace("HECHO", "");
         let t = t.trim().to_string();
-        if t.is_empty() { err.trim().to_string() } else { t }
+        if t.is_empty() {
+            err.trim().to_string()
+        } else {
+            t
+        }
     };
     let marca = api_common::marca_local();
     if rc == 0 && texto_error.is_empty() {
@@ -676,7 +690,11 @@ catch {{ Write-Error $_; exit 1 }};\
             format!("=== Ajustes {marca} — Restauración ==="),
             format!(
                 "[{marca}] PUNTO CREADO | {}",
-                if descripcion.is_empty() { "(sin descripción)" } else { &descripcion }
+                if descripcion.is_empty() {
+                    "(sin descripción)"
+                } else {
+                    &descripcion
+                }
             ),
         ]);
         let duracion = sistema::redondear_1(sistema::ahora_epoch() - inicio);
@@ -700,7 +718,10 @@ catch {{ Write-Error $_; exit 1 }};\
         };
         api_common::escribir_log(&[
             format!("=== Ajustes {marca} — Restauración ==="),
-            format!("[{marca}] FALLO | Punto de restauración | {}", mensaje.chars().take(200).collect::<String>()),
+            format!(
+                "[{marca}] FALLO | Punto de restauración | {}",
+                mensaje.chars().take(200).collect::<String>()
+            ),
         ]);
         let duracion = sistema::redondear_1(sistema::ahora_epoch() - inicio);
         let mut g = rest_estado().lock().unwrap_or_else(|e| e.into_inner());
@@ -718,7 +739,8 @@ catch {{ Write-Error $_; exit 1 }};\
 fn descripcion_por_defecto() -> String {
     let marca = api_common::marca_local();
     let fecha = marca.get(..10).unwrap_or("");
-    let dd_mm_yyyy = match fecha.split_once('-')
+    let dd_mm_yyyy = match fecha
+        .split_once('-')
         .and_then(|(y, resto)| resto.split_once('-').map(|(m, d)| (y, m, d)))
     {
         Some((y, m, d)) => format!("{d}/{m}/{y}"),
@@ -1161,17 +1183,17 @@ fn estado_tweaks() -> Vec<Value> {
                 .iter()
                 .map(|o| o.get("activado").and_then(Value::as_bool))
                 .collect();
-            let estado = if activados.iter().any(|a| *a == Some(true)) {
+            let estado = if activados.contains(&Some(true)) {
                 "activado"
-            } else if activados.iter().any(|a| *a == Some(false)) {
+            } else if activados.contains(&Some(false)) {
                 "desactivado"
             } else {
                 "sin_cambio"
             };
             let respaldado = respaldo.get(ajuste.id).is_some()
-                || IDS_ALIAS_VIEJO.iter().any(|(viejo, nuevo)| {
-                    *nuevo == ajuste.id && respaldo.get(*viejo).is_some()
-                });
+                || IDS_ALIAS_VIEJO
+                    .iter()
+                    .any(|(viejo, nuevo)| *nuevo == ajuste.id && respaldo.get(*viejo).is_some());
             json!({
                 "id": ajuste.id,
                 "titulo": ajuste.titulo,
@@ -1180,7 +1202,7 @@ fn estado_tweaks() -> Vec<Value> {
                 "requiere_admin": ajuste.requiere_admin,
                 "requiere_reinicio": ajuste.requiere_reinicio,
                 "estado": estado,
-                "activado": activados.iter().any(|a| *a == Some(true)),
+                "activado": activados.contains(&Some(true)),
                 "respaldado": respaldado,
                 "valor_actual": objetivos_est
                     .first()
@@ -1275,7 +1297,7 @@ fn toggle_tweak(id_ajuste: &str, activar: bool) -> (bool, String) {
 /// `(ok, mensaje)`.
 pub(crate) fn restaurar_todo() -> (bool, String) {
     let respaldo = leer_respaldo_tweaks();
-    if !respaldo.is_object() || respaldo.as_object().map_or(true, |o| o.is_empty()) {
+    if !respaldo.is_object() || respaldo.as_object().is_none_or(|o| o.is_empty()) {
         return (true, "No hay ajustes respaldados que restaurar".to_string());
     }
     let Some(obj) = respaldo.as_object() else {
@@ -1466,12 +1488,14 @@ fn bloatware_app(id: &str) -> Option<&'static BloatwareApp> {
 fn catalogo_bloatware_json() -> Value {
     let mut apps: Vec<Value> = BLOATWARE_APPX
         .iter()
-        .map(|a| json!({
-            "id": a.id,
-            "nombre": a.nombre,
-            "icono": a.icono,
-            "store_id": a.store_id,
-        }))
+        .map(|a| {
+            json!({
+                "id": a.id,
+                "nombre": a.nombre,
+                "icono": a.icono,
+                "store_id": a.store_id,
+            })
+        })
         .collect();
     apps.sort_by(|x, y| {
         crate::actualizaciones::orden_natural_nombres(
@@ -1516,7 +1540,11 @@ if($p){{$r+=[pscustomobject]@{{Id=$n;Version=[string]$p.Version}}}};\
 fn listar_bloatware_appx() -> Value {
     let (rc, out, err) = sistema::ps_script(&script_listar_bloatware(), TIMEOUT_BLOATWARE);
     if rc != 0 {
-        let detalle = if !err.trim().is_empty() { err.clone() } else { out.clone() };
+        let detalle = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        };
         let detalle: String = detalle.trim().chars().take(300).collect();
         let mensaje = if detalle.is_empty() {
             format!("Get-AppxPackage devolvió el código {rc}")
@@ -1586,11 +1614,15 @@ if($?){{'OK'}}else{{'FALLO'}}"
     );
     let (rc, out, err) = sistema::ps_script(&script, TIMEOUT_BLOATWARE);
     if rc != 0 {
-        let detalle: String = if !err.trim().is_empty() { err.clone() } else { out.clone() }
-            .trim()
-            .chars()
-            .take(300)
-            .collect();
+        let detalle: String = if !err.trim().is_empty() {
+            err.clone()
+        } else {
+            out.clone()
+        }
+        .trim()
+        .chars()
+        .take(300)
+        .collect();
         api_common::escribir_log(&[
             format!("=== Ajustes {marca} — Bloatware ==="),
             format!("[{marca}] FALLO | quitar {app_id} | rc={rc} {detalle}"),
@@ -1604,7 +1636,10 @@ if($?){{'OK'}}else{{'FALLO'}}"
     }
     let texto = out.trim().to_string();
     if texto.contains("NO_INSTALADA") {
-        return (true, format!("{app_id} no estaba instalada: nada que quitar."));
+        return (
+            true,
+            format!("{app_id} no estaba instalada: nada que quitar."),
+        );
     }
     if texto.contains("FALLO") {
         api_common::escribir_log(&[
@@ -1705,7 +1740,10 @@ fn reinstalar_bloatware_appx(app_id: &str) -> (bool, String, Option<String>) {
         ]);
         return (
             true,
-            format!("Aplicación «{}» reinstalada con Add-AppxPackage.", app.nombre),
+            format!(
+                "Aplicación «{}» reinstalada con Add-AppxPackage.",
+                app.nombre
+            ),
             None,
         );
     }
@@ -1783,7 +1821,11 @@ pub async fn api_energia_plan(
         .to_string();
     if !api_common::es_guid(&guid) {
         // v2.2 lote 7: código estructurado (`be_plan_guid_invalido`).
-        return api_common::json_error_codigo(400, "plan_guid_invalido", "GUID de plan de energía no válido");
+        return api_common::json_error_codigo(
+            400,
+            "plan_guid_invalido",
+            "GUID de plan de energía no válido",
+        );
     }
     match api_common::bloqueante(move || activar_plan_guid(&guid)).await {
         Ok((ok, mensaje)) => api_common::json_resp_codigo(
@@ -1865,14 +1907,15 @@ pub async fn api_energia_inicio_rapido(
     }
     let valor = api_common::cuerpo_json(&body);
     let Some(v) = valor.get("valor").and_then(Value::as_i64) else {
-        return api_common::json_error(
-            400,
-            "Falta o no es válido el campo «valor» (0/1)",
-        );
+        return api_common::json_error(400, "Falta o no es válido el campo «valor» (0/1)");
     };
     if v != 0 && v != 1 {
         // v2.2 lote 7: código estructurado (`be_valor_binario_invalido`).
-        return api_common::json_error_codigo(400, "valor_binario_invalido", "El valor debe ser 0 o 1");
+        return api_common::json_error_codigo(
+            400,
+            "valor_binario_invalido",
+            "El valor debe ser 0 o 1",
+        );
     }
     match api_common::bloqueante(move || cambiar_inicio_rapido(v)).await {
         Ok((ok, mensaje)) => api_common::json_resp_codigo(
@@ -2097,12 +2140,30 @@ const PERFILES: &[Perfil] = &[
         nombre_i18n: "perfil_gaming",
         descripcion_i18n: "perfil_gaming_desc",
         cambios: &[
-            CambioPerfil { id: "modo_juego", activar: true },
-            CambioPerfil { id: "hags", activar: true },
-            CambioPerfil { id: "reducir_efectos_visuales", activar: true },
-            CambioPerfil { id: "sugerencias_inicio", activar: true },
-            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
-            CambioPerfil { id: "busqueda_web", activar: true },
+            CambioPerfil {
+                id: "modo_juego",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "hags",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "reducir_efectos_visuales",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sugerencias_inicio",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sin_publicidad_inicio",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "busqueda_web",
+                activar: true,
+            },
         ],
     },
     Perfil {
@@ -2110,13 +2171,34 @@ const PERFILES: &[Perfil] = &[
         nombre_i18n: "perfil_privacidad",
         descripcion_i18n: "perfil_privacidad_desc",
         cambios: &[
-            CambioPerfil { id: "telemetria_basica", activar: true },
-            CambioPerfil { id: "busqueda_web", activar: true },
-            CambioPerfil { id: "sugerencias_inicio", activar: true },
-            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
-            CambioPerfil { id: "sin_historial_actividad", activar: true },
-            CambioPerfil { id: "desactivar_copilot", activar: true },
-            CambioPerfil { id: "desactivar_recall", activar: true },
+            CambioPerfil {
+                id: "telemetria_basica",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "busqueda_web",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sugerencias_inicio",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sin_publicidad_inicio",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sin_historial_actividad",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "desactivar_copilot",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "desactivar_recall",
+                activar: true,
+            },
         ],
     },
     // Perfil suave: 100% HKCU (sin admin), sin tocar HAGS, efectos visuales
@@ -2126,10 +2208,22 @@ const PERFILES: &[Perfil] = &[
         nombre_i18n: "perfil_equilibrado",
         descripcion_i18n: "perfil_equilibrado_desc",
         cambios: &[
-            CambioPerfil { id: "modo_juego", activar: true },
-            CambioPerfil { id: "busqueda_web", activar: true },
-            CambioPerfil { id: "sugerencias_inicio", activar: true },
-            CambioPerfil { id: "sin_publicidad_inicio", activar: true },
+            CambioPerfil {
+                id: "modo_juego",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "busqueda_web",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sugerencias_inicio",
+                activar: true,
+            },
+            CambioPerfil {
+                id: "sin_publicidad_inicio",
+                activar: true,
+            },
         ],
     },
 ];
@@ -2140,7 +2234,10 @@ pub async fn api_ajustes_perfiles() -> Response {
     let estado = match api_common::bloqueante(estado_tweaks).await {
         Ok(v) => v,
         Err(e) => {
-            return api_common::json_error(500, &format!("No se pudo leer el estado de los ajustes: {e}"));
+            return api_common::json_error(
+                500,
+                &format!("No se pudo leer el estado de los ajustes: {e}"),
+            );
         }
     };
     let admin = config::es_admin();
@@ -2221,35 +2318,34 @@ pub async fn api_ajustes_perfiles_aplicar(
         );
     };
     let admin = config::es_admin();
-    let cambios: Vec<(&str, bool)> = perfil
-        .cambios
-        .iter()
-        .map(|c| (c.id, c.activar))
-        .collect();
-    let (aplicados, omitidos_admin, errores) =
-        match api_common::bloqueante(move || {
-            let mut aplicados = 0usize;
-            let mut omitidos: Vec<String> = Vec::new();
-            let mut errs: Vec<String> = Vec::new();
-            for (id, activar) in cambios {
-                if tweak_requiere_admin(id) && !admin {
-                    omitidos.push(id.to_string());
-                    continue;
-                }
-                let (ok, mensaje) = toggle_tweak(id, activar);
-                if ok {
-                    aplicados += 1;
-                } else {
-                    errs.push(format!("{id}: {mensaje}"));
-                }
+    let cambios: Vec<(&str, bool)> = perfil.cambios.iter().map(|c| (c.id, c.activar)).collect();
+    let (aplicados, omitidos_admin, errores) = match api_common::bloqueante(move || {
+        let mut aplicados = 0usize;
+        let mut omitidos: Vec<String> = Vec::new();
+        let mut errs: Vec<String> = Vec::new();
+        for (id, activar) in cambios {
+            if tweak_requiere_admin(id) && !admin {
+                omitidos.push(id.to_string());
+                continue;
             }
-            (aplicados, omitidos, errs)
-        })
-        .await
-        {
-            Ok(r) => r,
-            Err(e) => (0, Vec::new(), vec![format!("No se pudo aplicar el perfil: {e}")]),
-        };
+            let (ok, mensaje) = toggle_tweak(id, activar);
+            if ok {
+                aplicados += 1;
+            } else {
+                errs.push(format!("{id}: {mensaje}"));
+            }
+        }
+        (aplicados, omitidos, errs)
+    })
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => (
+            0,
+            Vec::new(),
+            vec![format!("No se pudo aplicar el perfil: {e}")],
+        ),
+    };
     let mut mensaje = format!("Perfil «{perfil_id}» aplicado ({aplicados} ajustes).");
     if !omitidos_admin.is_empty() {
         mensaje.push_str(&format!(
@@ -2265,7 +2361,11 @@ pub async fn api_ajustes_perfiles_aplicar(
         format!("=== Ajustes {marca} — Perfiles ==="),
         format!(
             "[{marca}] {} | {} | aplicados={aplicados} omitidos_admin={}",
-            if errores.is_empty() { "PERFIL" } else { "PERFIL_CON_ERRORES" },
+            if errores.is_empty() {
+                "PERFIL"
+            } else {
+                "PERFIL_CON_ERRORES"
+            },
             perfil_id,
             omitidos_admin.len()
         ),
@@ -2376,7 +2476,9 @@ fn validar_config_import(valor: &Value) -> Result<PlanImport, String> {
     let mut tweaks = Vec::new();
     if aplicar_tw {
         if let Some(vt) = obj.get("tweaks") {
-            let mapa = vt.as_object().ok_or("«tweaks» debe ser un objeto {id: bool}")?;
+            let mapa = vt
+                .as_object()
+                .ok_or("«tweaks» debe ser un objeto {id: bool}")?;
             for (id, v) in mapa {
                 if !TWEAKS.iter().any(|t| t.id == id.as_str()) {
                     let cortado: String = id.chars().take(80).collect();
@@ -2415,7 +2517,10 @@ pub async fn api_config_exportar() -> Response {
     let estado = match api_common::bloqueante(estado_tweaks).await {
         Ok(v) => v,
         Err(e) => {
-            return api_common::json_error(500, &format!("No se pudo leer el estado de los ajustes: {e}"));
+            return api_common::json_error(
+                500,
+                &format!("No se pudo leer el estado de los ajustes: {e}"),
+            );
         }
     };
     // Historial: solo lectura del archivo crudo (null si ausente/corrupto).
@@ -2455,7 +2560,11 @@ pub async fn api_config_importar(
         Ok(v) => v,
         // v2.2 lote 7: código estructurado (`be_json_invalido`).
         Err(_) => {
-            return api_common::json_error_codigo(400, "json_invalido", "El cuerpo debe ser un JSON válido")
+            return api_common::json_error_codigo(
+                400,
+                "json_invalido",
+                "El cuerpo debe ser un JSON válido",
+            )
         }
     };
     let plan = match validar_config_import(&valor) {
@@ -2500,7 +2609,11 @@ pub async fn api_config_importar(
         .await
         {
             Ok(r) => r,
-            Err(e) => (0, Vec::new(), vec![format!("No se pudieron aplicar los tweaks: {e}")]),
+            Err(e) => (
+                0,
+                Vec::new(),
+                vec![format!("No se pudieron aplicar los tweaks: {e}")],
+            ),
         };
 
     let historial_importado = match plan.historial {
@@ -2646,21 +2759,20 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
     #[test]
     fn powercfg_en_asterisco_fuera_parentesis() {
         // EN real: «(Ultimate Performance) *» con el asterisco AL FINAL.
-        let texto = "Power Scheme GUID: 6010a62b-1245-4f11-9c2f-2a1f7f5f5d3f  (Ultimate Performance) *\n";
+        let texto =
+            "Power Scheme GUID: 6010a62b-1245-4f11-9c2f-2a1f7f5f5d3f  (Ultimate Performance) *\n";
         let planes = parsear_powercfg_list(texto);
         assert_eq!(planes.len(), 1);
         assert_eq!(planes[0]["nombre"], "Ultimate Performance");
         assert_eq!(planes[0]["activo"], true);
         // GUID normalizado a minúsculas.
-        assert_eq!(
-            planes[0]["guid"],
-            "6010a62b-1245-4f11-9c2f-2a1f7f5f5d3f"
-        );
+        assert_eq!(planes[0]["guid"], "6010a62b-1245-4f11-9c2f-2a1f7f5f5d3f");
     }
 
     #[test]
     fn powercfg_formato_clastico_asterisco_inicial() {
-        let texto = "* Esquema de energía GUID: 381b4222-f694-41f0-9685-ff5bb260df2e (Equilibrado)\n";
+        let texto =
+            "* Esquema de energía GUID: 381b4222-f694-41f0-9685-ff5bb260df2e (Equilibrado)\n";
         let planes = parsear_powercfg_list(texto);
         assert_eq!(planes.len(), 1);
         assert_eq!(planes[0]["activo"], true);
@@ -2678,7 +2790,8 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
 
     #[test]
     fn powercfg_guid_mayusculas_se_normaliza() {
-        let texto = "Esquema de energía GUID: 381B4222-F694-41F0-9685-FF5BB260DF2E  (Equilibrado)\n";
+        let texto =
+            "Esquema de energía GUID: 381B4222-F694-41F0-9685-FF5BB260DF2E  (Equilibrado)\n";
         let planes = parsear_powercfg_list(texto);
         assert_eq!(planes[0]["guid"], "381b4222-f694-41f0-9685-ff5bb260df2e");
     }
@@ -2694,11 +2807,17 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
     #[test]
     fn guid_estricto_acepta_y_rechaza() {
         assert!(api_common::es_guid("e9a42b02-d5df-448d-aa00-03f14749eb61"));
-        assert!(api_common::es_guid(" 381b4222-f694-41f0-9685-ff5bb260df2e "));
+        assert!(api_common::es_guid(
+            " 381b4222-f694-41f0-9685-ff5bb260df2e "
+        ));
         // Parcial, con texto sobrante (inyección) o caracteres inválidos.
         assert!(!api_common::es_guid("381b4222-f694-41f0-9685"));
-        assert!(!api_common::es_guid("381b4222-f694-41f0-9685-ff5bb260df2e & calc"));
-        assert!(!api_common::es_guid("381b4222-f694-41f0-9685-ff5bb260df2ex"));
+        assert!(!api_common::es_guid(
+            "381b4222-f694-41f0-9685-ff5bb260df2e & calc"
+        ));
+        assert!(!api_common::es_guid(
+            "381b4222-f694-41f0-9685-ff5bb260df2ex"
+        ));
         assert!(!api_common::es_guid(""));
         assert!(!api_common::es_guid("zzzzb422-f694-41f0-9685-ff5bb260df2e"));
     }
@@ -2731,9 +2850,18 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         // DD/MM/YYYY estricto: 2 dígitos / 2 dígitos / 4 dígitos.
         let partes: Vec<&str> = fecha.split('/').collect();
         assert_eq!(partes.len(), 3, "fecha DD/MM/YYYY: {fecha}");
-        assert!(partes[0].len() == 2 && partes[0].chars().all(|c| c.is_ascii_digit()), "DD");
-        assert!(partes[1].len() == 2 && partes[1].chars().all(|c| c.is_ascii_digit()), "MM");
-        assert!(partes[2].len() == 4 && partes[2].chars().all(|c| c.is_ascii_digit()), "YYYY");
+        assert!(
+            partes[0].len() == 2 && partes[0].chars().all(|c| c.is_ascii_digit()),
+            "DD"
+        );
+        assert!(
+            partes[1].len() == 2 && partes[1].chars().all(|c| c.is_ascii_digit()),
+            "MM"
+        );
+        assert!(
+            partes[2].len() == 4 && partes[2].chars().all(|c| c.is_ascii_digit()),
+            "YYYY"
+        );
     }
 
     // -- vssadmin ------------------------------------------------------------
@@ -2765,7 +2893,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
     fn vss_a_bytes_unidad_obligatoria() {
         // Sin unidad reconocible: None (los GUID/porcentajes no se interpretan).
         assert_eq!(vss_a_bytes("5350", "porcentaje"), None);
-        assert_eq!(vss_a_bytes("5.35", "gb"), Some((5.35_f64 * 1024.0_f64.powi(3)).round() as i64));
+        assert_eq!(
+            vss_a_bytes("5.35", "gb"),
+            Some((5.35_f64 * 1024.0_f64.powi(3)).round() as i64)
+        );
     }
 
     #[test]
@@ -2779,7 +2910,9 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         assert_eq!(&cap[1], "4 724 463 835");
         assert_eq!(&cap[2], "bytes");
         // Porcentajes y GUIDs de volumen NO producen coincidencia.
-        assert!(re_vss_cantidad().captures("Volumen: \\\\?\\Volume{abc-def}").is_none());
+        assert!(re_vss_cantidad()
+            .captures("Volumen: \\\\?\\Volume{abc-def}")
+            .is_none());
     }
 
     // -- interpretación de errores de Checkpoint-Computer --------------------
@@ -2797,9 +2930,13 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
     #[test]
     fn checkpoint_error_proteccion_desactivada() {
         let m = interpretar_error_checkpoint("System protection is disabled for this drive");
-        assert!(m.map(|s| s.contains("Protección del sistema")).unwrap_or(false));
+        assert!(m
+            .map(|s| s.contains("Protección del sistema"))
+            .unwrap_or(false));
         let m = interpretar_error_checkpoint("La Protección del sistema está desactivada");
-        assert!(m.map(|s| s.contains("Protección del sistema")).unwrap_or(false));
+        assert!(m
+            .map(|s| s.contains("Protección del sistema"))
+            .unwrap_or(false));
     }
 
     #[test]
@@ -2835,13 +2972,12 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         let estado: Vec<Value> = TWEAKS
             .iter()
             .enumerate()
-            .map(|(i, t)| {
-                json!({"id": t.id, "activado": i % 2 == 0})
-            })
+            .map(|(i, t)| json!({"id": t.id, "activado": i % 2 == 0}))
             .collect();
         let prefs = serde_json::to_value(crate::ui_prefs::UiPrefs::default()).unwrap();
         let historial = json!([{"letra": "C", "fecha": "x"}]);
-        let export = construir_config_export(&prefs, &estado, Some(&historial), "2026-12-20 12:00:00");
+        let export =
+            construir_config_export(&prefs, &estado, Some(&historial), "2026-12-20 12:00:00");
         assert_eq!(export["schema_version"], CONFIG_SCHEMA_VERSION);
         assert_eq!(export["app"], "dstforge");
         assert_eq!(export["exportado_en"], "2026-12-20 12:00:00");
@@ -2849,7 +2985,11 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         let mapa = export["tweaks"].as_object().expect("tweaks es objeto");
         assert_eq!(mapa.len(), TWEAKS.len());
         for t in TWEAKS {
-            assert!(mapa.get(t.id).is_some(), "falta el id {} en el export", t.id);
+            assert!(
+                mapa.get(t.id).is_some(),
+                "falta el id {} en el export",
+                t.id
+            );
         }
         // hags (índice 5, impar → false); modo_juego (índice 4, par → true);
         // busqueda_web (índice 1, impar → false).
@@ -2862,7 +3002,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         let plan = validar_config_import(&export).expect("el export es un import válido");
         assert!(plan.ui_prefs.is_some());
         assert_eq!(plan.tweaks.len(), TWEAKS.len());
-        assert!(plan.historial.is_none(), "historial NO se importa por defecto");
+        assert!(
+            plan.historial.is_none(),
+            "historial NO se importa por defecto"
+        );
 
         // Con aplicar_historial=true explícito el historial sí entra.
         let mut obj = export.as_object().cloned().unwrap();
@@ -2882,15 +3025,30 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         assert!(validar_config_import(&json!([1, 2])).is_err());
         assert!(validar_config_import(&json!("hola")).is_err());
         // IDs desconocidos en tweaks → rechazo.
-        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"no_existe": true}})).is_err());
-        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"telemetria": true}})).is_err());
+        assert!(validar_config_import(
+            &json!({"schema_version": 1, "tweaks": {"no_existe": true}})
+        )
+        .is_err());
+        assert!(validar_config_import(
+            &json!({"schema_version": 1, "tweaks": {"telemetria": true}})
+        )
+        .is_err());
         // Valores no booleanos en tweaks → rechazo.
-        assert!(validar_config_import(&json!({"schema_version": 1, "tweaks": {"hags": "si"}})).is_err());
+        assert!(
+            validar_config_import(&json!({"schema_version": 1, "tweaks": {"hags": "si"}})).is_err()
+        );
         // Flags no booleanos → rechazo.
-        assert!(validar_config_import(&json!({"schema_version": 1, "aplicar_tweaks": "si"})).is_err());
-        assert!(validar_config_import(&json!({"schema_version": 1, "aplicar_ui_prefs": 1})).is_err());
+        assert!(
+            validar_config_import(&json!({"schema_version": 1, "aplicar_tweaks": "si"})).is_err()
+        );
+        assert!(
+            validar_config_import(&json!({"schema_version": 1, "aplicar_ui_prefs": 1})).is_err()
+        );
         // ui_prefs inválidas (validador estricto reutilizado).
-        assert!(validar_config_import(&json!({"schema_version": 1, "ui_prefs": {"idioma": "fr"}})).is_err());
+        assert!(
+            validar_config_import(&json!({"schema_version": 1, "ui_prefs": {"idioma": "fr"}}))
+                .is_err()
+        );
         // Flags en false: la sección NO se valida ni se aplica (aunque sea
         // inválida en su contenido) — se omite sin error.
         let ok = validar_config_import(&json!({
@@ -2925,7 +3083,11 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         assert_eq!(ids.len(), antes, "ids de perfiles duplicados");
         // TODOS los cambios apuntan a ids reales del catálogo cerrado TWEAKS.
         for p in PERFILES {
-            assert!(p.cambios.len() >= 2, "el perfil {} debe tocar >=2 tweaks", p.id);
+            assert!(
+                p.cambios.len() >= 2,
+                "el perfil {} debe tocar >=2 tweaks",
+                p.id
+            );
             for c in p.cambios {
                 assert!(
                     TWEAKS.iter().any(|t| t.id == c.id),
@@ -2942,7 +3104,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
             assert_eq!(ids_p.len(), n, "tweaks duplicados en el perfil {}", p.id);
         }
         // «equilibrado» es el perfil suave: 100% sin admin.
-        let eq = PERFILES.iter().find(|p| p.id == "equilibrado").expect("equilibrado");
+        let eq = PERFILES
+            .iter()
+            .find(|p| p.id == "equilibrado")
+            .expect("equilibrado");
         assert!(
             eq.cambios.iter().all(|c| !tweak_requiere_admin(c.id)),
             "equilibrado no debe exigir admin"
@@ -2993,9 +3158,18 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
                 assert_eq!(sid.len(), 12, "store_id de {sid} con formato válido");
             }
         }
-        assert!(bloatware_app("Microsoft.BingNews").unwrap().store_id.is_none());
-        assert!(bloatware_app("Microsoft.Getstarted").unwrap().store_id.is_none());
-        assert!(bloatware_app("Microsoft.People").unwrap().store_id.is_none());
+        assert!(bloatware_app("Microsoft.BingNews")
+            .unwrap()
+            .store_id
+            .is_none());
+        assert!(bloatware_app("Microsoft.Getstarted")
+            .unwrap()
+            .store_id
+            .is_none());
+        assert!(bloatware_app("Microsoft.People")
+            .unwrap()
+            .store_id
+            .is_none());
         // El script de listado solo interpola ids del catálogo.
         let script = script_listar_bloatware();
         assert!(script.contains("Microsoft.Copilot"));
@@ -3054,10 +3228,17 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
             "desactivar_copilot",
             "desactivar_recall",
         ];
-        const HKLM_OBLIGATORIO: [&str; 3] = ["hags", "telemetria_basica", "sin_historial_actividad"];
+        const HKLM_OBLIGATORIO: [&str; 3] =
+            ["hags", "telemetria_basica", "sin_historial_actividad"];
         for id in HKCU_SOLOS {
-            assert!(!tweak_requiere_admin(id), "{id} (HKCU) no debe exigir admin");
-            let t = TWEAKS.iter().find(|t| t.id == id).expect("tweak en catálogo");
+            assert!(
+                !tweak_requiere_admin(id),
+                "{id} (HKCU) no debe exigir admin"
+            );
+            let t = TWEAKS
+                .iter()
+                .find(|t| t.id == id)
+                .expect("tweak en catálogo");
             assert!(
                 t.objetivos.iter().all(|o| o.colmena == "HKCU"),
                 "{id} debe ser solo-HKCU"
@@ -3074,7 +3255,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
 
     #[test]
     fn reg_wrappers_validacion_y_lectura_inexistente() {
-        assert!(!reg_existe_clave("HKCU", "Software\\DSTForge_Inexistente_Test_99999"));
+        assert!(!reg_existe_clave(
+            "HKCU",
+            "Software\\DSTForge_Inexistente_Test_99999"
+        ));
         assert_eq!(
             reg_leer_valor("HKCU", "Software\\DSTForge_Inexistente_Test_99999", "Nada"),
             (false, None, None)
@@ -3110,7 +3294,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
             eprintln!("DSTFORGE_TEST_REG_VIVO != 1: prueba en vivo de Registro omitida");
             return;
         }
-        let ajuste = TWEAKS.iter().find(|t| t.id == "busqueda_web").expect("tweak en catálogo");
+        let ajuste = TWEAKS
+            .iter()
+            .find(|t| t.id == "busqueda_web")
+            .expect("tweak en catálogo");
         let objetivo = &ajuste.objetivos[0];
         // Estado original EXACTO (lo que debe quedar tras restaurar).
         let antes = estado_objetivo(objetivo);
@@ -3148,7 +3335,10 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
         );
         // El respaldo conserva la entrada del tweak usado.
         let respaldo = leer_respaldo_tweaks();
-        assert!(respaldo.get("busqueda_web").is_some(), "respaldo de busqueda_web ausente");
+        assert!(
+            respaldo.get("busqueda_web").is_some(),
+            "respaldo de busqueda_web ausente"
+        );
         assert_eq!(
             respaldo["busqueda_web"]["entradas"][0], respaldo_antes,
             "la entrada respaldada no coincide con el estado original"
@@ -3164,9 +3354,18 @@ Esquema de energía GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Alto rendimient
                 "el log sigue registrando un FALLO de busqueda_web: {linea}"
             );
         }
-        assert!(log.contains("ACTIVADO | busqueda_web"), "falta ACTIVADO en el log");
-        assert!(log.contains("DESACTIVADO | busqueda_web"), "falta DESACTIVADO en el log");
-        assert!(log.contains("RESTAURADOS"), "falta la restauración en el log");
+        assert!(
+            log.contains("ACTIVADO | busqueda_web"),
+            "falta ACTIVADO en el log"
+        );
+        assert!(
+            log.contains("DESACTIVADO | busqueda_web"),
+            "falta DESACTIVADO en el log"
+        );
+        assert!(
+            log.contains("RESTAURADOS"),
+            "falta la restauración en el log"
+        );
     }
 
     /// Aplicación + desactivación REALES de `desactivar_copilot` (HKCU

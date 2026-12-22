@@ -68,13 +68,10 @@ fn estado_winsat() -> Value {
     let mut estado = guardado;
     let activo = estado["activo"].as_bool().unwrap_or(false);
     let transcurrida = if activo {
-        estado
-            .get("inicio")
-            .and_then(Value::as_f64)
-            .map(|inicio| {
-                let t = (ahora_epoch() - inicio).max(0.0);
-                (t * 10.0).round() / 10.0
-            })
+        estado.get("inicio").and_then(Value::as_f64).map(|inicio| {
+            let t = (ahora_epoch() - inicio).max(0.0);
+            (t * 10.0).round() / 10.0
+        })
     } else {
         estado.get("duracion_s").and_then(Value::as_f64)
     };
@@ -126,7 +123,11 @@ fn obtener_puntuacion_winsat() -> Value {
     };
     let datos = api_common::extraer_json_lista(out.trim());
     let mut lista = api_common::a_lista(datos.as_ref());
-    let registro = if lista.is_empty() { None } else { Some(lista.remove(0)) };
+    let registro = if lista.is_empty() {
+        None
+    } else {
+        Some(lista.remove(0))
+    };
     let Some(registro) = registro else {
         if rc != 0 {
             let mensaje = if err.trim().is_empty() {
@@ -176,18 +177,27 @@ fn obtener_puntuacion_winsat() -> Value {
     };
     let mut puntuacion = notas;
     if let Some(obj) = puntuacion.as_object_mut() {
-        obj.insert("general".to_string(), match general {
-            Some(g) => json!(g),
-            None => Value::Null,
-        });
-        obj.insert("promedio".to_string(), match promedio {
-            Some(p) => json!(p),
-            None => Value::Null,
-        });
-        obj.insert("tiempo".to_string(), match tiempo {
-            Some(t) => json!(t),
-            None => Value::Null,
-        });
+        obj.insert(
+            "general".to_string(),
+            match general {
+                Some(g) => json!(g),
+                None => Value::Null,
+            },
+        );
+        obj.insert(
+            "promedio".to_string(),
+            match promedio {
+                Some(p) => json!(p),
+                None => Value::Null,
+            },
+        );
+        obj.insert(
+            "tiempo".to_string(),
+            match tiempo {
+                Some(t) => json!(t),
+                None => Value::Null,
+            },
+        );
     }
     json!({ "ok": true, "disponible": disponible, "puntuacion": puntuacion, "error": null })
 }
@@ -227,9 +237,7 @@ static INICIO_TAREA: Mutex<Option<Instant>> = Mutex::new(None);
 fn hilo_winsat_formal() {
     // Marca el arranque de la tarea.
     {
-        let mut guardado = WINSAT_ESTADO
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guardado = WINSAT_ESTADO.lock().unwrap_or_else(|e| e.into_inner());
         *guardado = Some(json!({
             "activo": true,
             "inicio": ahora_epoch(),
@@ -246,11 +254,8 @@ fn hilo_winsat_formal() {
     // de 30 minutos cubre sistemas lentos (AAL: timeout=1800).
     // (v2.2 I10: sin `catch_unwind`; con `panic = "abort"` en release no hay
     // unwinding que capturar.)
-    let (rc, out, err) = crate::red::ejecutar_proceso_publico(
-        "winsat",
-        &["formal"],
-        Duration::from_secs(1800),
-    );
+    let (rc, out, err) =
+        crate::red::ejecutar_proceso_publico("winsat", &["formal"], Duration::from_secs(1800));
 
     let salida = limpiar_salida(&out);
     let error = limpiar_salida(&err);
@@ -259,9 +264,7 @@ fn hilo_winsat_formal() {
         .unwrap_or_else(|e| e.into_inner())
         .map(|i| i.elapsed().as_secs_f64())
         .unwrap_or(0.0);
-    let mut guardado = WINSAT_ESTADO
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut guardado = WINSAT_ESTADO.lock().unwrap_or_else(|e| e.into_inner());
     *guardado = Some(json!({
         "activo": false,
         "inicio": ahora_epoch() - duracion,
@@ -277,7 +280,9 @@ fn hilo_winsat_formal() {
 /// plano. CSRF ya validado por el llamador (`seguridad_post`); requiere
 /// administrador (403) y rechaza solapamientos (409).
 pub async fn api_winsat_ejecutar(
-    axum::extract::State(estado): axum::extract::State<std::sync::Arc<crate::server::EstadoServidor>>,
+    axum::extract::State(estado): axum::extract::State<
+        std::sync::Arc<crate::server::EstadoServidor>,
+    >,
     headers: axum::http::HeaderMap,
     _body: String,
 ) -> axum::response::Response {
@@ -296,9 +301,7 @@ pub async fn api_winsat_ejecutar(
     // Comprueba el solapamiento y marca el estado atómicamente (mismo patrón
     // que AAL: check + set bajo el mismo lock, sin ventana de carrera).
     {
-        let mut guardado = WINSAT_ESTADO
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guardado = WINSAT_ESTADO.lock().unwrap_or_else(|e| e.into_inner());
         let activo = guardado
             .as_ref()
             .and_then(|v| v.get("activo"))
@@ -327,9 +330,7 @@ pub async fn api_winsat_ejecutar(
     if resultado.is_err() {
         // El spawn falló: revertir el estado para no dejar la tarea «activa»
         // para siempre.
-        let mut guardado = WINSAT_ESTADO
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guardado = WINSAT_ESTADO.lock().unwrap_or_else(|e| e.into_inner());
         *guardado = Some(json!({
             "activo": false,
             "inicio": null,
@@ -389,7 +390,16 @@ mod pruebas {
     #[test]
     fn estado_inicial_tiene_todas_las_claves() {
         let estado = estado_inicial();
-        for clave in ["activo", "inicio", "fin", "duracion_s", "ok", "error", "salida", "transcurrida_s"] {
+        for clave in [
+            "activo",
+            "inicio",
+            "fin",
+            "duracion_s",
+            "ok",
+            "error",
+            "salida",
+            "transcurrida_s",
+        ] {
             assert!(estado.get(clave).is_some(), "falta la clave {clave}");
         }
         assert_eq!(estado["activo"], json!(false));
@@ -398,7 +408,16 @@ mod pruebas {
     #[test]
     fn puntuacion_vacia_todas_a_null() {
         let p = puntuacion_vacia();
-        for clave in ["general", "promedio", "cpu", "ram", "disco", "graficos", "juegos_3d", "tiempo"] {
+        for clave in [
+            "general",
+            "promedio",
+            "cpu",
+            "ram",
+            "disco",
+            "graficos",
+            "juegos_3d",
+            "tiempo",
+        ] {
             assert!(p[clave].is_null(), "{clave} debería ser null");
         }
     }

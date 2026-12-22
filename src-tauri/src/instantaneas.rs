@@ -317,7 +317,7 @@ mod pruebas {
     fn comparativa_automatica_usa_primera_contra_segunda() {
         let a = inst("vieja", 500, 8000, 80, 10);
         let b = inst("nueva", 700, 6000, 60, 9);
-        assert!(comparativa_automatica(&[a.clone()]).is_none());
+        assert!(comparativa_automatica(std::slice::from_ref(&a)).is_none());
         assert!(comparativa_automatica(&[]).is_none());
         // lista[0] = más reciente → despues = nueva, antes = vieja.
         let c = comparativa_automatica(&[b.clone(), a.clone()]).unwrap();
@@ -341,10 +341,7 @@ mod pruebas {
         assert!(cargar_desde(&ruta).is_empty());
 
         // Roundtrip guardar + lectura.
-        let original = vec![
-            inst("x1", 700, 6000, 60, 9),
-            inst("x2", 500, 8000, 80, 10),
-        ];
+        let original = vec![inst("x1", 700, 6000, 60, 9), inst("x2", 500, 8000, 80, 10)];
         guardar_en(&ruta, &original).expect("guardar_en debe escribir");
         let leidas = cargar_desde(&ruta);
         assert_eq!(leidas.len(), 2);

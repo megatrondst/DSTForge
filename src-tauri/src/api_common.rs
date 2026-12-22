@@ -317,9 +317,7 @@ pub(crate) fn extraer_json_lista(texto: &str) -> Option<Value> {
 pub(crate) fn a_lista(obj: Option<&Value>) -> Vec<Value> {
     match obj {
         None => Vec::new(),
-        Some(Value::Array(lista)) => {
-            lista.iter().filter(|v| v.is_object()).cloned().collect()
-        }
+        Some(Value::Array(lista)) => lista.iter().filter(|v| v.is_object()).cloned().collect(),
         Some(o @ Value::Object(_)) => vec![o.clone()],
         _ => Vec::new(),
     }
@@ -409,7 +407,7 @@ pub(crate) fn ruta_tmp_atomica(ruta: &std::path::Path) -> std::path::PathBuf {
     use std::sync::atomic::Ordering;
     let seq = SEQ_JSON.fetch_add(1, Ordering::Relaxed);
     let mut nombre = ruta.as_os_str().to_os_string();
-    let _ = nombre.push(format!(".{}.{seq}.tmp", std::process::id()));
+    nombre.push(format!(".{}.{seq}.tmp", std::process::id()));
     std::path::PathBuf::from(nombre)
 }
 
@@ -445,7 +443,8 @@ pub fn escribir_json_atomico(ruta: &std::path::Path, texto: &str) -> std::io::Re
 pub(crate) fn normaliza_puntos(ruta: &str) -> String {
     let ruta = ruta.trim().replace('/', "\\");
     let bytes = ruta.as_bytes();
-    let (prefijo, resto) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    let (prefijo, resto) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+    {
         (ruta[..2].to_string(), ruta[2..].to_string())
     } else if bytes.len() >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\' {
         ("\\".to_string(), ruta[2..].to_string())
@@ -505,7 +504,10 @@ pub fn json_resp_codigo(codigo: u16, valor: Value) -> axum::response::Response {
         .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
     (
         estado,
-        [(axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/json; charset=utf-8",
+        )],
         axum::Json(valor),
     )
         .into_response()
@@ -524,10 +526,7 @@ pub fn json_error_codigo(
     codigo: &str,
     mensaje: &str,
 ) -> axum::response::Response {
-    json_resp_codigo(
-        codigo_http,
-        json!({ "error": mensaje, "codigo": codigo }),
-    )
+    json_resp_codigo(codigo_http, json!({ "error": mensaje, "codigo": codigo }))
 }
 
 /// Respuesta de error JSON con código máquina-legible y PARÁMETROS de
@@ -598,7 +597,10 @@ pub fn parse_query(query: Option<&str>) -> std::collections::HashMap<String, Str
     let Some(query) = query else { return params };
     for parte in query.split('&') {
         if let Some((k, v)) = parte.split_once('=') {
-            params.insert(unquote_plus(k).trim().to_string(), unquote_plus(v).trim().to_string());
+            params.insert(
+                unquote_plus(k).trim().to_string(),
+                unquote_plus(v).trim().to_string(),
+            );
         }
     }
     params
@@ -661,7 +663,7 @@ pub fn copiar_portapapeles(texto: &str) -> bool {
         // backtick se expandían y el escaping de comillas no cubría todo): se
         // pasa por stdin con UTF-8 y PowerShell lo lee íntegro desde
         // [Console]::In, sin límite de comandos ni expansión de variables.
-        return respaldo_set_clipboard_stdin(texto);
+        respaldo_set_clipboard_stdin(texto)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -848,7 +850,7 @@ pub fn enviar_a_papelera(rutas: &[String]) -> (bool, usize) {
         const FOF_NOERRORUI: u32 = 0x0400;
 
         #[repr(C)]
-        struct SHFILEOPSTRUCTW {
+        struct ShFileOpStructW {
             hwnd_owner: *mut c_void,
             w_func: u32,
             p_from: *const u16,
@@ -861,7 +863,7 @@ pub fn enviar_a_papelera(rutas: &[String]) -> (bool, usize) {
 
         #[link(name = "shell32")]
         extern "system" {
-            fn SHFileOperationW(ops: *mut SHFILEOPSTRUCTW) -> i32;
+            fn SHFileOperationW(ops: *mut ShFileOpStructW) -> i32;
         }
 
         // pFrom: rutas unidas por \0 y terminadas en doble \0 (create_unicode_buffer
@@ -873,13 +875,16 @@ pub fn enviar_a_papelera(rutas: &[String]) -> (bool, usize) {
         }
         lista.push(0);
 
-        let mut ops = SHFILEOPSTRUCTW {
+        let mut ops = ShFileOpStructW {
             hwnd_owner: std::ptr::null_mut(),
             w_func: FO_DELETE,
             p_from: lista.as_ptr(),
             p_to: std::ptr::null(),
-            f_flags: FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO
-                | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI,
+            f_flags: FOF_SILENT
+                | FOF_NOCONFIRMATION
+                | FOF_ALLOWUNDO
+                | FOF_NOCONFIRMMKDIR
+                | FOF_NOERRORUI,
             f_any_operations_aborted: 0,
             h_name_mappings: std::ptr::null_mut(),
             lpsz_progress_title: std::ptr::null(),
@@ -1034,15 +1039,32 @@ fn desaccentuar(s: &str) -> String {
     let mut salida = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
-            'á' => salida.push('a'), 'é' => salida.push('e'), 'í' => salida.push('i'),
-            'ó' => salida.push('o'), 'ú' => salida.push('u'), 'ü' => salida.push('u'),
-            'ñ' => salida.push('n'), 'à' => salida.push('a'), 'è' => salida.push('e'),
-            'ì' => salida.push('i'), 'ò' => salida.push('o'), 'ù' => salida.push('u'),
-            'Á' => salida.push('a'), 'É' => salida.push('e'), 'Í' => salida.push('i'),
-            'Ó' => salida.push('o'), 'Ú' => salida.push('u'), 'Ü' => salida.push('u'),
-            'Ñ' => salida.push('n'), 'À' => salida.push('a'), 'È' => salida.push('e'),
-            'Ì' => salida.push('i'), 'Ò' => salida.push('o'), 'Ù' => salida.push('u'),
-            'ç' => salida.push('c'), 'Ç' => salida.push('c'),
+            'á' => salida.push('a'),
+            'é' => salida.push('e'),
+            'í' => salida.push('i'),
+            'ó' => salida.push('o'),
+            'ú' => salida.push('u'),
+            'ü' => salida.push('u'),
+            'ñ' => salida.push('n'),
+            'à' => salida.push('a'),
+            'è' => salida.push('e'),
+            'ì' => salida.push('i'),
+            'ò' => salida.push('o'),
+            'ù' => salida.push('u'),
+            'Á' => salida.push('a'),
+            'É' => salida.push('e'),
+            'Í' => salida.push('i'),
+            'Ó' => salida.push('o'),
+            'Ú' => salida.push('u'),
+            'Ü' => salida.push('u'),
+            'Ñ' => salida.push('n'),
+            'À' => salida.push('a'),
+            'È' => salida.push('e'),
+            'Ì' => salida.push('i'),
+            'Ò' => salida.push('o'),
+            'Ù' => salida.push('u'),
+            'ç' => salida.push('c'),
+            'Ç' => salida.push('c'),
             _ if c.is_ascii() => salida.push(c),
             _ => {} // no ASCII sin mapeo: se descarta (encode("ascii","ignore"))
         }
@@ -1103,12 +1125,12 @@ pub fn solicitar_elevacion_uac() -> i32 {
     {
         use std::os::windows::ffi::OsStrExt;
 
+        use windows::core::PCWSTR;
         use windows::Win32::System::Com::{
             CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
         };
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::PCWSTR;
 
         let Some(exe) = std::env::current_exe().ok() else {
             return -1; // sin exe actual no se puede relanzar
@@ -1196,9 +1218,7 @@ pub fn registrar_seguro(scan_id: String, items: Vec<Value>) {
 /// completado con cachés SEGURO.
 pub fn leer_seguro() -> Option<(String, Vec<Value>)> {
     let g = seguro().lock().unwrap_or_else(|e| e.into_inner());
-    g.scan_id
-        .as_ref()
-        .map(|id| (id.clone(), g.items.clone()))
+    g.scan_id.as_ref().map(|id| (id.clone(), g.items.clone()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,7 +1244,7 @@ pub fn fmt_bytes(n: f64) -> String {
 pub fn marca_local() -> String {
     #[repr(C)]
     #[derive(Default)]
-    struct SYSTEMTIME {
+    struct SystemTimeWin {
         year: u16,
         month: u16,
         day_of_week: u16,
@@ -1236,9 +1256,9 @@ pub fn marca_local() -> String {
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetLocalTime(lp: *mut SYSTEMTIME);
+        fn GetLocalTime(lp: *mut SystemTimeWin);
     }
-    let mut tiempo = SYSTEMTIME::default();
+    let mut tiempo = SystemTimeWin::default();
     unsafe {
         GetLocalTime(&mut tiempo);
     }
@@ -1351,7 +1371,7 @@ mod pruebas {
         assert_eq!(std::fs::read_to_string(&ruta).unwrap(), r#"{"v":2}"#);
 
         // Sin residuos .tmp y sin archivos extra: solo el destino.
-        let sobran: Vec<String> = std::fs::read_dir(&dir.join("sub"))
+        let sobran: Vec<String> = std::fs::read_dir(dir.join("sub"))
             .unwrap()
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().to_string())
@@ -1388,9 +1408,17 @@ mod pruebas {
 
         // Sobre el umbral: rota a la copia (el original desaparece).
         std::fs::write(&log, vec![b'a'; 200]).unwrap();
-        assert!(rotar_log_si_supera(&log, 100), "debe rotar al superar el umbral");
+        assert!(
+            rotar_log_si_supera(&log, 100),
+            "debe rotar al superar el umbral"
+        );
         assert!(!log.exists(), "el log activo queda para empezar de cero");
-        assert_eq!(std::fs::metadata(dir.join("dstforge_log.1.txt")).unwrap().len(), 200);
+        assert_eq!(
+            std::fs::metadata(dir.join("dstforge_log.1.txt"))
+                .unwrap()
+                .len(),
+            200
+        );
 
         // Con el log activo y la copia: máximo 2 archivos en disco.
         std::fs::write(&log, vec![b'b'; 200]).unwrap();
@@ -1408,7 +1436,9 @@ mod pruebas {
             .count();
         assert!(total <= 2, "en disco como máximo 2 archivos: {total}");
         assert_eq!(
-            std::fs::metadata(dir.join("dstforge_log.1.txt")).unwrap().len(),
+            std::fs::metadata(dir.join("dstforge_log.1.txt"))
+                .unwrap()
+                .len(),
             200,
             "la copia debe ser la segunda, no la primera"
         );
@@ -1451,7 +1481,10 @@ mod pruebas {
             "el traversal a C:\\Windows debe rechazarse aunque no exista"
         );
         // Ruta crítica directa y componentes `.` intercalados.
-        assert!(!ruta_papelera_permitida("C:\\Windows\\."), "C:\\Windows\\. debe rechazarse");
+        assert!(
+            !ruta_papelera_permitida("C:\\Windows\\."),
+            "C:\\Windows\\. debe rechazarse"
+        );
         assert!(
             !ruta_papelera_permitida("C:\\Program Files\\..\\ProgramData\\Microsoft"),
             "el traversal a ProgramData\\Microsoft debe rechazarse"
@@ -1469,7 +1502,10 @@ mod pruebas {
         );
         // La misma ruta con `.` intercalado se resuelve y sigue permitida.
         let con_puntos = format!("{}\\.\\borrar.txt", dir.to_string_lossy());
-        assert!(ruta_papelera_permitida(&con_puntos), "con \\ . intercalado debe permitirse");
+        assert!(
+            ruta_papelera_permitida(&con_puntos),
+            "con \\ . intercalado debe permitirse"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

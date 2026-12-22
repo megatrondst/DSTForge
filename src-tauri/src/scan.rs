@@ -67,8 +67,7 @@ const SECCIONES: [(&str, &[&str]); 8] = [
     (
         "Vídeos",
         &[
-            ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpeg", ".mpg",
-            ".ts",
+            ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpeg", ".mpg", ".ts",
         ],
     ),
     (
@@ -234,14 +233,14 @@ const FALSOS_POSITIVOS_APP: [&str; 13] = [
 /// Rutas y carpetas derivadas del entorno (equivalen a las constantes de
 /// módulo de `almacenamiento.py`, resueltas en Rust).
 struct Contexto {
-    windows_dir: String,       // "c:\windows" (minúsculas)
-    userprofile: String,       // "c:\users\<usuario>" (minúsculas)
-    dir_blobs_ollama: String,  // <userprofile>\.ollama\models\blobs
-    dir_modelos_lmstudio: String, // <userprofile>\.lmstudio\models
-    dir_lmstudio: String,      // <userprofile>\.lmstudio
-    dir_cache_lms: String,     // <userprofile>\.cache\lm-studio
-    dir_ollama: String,        // <userprofile>\.ollama
-    temp_dirs: Vec<String>,    // prefijos absolutos de temporales (minúsc.)
+    windows_dir: String,                        // "c:\windows" (minúsculas)
+    userprofile: String,                        // "c:\users\<usuario>" (minúsculas)
+    dir_blobs_ollama: String,                   // <userprofile>\.ollama\models\blobs
+    dir_modelos_lmstudio: String,               // <userprofile>\.lmstudio\models
+    dir_lmstudio: String,                       // <userprofile>\.lmstudio
+    dir_cache_lms: String,                      // <userprofile>\.cache\lm-studio
+    dir_ollama: String,                         // <userprofile>\.ollama
+    temp_dirs: Vec<String>,                     // prefijos absolutos de temporales (minúsc.)
     data_lookup: HashMap<String, &'static str>, // carpeta lower -> tipo
 }
 
@@ -338,8 +337,7 @@ impl Contexto {
         {
             return "Modelos IA";
         }
-        if ruta_lower.ends_with(r"\.lmstudio\models")
-            || ruta_lower.contains(r"\.lmstudio\models\")
+        if ruta_lower.ends_with(r"\.lmstudio\models") || ruta_lower.contains(r"\.lmstudio\models\")
         {
             return "Modelos IA";
         }
@@ -522,9 +520,7 @@ fn normpath(ruta: &str) -> String {
 fn nivel1_secundario(ruta: &str) -> Option<String> {
     let mut p = ruta.to_string();
     loop {
-        let Some(padre) = dirname(&p) else {
-            return None;
-        };
+        let padre = dirname(&p)?;
         if padre.is_empty() || padre == p {
             return None;
         }
@@ -622,7 +618,9 @@ fn fecha_local(iso: bool) -> String {
     if st.anio > 0 {
         return format!(
             "{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}",
-            st.anio, st.mes, st.dia,
+            st.anio,
+            st.mes,
+            st.dia,
             if iso { "T" } else { " " },
             st.hora,
             st.minuto,
@@ -808,7 +806,11 @@ impl Drop for GuardEscaneo<'_> {
         if !self.activo {
             return;
         }
-        let mut g = self.estado.interno.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self
+            .estado
+            .interno
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         g.running = false;
         if g.error.is_none() {
             g.error = Some("El escaneo se interrumpió o falló internamente".to_string());
@@ -958,7 +960,7 @@ fn guardar_historial_entrada(historial: &[Value], res: &Value) {
             "total": d.get("total").and_then(Value::as_u64).unwrap_or(0),
             "usado": d.get("usado").and_then(Value::as_u64).unwrap_or(0),
             "libre": d.get("libre").and_then(Value::as_u64).unwrap_or(0),
-        })).collect::<Vec<_>>()).unwrap_or_else(Vec::new),
+        })).collect::<Vec<_>>()).unwrap_or_default(),
         "categorias": res.get("datos").and_then(Value::as_object).map(|obj| obj.iter()
             .map(|(seccion, v)| (seccion.clone(), json!(v.get("bytes").and_then(Value::as_u64).unwrap_or(0))))
             .collect::<serde_json::Map<_, _>>()).unwrap_or_default(),
@@ -985,19 +987,13 @@ fn snapshot_ligera(res: &Value) -> Option<serde_json::Map<String, Value>> {
             // reiniciar la app. `historial_anterior` y `seguro_scan_id`
             // siguen excluidos: son de sesión y `POST /api/clean` exige
             // re-escaneo vigente.
-            !matches!(
-                clave.as_str(),
-                "historial_anterior" | "seguro_scan_id"
-            )
+            !matches!(clave.as_str(), "historial_anterior" | "seguro_scan_id")
         })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     // Normaliza retroactivamente las letras de unidad del snapshot (las
     // tarjetas de discos leen esta caché al arrancar).
-    if let Some(discos) = ligera
-        .get_mut("discos")
-        .and_then(Value::as_array_mut)
-    {
+    if let Some(discos) = ligera.get_mut("discos").and_then(Value::as_array_mut) {
         for d in discos.iter_mut() {
             if let Some(actual) = d.get("letra").and_then(Value::as_str) {
                 let normalizada = normalizar_unidad(actual);
@@ -1054,8 +1050,8 @@ struct Entrada {
     nombre: String, // nombre de archivo/carpeta original
     ruta: String,   // ruta completa original (caso tal cual)
     es_dir: bool,
-    tam: u64,    // bytes locales (0 si está deshidratado en la nube)
-    attrs: u32,  // atributos Win32
+    tam: u64,   // bytes locales (0 si está deshidratado en la nube)
+    attrs: u32, // atributos Win32
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,12 +1070,13 @@ struct Entrada {
 ///   - archivos deshidratados en la nube (`OFFLINE`/`RECALL_ON_DATA_ACCESS`):
 ///     contados con 0 bytes locales;
 ///   - la raíz explícita nunca se registra como entrada de sí misma.
+///
 /// Los patrones de búsqueda usan el prefijo `\\?\` (rutas largas >260 chars en
 /// WinSxS/SteamLibrary), pero `Recoleccion`, `subdirs` y los resultados JSON
 /// conservan SIEMPRE las rutas limpias estándar (`C:\...`).
 #[cfg(windows)]
 mod recolector_win32 {
-    use super::{EstadoEscaneo, Entrada};
+    use super::{Entrada, EstadoEscaneo};
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -1117,24 +1114,23 @@ mod recolector_win32 {
         // entrada ya venía verbatim.
         let mut unc = false;
         let mut resto = s.as_str();
-        if s.starts_with("\\\\?\\") {
+        if let Some(sin_prefijo) = s.strip_prefix("\\\\?\\") {
             // Ya verbatim (prefijo de 4 bytes `\\?\`): `\\?\C:\...` (unidad
             // local) o `\\?\UNC\...` (red).
-            if s[4..].starts_with("UNC\\") {
+            if let Some(sin_unc) = sin_prefijo.strip_prefix("UNC\\") {
                 unc = true;
-                resto = &s[8..]; // tras `\\?\UNC\`
+                resto = sin_unc; // tras `\\?\UNC\`
             } else {
-                resto = &s[4..]; // tras `\\?\`
+                resto = sin_prefijo; // tras `\\?\`
             }
-        } else if s.starts_with("\\\\") {
+        } else if let Some(sin_unc) = s.strip_prefix("\\\\") {
             // UNC: el doble backslash inicial se consume aquí.
             unc = true;
-            resto = &s[2..];
+            resto = sin_unc;
         }
-        let raiz_unidad =
-            resto.len() >= 2
-                && resto.as_bytes()[0].is_ascii_alphabetic()
-                && resto.as_bytes()[1] == b':';
+        let raiz_unidad = resto.len() >= 2
+            && resto.as_bytes()[0].is_ascii_alphabetic()
+            && resto.as_bytes()[1] == b':';
         let mut out = String::with_capacity(s.len() + 8);
         if unc {
             // `\\?\UNC\` con su barra final: sin ella, el nombre UNC se
@@ -1176,11 +1172,13 @@ mod recolector_win32 {
         String::from_utf16_lossy(&buf[..n])
     }
 
+    type HijoDir = (String, String, bool, u64, u32);
+
     /// Recorre un directorio y devuelve sus hijos válidos: (nombre, ruta
     /// limpia, carpeta?, tamaño, atributos). Un directorio ilegible (sin
     /// permisos, borrado entre medias) devuelve `None`: se omite en silencio,
     /// igual que `os.scandir` fallido en Python.
-    fn listar_hijos(ruta: &str) -> Option<Vec<(String, String, bool, u64, u32)>> {
+    fn listar_hijos(ruta: &str) -> Option<Vec<HijoDir>> {
         let patron = patron_busqueda(ruta);
         let wpatron: Vec<u16> = patron.encode_utf16().chain(std::iter::once(0)).collect();
         let mut data = WIN32_FIND_DATAW::default();
@@ -1231,8 +1229,7 @@ mod recolector_win32 {
                         }
                     } else {
                         // Tamaño y atributos DIRECTO del struct: cero syscalls extra.
-                        let tam =
-                            ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
+                        let tam = ((data.nFileSizeHigh as u64) << 32) | (data.nFileSizeLow as u64);
                         hijos.push((nombre, ruta_hijo, false, tam, attrs));
                     }
                 }
@@ -1240,10 +1237,9 @@ mod recolector_win32 {
             // SAFETY: `handle` sigue vivo mientras `_busqueda` y `data` son
             // válidos; `FindNextFileW` rellena `data` por completo para la
             // siguiente vuelta. Error => ERROR_NO_MORE_FILES o fin de búsqueda.
-            let Ok(sig) = (unsafe { FindNextFileW(handle, &mut data) }) else {
+            if unsafe { FindNextFileW(handle, &mut data) }.is_err() {
                 break;
-            };
-            let _ = sig;
+            }
         }
         Some(hijos)
     }
@@ -1287,9 +1283,7 @@ mod recolector_win32 {
                 });
             } else {
                 // Deshidratado en la nube: 0 bytes locales (nunca se abre).
-                let tam = if attrs
-                    & (super::ATTR_OFFLINE | super::ATTR_RECALL_ON_DATA_ACCESS)
-                    != 0
+                let tam = if attrs & (super::ATTR_OFFLINE | super::ATTR_RECALL_ON_DATA_ACCESS) != 0
                 {
                     0
                 } else {
@@ -1383,8 +1377,7 @@ mod recolector_win32 {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
                     for d in &dirs {
-                        g.entry(super::ruta_clave(d))
-                            .or_insert_with(|| d.clone());
+                        g.entry(super::ruta_clave(d)).or_insert_with(|| d.clone());
                     }
                 }
                 for d in dirs {
@@ -1407,20 +1400,19 @@ mod recolector_win32 {
         estado: &'a EstadoEscaneo,
     }
 
-    /// Fase 1 del escaneo en Windows: recolección paralela nativa. Devuelve
-    /// (entradas por clave de directorio, subdirs, rutas originales, errores,
-    /// total_archivos, total_bytes) — mismo contrato que el collector jwalk.
-    pub(super) fn recolectar_entradas(
-        raiz: &Path,
-        estado: &EstadoEscaneo,
-    ) -> (
+    pub(super) type ResultadoRecoleccion = (
         HashMap<String, Vec<Entrada>>,
         HashMap<String, Vec<String>>,
         HashMap<String, String>,
         u64,
         u64,
         u64,
-    ) {
+    );
+
+    /// Fase 1 del escaneo en Windows: recolección paralela nativa. Devuelve
+    /// (entradas por clave de directorio, subdirs, rutas originales, errores,
+    /// total_archivos, total_bytes) — mismo contrato que el collector jwalk.
+    pub(super) fn recolectar_entradas(raiz: &Path, estado: &EstadoEscaneo) -> ResultadoRecoleccion {
         let raiz_str = raiz.to_string_lossy().to_string();
         let clave_raiz = super::ruta_clave(&raiz_str);
         let ctx = ContextoRecoleccion {
@@ -1490,7 +1482,10 @@ use recolector_win32::recolectar_entradas;
 /// error de entrada); un `symlink_metadata` fallido sobre una entrada suma 1
 /// a `errores`, igual que el bucle original.
 #[cfg(not(windows))]
-fn recolectar_entradas(raiz: &Path, estado: &EstadoEscaneo) -> (
+fn recolectar_entradas(
+    raiz: &Path,
+    estado: &EstadoEscaneo,
+) -> (
     HashMap<String, Vec<Entrada>>,
     HashMap<String, Vec<String>>,
     HashMap<String, String>,
@@ -1574,7 +1569,10 @@ fn recolectar_entradas(raiz: &Path, estado: &EstadoEscaneo) -> (
                 return;
             }
             let mut g = datos.lock().unwrap_or_else(|e| e.into_inner());
-            g.subdirs.entry(pl.clone()).or_default().push(ruta_str.clone());
+            g.subdirs
+                .entry(pl.clone())
+                .or_default()
+                .push(ruta_str.clone());
             g.rutas_originales
                 .entry(clave_dir)
                 .or_insert_with(|| ruta_str.clone());
@@ -1601,7 +1599,9 @@ fn recolectar_entradas(raiz: &Path, estado: &EstadoEscaneo) -> (
         total_archivos.fetch_add(1, Ordering::Relaxed);
         total_bytes.fetch_add(tam, Ordering::Relaxed);
         let pl = ruta_clave(&parent.to_string_lossy());
-        datos.lock().unwrap_or_else(|e| e.into_inner())
+        datos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .entradas
             .entry(pl)
             .or_default()
@@ -1621,9 +1621,10 @@ fn recolectar_entradas(raiz: &Path, estado: &EstadoEscaneo) -> (
             .unwrap_or(0);
         let ult = ultimo_progreso.load(Ordering::Relaxed);
         let refrescar = ahora.saturating_sub(ult) >= 150
-            || total_archivos.load(Ordering::Relaxed).saturating_sub(
-                progreso_archivos.load(Ordering::Relaxed),
-            ) >= 1000;
+            || total_archivos
+                .load(Ordering::Relaxed)
+                .saturating_sub(progreso_archivos.load(Ordering::Relaxed))
+                >= 1000;
         if refrescar
             && ultimo_progreso
                 .compare_exchange(ult, ahora, Ordering::Relaxed, Ordering::Relaxed)
@@ -1690,8 +1691,14 @@ fn escanear(
     // Windows: recolector nativo FindFirstFileExW (cero syscalls por archivo);
     // resto: jwalk (ver `recolector_win32` y el collector jwalk más abajo).
     let t_fase1 = Instant::now();
-    let (mut entradas_por_dir, subdirs_dirs, mut rutas_originales, errores, total_archivos, total_bytes) =
-        recolectar_entradas(raiz, &estado);
+    let (
+        mut entradas_por_dir,
+        subdirs_dirs,
+        mut rutas_originales,
+        errores,
+        total_archivos,
+        total_bytes,
+    ) = recolectar_entradas(raiz, estado);
     let ms_fase1 = t_fase1.elapsed().as_millis();
 
     // ---- Fase 2: consumo determinista sobre las entradas recolectadas ------
@@ -1714,7 +1721,9 @@ fn escanear(
             continue;
         }
         tam_archivos_dir.entry(cl.clone()).or_insert(0);
-        rutas_originales.entry(cl.clone()).or_insert_with(|| carpeta.clone());
+        rutas_originales
+            .entry(cl.clone())
+            .or_insert_with(|| carpeta.clone());
         let parent = dirname(&carpeta).unwrap_or_default();
         let pl = ruta_clave(&parent);
 
@@ -1757,7 +1766,11 @@ fn escanear(
         } else if key.is_none() && data.is_none() {
             if cl == ctx.dir_lmstudio || cl == ctx.dir_cache_lms || cl == ctx.dir_ollama {
                 // Apps de IA fuera de rutas clásicas de instalación.
-                let nombre_app_ia = if cl == ctx.dir_ollama { "Ollama" } else { "LM Studio" };
+                let nombre_app_ia = if cl == ctx.dir_ollama {
+                    "Ollama"
+                } else {
+                    "LM Studio"
+                };
                 if let Some(k) =
                     registrar_app(&mut apps, nombre_app_ia, &carpeta, "Datos de usuario")
                 {
@@ -1765,7 +1778,10 @@ fn escanear(
                 }
             } else if FALSOS_POSITIVOS_APP.contains(&nn.as_str()) {
                 // Carpetas internas de Windows/instaladores: no son apps.
-            } else if RAICES_INSTALACION.iter().any(|p| pl == *p || pl.ends_with(p)) {
+            } else if RAICES_INSTALACION
+                .iter()
+                .any(|p| pl == *p || pl.ends_with(p))
+            {
                 // Hijo directo de una raíz de instalación -> app/juego.
                 if let Some(k) = registrar_app(&mut apps, &nombre, &carpeta, "Instalación") {
                     key = Some((k, cl.clone()));
@@ -1780,13 +1796,11 @@ fn escanear(
                         _ => "ProgramData",
                     };
                     if let Some(a) = apps.get_mut(&k) {
-                        a.componentes
-                            .entry(cl.clone())
-                            .or_insert(Componente {
-                                tipo,
-                                ruta: carpeta.clone(),
-                                bytes: 0,
-                            });
+                        a.componentes.entry(cl.clone()).or_insert(Componente {
+                            tipo,
+                            ruta: carpeta.clone(),
+                            bytes: 0,
+                        });
                         data = Some((k, cl.clone()));
                     }
                 }
@@ -1879,7 +1893,8 @@ fn escanear(
     let mut tam_dir = tam_archivos_dir.clone();
     let mut claves: Vec<String> = tam_dir.keys().cloned().collect();
     claves.sort_by(|a, b| {
-        b.matches('\\').count()
+        b.matches('\\')
+            .count()
             .cmp(&a.matches('\\').count())
             .then_with(|| b.cmp(a))
     });
@@ -1906,9 +1921,7 @@ fn escanear(
     }
 
     // ---- Top 15 determinista (dominancia + ancestros, como Python) ----------
-    let padre_raiz = dirname(&raiz_l)
-        .map(|p| ruta_clave(&p))
-        .unwrap_or_default();
+    let padre_raiz = dirname(&raiz_l).map(|p| ruta_clave(&p)).unwrap_or_default();
     let perfil_l_final = format!("{perfil_l}\\");
 
     let mut candidatos: Vec<(u64, String)> = tam_dir
@@ -1935,11 +1948,7 @@ fn escanear(
     let mut seleccionados: HashSet<String> = HashSet::new();
 
     let subdirs = &subdirs_dirs;
-    let valido = |dl: &str,
-                  d: &str,
-                  tam: u64,
-                  seleccionados: &HashSet<String>|
-     -> bool {
+    let valido = |dl: &str, d: &str, tam: u64, seleccionados: &HashSet<String>| -> bool {
         if dl == padre_raiz {
             return false;
         }
@@ -1976,11 +1985,7 @@ fn escanear(
         let dominantes = hijos
             .iter()
             .filter(|h| {
-                tam_dir
-                    .get(&ruta_clave(h))
-                    .copied()
-                    .unwrap_or(0) as f64
-                    > 0.85 * tam as f64
+                tam_dir.get(&ruta_clave(h)).copied().unwrap_or(0) as f64 > 0.85 * tam as f64
             })
             .count();
         dominantes != 1
@@ -1996,7 +2001,10 @@ fn escanear(
         if !valido(&dl, d, *tam, &seleccionados) {
             continue;
         }
-        let original = rutas_originales.get(&dl).cloned().unwrap_or_else(|| d.clone());
+        let original = rutas_originales
+            .get(&dl)
+            .cloned()
+            .unwrap_or_else(|| d.clone());
         top_carpetas.push((original, *tam));
         seleccionados.insert(dl);
         if top_carpetas.len() >= MAX_TOP_CARPETAS {
@@ -2013,7 +2021,10 @@ fn escanear(
                 continue;
             }
             if valido(&dl, d, *tam, &seleccionados) {
-                let original = rutas_originales.get(&dl).cloned().unwrap_or_else(|| d.clone());
+                let original = rutas_originales
+                    .get(&dl)
+                    .cloned()
+                    .unwrap_or_else(|| d.clone());
                 top_carpetas.push((original, *tam));
                 seleccionados.insert(dl);
             }
@@ -2022,22 +2033,16 @@ fn escanear(
     }
     top_carpetas.truncate(MAX_TOP_CARPETAS);
 
-    grandes.sort_by(|a, b| b.0.cmp(&a.0));
+    grandes.sort_by_key(|a| std::cmp::Reverse(a.0));
     grandes.truncate(MAX_GRANDES);
 
     // ---- apps ordenadas por peso --------------------------------------------
     let mut lista_apps: Vec<(u64, Value)> = apps
         .values()
-        .filter(|a| {
-            a.componentes
-                .values()
-                .map(|c| c.bytes)
-                .sum::<u64>()
-                > 0
-        })
+        .filter(|a| a.componentes.values().map(|c| c.bytes).sum::<u64>() > 0)
         .map(|a| {
             let mut comps: Vec<&Componente> = a.componentes.values().collect();
-            comps.sort_by(|x, y| y.bytes.cmp(&x.bytes));
+            comps.sort_by_key(|x| std::cmp::Reverse(x.bytes));
             let total: u64 = comps.iter().map(|c| c.bytes).sum();
             let valor = json!({
                 "nombre": nombre_app(&a.nombre),
@@ -2049,7 +2054,7 @@ fn escanear(
             (total, valor)
         })
         .collect();
-    lista_apps.sort_by(|a, b| b.0.cmp(&a.0));
+    lista_apps.sort_by_key(|a| std::cmp::Reverse(a.0));
     lista_apps.truncate(MAX_APPS);
     let apps_json: Vec<Value> = lista_apps.into_iter().map(|(_, v)| v).collect();
 
@@ -2118,9 +2123,11 @@ fn emparejar_app(apps: &HashMap<String, AppAcumulada>, nombre_norm: &str) -> Opt
     if apps.contains_key(nombre_norm) {
         return Some(nombre_norm.to_string());
     }
-    apps.keys().find(|k| {
-        k.len() >= 4 && (nombre_norm.starts_with(k.as_str()) || k.starts_with(nombre_norm))
-    }).cloned()
+    apps.keys()
+        .find(|k| {
+            k.len() >= 4 && (nombre_norm.starts_with(k.as_str()) || k.starts_with(nombre_norm))
+        })
+        .cloned()
 }
 
 /// Lee `steamapps/libraryfolders.vdf` y devuelve las rutas de bibliotecas
@@ -2183,8 +2190,7 @@ fn es_ruta_absoluta(ruta: &str) -> bool {
     let b: Vec<char> = ruta.chars().take(4).collect();
     // `b.len() >= 3`: con `"C:"` (VDF corrupto de Steam) el `b[2]` delgado
     // saltaba fuera del slice y panic-eaba (profile con `panic = "abort"`).
-    (b.len() >= 3 && b[1] == ':' && (b[2] == '\\' || b[2] == '/'))
-        || ruta.starts_with("\\\\")
+    (b.len() >= 3 && b[1] == ':' && (b[2] == '\\' || b[2] == '/')) || ruta.starts_with("\\\\")
 }
 
 /// Extensión en minúsculas de un nombre de archivo (como `os.path.splitext`).
@@ -2281,9 +2287,9 @@ fn escanear_todo(estado: &EstadoEscaneo) -> Value {
     }
 
     // Fusión final con las mismas reglas de Python.
-    grandes.sort_by(|a, b| b.0.cmp(&a.0));
+    grandes.sort_by_key(|a| std::cmp::Reverse(a.0));
     grandes.truncate(MAX_GRANDES);
-    top_carpetas.sort_by(|a, b| b.1.cmp(&a.1));
+    top_carpetas.sort_by_key(|a| std::cmp::Reverse(a.1));
     top_carpetas.truncate(MAX_TOP_CARPETAS);
 
     let mut salida: Vec<(u64, Value)> = apps_acum
@@ -2291,7 +2297,7 @@ fn escanear_todo(estado: &EstadoEscaneo) -> Value {
         .filter(|a| a.componentes.values().map(|c| c.bytes).sum::<u64>() > 0)
         .map(|a| {
             let mut comps: Vec<&Componente> = a.componentes.values().collect();
-            comps.sort_by(|x, y| y.bytes.cmp(&x.bytes));
+            comps.sort_by_key(|x| std::cmp::Reverse(x.bytes));
             let total: u64 = comps.iter().map(|c| c.bytes).sum();
             let valor = json!({
                 "nombre": a.nombre,
@@ -2303,7 +2309,7 @@ fn escanear_todo(estado: &EstadoEscaneo) -> Value {
             (total, valor)
         })
         .collect();
-    salida.sort_by(|a, b| b.0.cmp(&a.0));
+    salida.sort_by_key(|a| std::cmp::Reverse(a.0));
     salida.truncate(MAX_APPS);
 
     json!({
@@ -2400,7 +2406,11 @@ fn fusionar_app(destino: &mut HashMap<String, AppAcumulada>, app: &Value) {
     });
     if let Some(comps) = app.get("componentes").and_then(Value::as_array) {
         for c in comps {
-            let rl = c.get("ruta").and_then(Value::as_str).unwrap_or("").to_lowercase();
+            let rl = c
+                .get("ruta")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase();
             let bytes = c.get("bytes").and_then(Value::as_u64).unwrap_or(0);
             match d.componentes.get_mut(&rl) {
                 Some(cc) => cc.bytes += bytes,
@@ -2417,7 +2427,11 @@ fn fusionar_app(destino: &mut HashMap<String, AppAcumulada>, app: &Value) {
                                 Some("Juego (disco secundario)") => "Juego (disco secundario)",
                                 _ => "Instalación",
                             },
-                            ruta: c.get("ruta").and_then(Value::as_str).unwrap_or("").to_string(),
+                            ruta: c
+                                .get("ruta")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
                             bytes,
                         },
                     );
@@ -2516,8 +2530,7 @@ mod pruebas {
         let ruta = std::env::temp_dir().join("dstforge_scan_prueba_atomico.json");
         let valor = json!({ "a": 1, "b": [true, "x"] });
         escribir_json_atomico(&ruta, &valor);
-        let leido: Value =
-            serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap()).unwrap();
+        let leido: Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap()).unwrap();
         assert_eq!(leido, valor);
         std::fs::remove_file(&ruta).ok();
     }
@@ -2528,11 +2541,7 @@ mod pruebas {
         // 1) Sistema: archivos sueltos y contenido de Windows (aunque traigan
         //    extensión de vídeo o estén en una carpeta de juegos).
         assert_eq!(
-            ctx.clasificar(
-                r"c:\windows\system32\config\system",
-                "",
-                "pagefile.sys"
-            ),
+            ctx.clasificar(r"c:\windows\system32\config\system", "", "pagefile.sys"),
             "Sistema"
         );
         assert_eq!(
@@ -2572,11 +2581,7 @@ mod pruebas {
         );
         // 4) Temp: prefijo conocido cuando no hay prioridad superior.
         assert_eq!(
-            ctx.clasificar(
-                &format!(r"{temp_prefix}\basura.tmp"),
-                ".tmp",
-                "basura.tmp"
-            ),
+            ctx.clasificar(&format!(r"{temp_prefix}\basura.tmp"), ".tmp", "basura.tmp"),
             "Temp"
         );
         // 5) Extensión pura: sin ubicación especial.
@@ -2616,14 +2621,11 @@ mod pruebas {
         assert_eq!(destino.len(), 1);
         let a = destino.get("steam").unwrap();
         assert_eq!(a.nombre, "Steam"); // conserva el nombre de la primera
-        // La ruta compartida suma; las distintas se conservan separadas.
+                                       // La ruta compartida suma; las distintas se conservan separadas.
         let total: u64 = a.componentes.values().map(|c| c.bytes).sum();
         assert_eq!(total, 250);
         assert_eq!(a.componentes.len(), 3);
-        let compartida = a
-            .componentes
-            .get(r"c:\program files (x86)\steam")
-            .unwrap();
+        let compartida = a.componentes.get(r"c:\program files (x86)\steam").unwrap();
         assert_eq!(compartida.bytes, 160); // 60 + 100
     }
 
@@ -2666,7 +2668,10 @@ mod pruebas {
             }),
         ];
         let cambio = sanea_discos_historial(&mut entradas);
-        assert!(cambio, "había letras en minúsculas: el saneado debe reportar cambio");
+        assert!(
+            cambio,
+            "había letras en minúsculas: el saneado debe reportar cambio"
+        );
         // Todas las letras quedan unificadas bajo mayúsculas + barra.
         let letras: Vec<String> = entradas
             .iter()
@@ -2683,7 +2688,9 @@ mod pruebas {
             ]
         );
         // Ninguna letra en minúscula sobrevive.
-        assert!(!letras.iter().any(|l| l.starts_with(|c: char| c.is_lowercase())));
+        assert!(!letras
+            .iter()
+            .any(|l| l.starts_with(|c: char| c.is_lowercase())));
         // Re-ejecutar el saneado no cambia nada ya (idempotente).
         assert!(!sanea_discos_historial(&mut entradas));
     }
@@ -2692,16 +2699,17 @@ mod pruebas {
     fn saneado_conserva_todos_los_registros_del_historial() {
         // El saneado solo toca la raíz de unidad: conserva el número de
         // entradas y los demás campos (fecha, bytes).
-        let mut entradas = vec![
-            json!({
-                "fecha": "2026-01-01 10:00:00",
-                "total_bytes": 999,
-                "discos": [{ "letra": "e:\\", "total": 7, "usado": 3, "libre": 4 }]
-            }),
-        ];
+        let mut entradas = vec![json!({
+            "fecha": "2026-01-01 10:00:00",
+            "total_bytes": 999,
+            "discos": [{ "letra": "e:\\", "total": 7, "usado": 3, "libre": 4 }]
+        })];
         assert!(sanea_discos_historial(&mut entradas));
         assert_eq!(entradas.len(), 1);
-        assert_eq!(entradas[0]["fecha"].as_str().unwrap(), "2026-01-01 10:00:00");
+        assert_eq!(
+            entradas[0]["fecha"].as_str().unwrap(),
+            "2026-01-01 10:00:00"
+        );
         assert_eq!(entradas[0]["total_bytes"].as_u64().unwrap(), 999);
         assert_eq!(entradas[0]["discos"][0]["letra"].as_str().unwrap(), "E:\\");
         assert_eq!(entradas[0]["discos"][0]["total"].as_u64().unwrap(), 7);
@@ -2794,11 +2802,8 @@ mod pruebas {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CONTRAROOT: AtomicU64 = AtomicU64::new(0);
         let n = CONTRAROOT.fetch_add(1, Ordering::Relaxed);
-        let raiz = std::env::temp_dir().join(format!(
-            "dstforge_scan_root_{}_{}",
-            std::process::id(),
-            n
-        ));
+        let raiz =
+            std::env::temp_dir().join(format!("dstforge_scan_root_{}_{}", std::process::id(), n));
         std::fs::create_dir_all(raiz.join("Sub")).unwrap();
         std::fs::write(raiz.join("a.txt"), [0u8; 7]).unwrap();
         std::fs::write(raiz.join("Sub").join("b.txt"), [0u8; 9]).unwrap();
@@ -2809,8 +2814,7 @@ mod pruebas {
 
         let raiz_l = ruta_clave(&raiz.to_string_lossy());
         // 1) La raíz NO puede aparecer como entrada de sí misma.
-        let root_entries: &[Entrada] =
-            entradas.get(&raiz_l).map(Vec::as_slice).unwrap_or(&[]);
+        let root_entries: &[Entrada] = entradas.get(&raiz_l).map(Vec::as_slice).unwrap_or(&[]);
         let self_ref = root_entries
             .iter()
             .any(|e| e.es_dir && ruta_clave(&e.ruta) == raiz_l);
@@ -2898,7 +2902,10 @@ mod pruebas {
         }
         // Al salir del bloque (drop), `running` vuelve a false y hay error:
         let st = estado.estado();
-        assert!(!st["running"].as_bool().unwrap(), "la guarda debe liberar running");
+        assert!(
+            !st["running"].as_bool().unwrap(),
+            "la guarda debe liberar running"
+        );
         assert!(
             st["error"].as_str().is_some(),
             "la guarda debe publicar un error visible"

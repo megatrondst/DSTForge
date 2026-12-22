@@ -54,8 +54,10 @@ use std::sync::OnceLock;
 fn re_ruta_perfil() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r#"(?i)\b[a-z]:[\\/](?:users|documents and settings)[\\/][^\\/\s"'<>|;]+"#)
-            .expect("regex de ruta de perfil válida")
+        regex::Regex::new(
+            r#"(?i)\b[a-z]:[\\/](?:users|documents and settings)[\\/][^\\/\s"'<>|;]+"#,
+        )
+        .expect("regex de ruta de perfil válida")
     })
 }
 
@@ -117,7 +119,9 @@ fn sanear_ipv4(texto: &str) -> String {
 /// Los nombres reales solo se sustituyen si son suficientemente largos para no
 /// enmascarar texto ajeno por casualidad (mínimo 3 caracteres).
 fn sanear_texto(texto: &str, usuario: &str, equipo: &str) -> String {
-    let mut salida = re_ruta_perfil().replace_all(texto, "<USUARIO>").into_owned();
+    let mut salida = re_ruta_perfil()
+        .replace_all(texto, "<USUARIO>")
+        .into_owned();
     if usuario.chars().count() >= 3 {
         let re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(usuario)))
             .expect("regex de usuario válida");
@@ -177,7 +181,9 @@ impl Fuentes {
         Self {
             resumen: Box::new(|| Ok(crate::diagnostico::obtener_resumen_sistema())),
             eventos: Box::new(|| {
-                Ok(Value::Array(crate::diagnostico::obtener_eventos_criticos(15)))
+                Ok(Value::Array(crate::diagnostico::obtener_eventos_criticos(
+                    15,
+                )))
             }),
             discos: Box::new(|| Ok(crate::nvme_smart::salud_discos())),
             drivers: Box::new(|| Ok(super::actualizaciones::inventario_drivers())),
@@ -207,7 +213,12 @@ fn datos_o_error(fuentes: &Fuentes, clave: &str, saneado: Value) -> Value {
         Err(e) => {
             let mensaje = {
                 let corto: String = e.chars().take(300).collect();
-                if corto.trim().is_empty() { "error de fuente" } else { &corto }.to_string()
+                if corto.trim().is_empty() {
+                    "error de fuente"
+                } else {
+                    &corto
+                }
+                .to_string()
             };
             let mut objeto = saneado;
             if let Some(map) = objeto.as_object_mut() {
@@ -297,11 +308,7 @@ pub fn generar_datos_reporte_con(
 
     // -- secciones de diagnóstico (cada una aislada) -------------------------
     let sistema = datos_o_error(fuentes, "resumen", json!({}));
-    let eventos = datos_o_error(
-        fuentes,
-        "eventos",
-        json!({ "eventos": [] }),
-    );
+    let eventos = datos_o_error(fuentes, "eventos", json!({ "eventos": [] }));
     let discos = datos_o_error(fuentes, "discos", json!({ "discos": [] }));
     let drivers = datos_o_error(
         fuentes,
@@ -486,8 +493,12 @@ fn esc_valor(valor: Option<&Value>) -> String {
 
 /// Número legible (convención española: 1.234,5) o «—» si no es numérico.
 fn fmt_num(valor: Option<&Value>, sufijo: &str) -> String {
-    let Some(valor) = valor else { return GUION.to_string() };
-    let Some(n) = valor.as_f64() else { return GUION.to_string() };
+    let Some(valor) = valor else {
+        return GUION.to_string();
+    };
+    let Some(n) = valor.as_f64() else {
+        return GUION.to_string();
+    };
     let (entero_txt, decimales) = if valor.is_f64() {
         (format!("{:.1}", n), true)
     } else {
@@ -519,12 +530,15 @@ fn fmt_miles(digitos: &str) -> String {
     if digitos.is_empty() || !digitos.chars().all(|c| c.is_ascii_digit()) {
         return digitos.to_string();
     }
-    let numero: String = digitos.chars().filter(|&c| c != '0' || digitos != "0").collect();
+    let numero: String = digitos
+        .chars()
+        .filter(|&c| c != '0' || digitos != "0")
+        .collect();
     let numero = if numero.is_empty() { "0" } else { &numero };
     let mut salida = String::new();
     let chars: Vec<char> = numero.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
-        if i > 0 && (chars.len() - i) % 3 == 0 {
+        if i > 0 && (chars.len() - i).is_multiple_of(3) {
             salida.push('.');
         }
         salida.push(c);
@@ -534,8 +548,12 @@ fn fmt_miles(digitos: &str) -> String {
 
 /// Bytes a unidad legible (B/KiB/MiB/GiB/TiB/PiB) o «—».
 fn fmt_bytes(valor: Option<&Value>) -> String {
-    let Some(valor) = valor else { return GUION.to_string() };
-    let Some(mut n) = valor.as_f64() else { return GUION.to_string() };
+    let Some(valor) = valor else {
+        return GUION.to_string();
+    };
+    let Some(mut n) = valor.as_f64() else {
+        return GUION.to_string();
+    };
     for unidad in ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] {
         if n < 1024.0 || unidad == "PiB" {
             let es_entero = n.fract() == 0.0 && n.abs() < 1e15;
@@ -619,11 +637,13 @@ fn seccion_meta(datos: &Value) -> String {
         ("Usuario", meta.get("usuario").cloned()),
         (
             "Privilegios",
-            Some(json!(if meta.get("admin").and_then(Value::as_bool).unwrap_or(false) {
-                "Administrador"
-            } else {
-                "Usuario estándar"
-            })),
+            Some(json!(
+                if meta.get("admin").and_then(Value::as_bool).unwrap_or(false) {
+                    "Administrador"
+                } else {
+                    "Usuario estándar"
+                }
+            )),
         ),
     ];
     // IMP-09: `campo_kv` ya escapa su valor, así que aquí se pasa el texto
@@ -695,14 +715,8 @@ fn critical_warning_alerta(valor: Option<&Value>) -> bool {
 fn seccion_sistema(datos: &Value) -> String {
     let s = datos.get("sistema").cloned().unwrap_or(Value::Null);
     let s = if s.is_object() { s } else { json!({}) };
-    let tiene_datos = s
-        .get("ram_total")
-        .map(|v| !v.is_null())
-        .unwrap_or(false)
-        || s
-            .get("so_edicion")
-            .map(|v| !v.is_null())
-            .unwrap_or(false);
+    let tiene_datos = s.get("ram_total").map(|v| !v.is_null()).unwrap_or(false)
+        || s.get("so_edicion").map(|v| !v.is_null()).unwrap_or(false);
     if s.get("error").and_then(Value::as_str).is_some() && !tiene_datos {
         return format!(
             "<section><h2>Resumen de Sistema</h2><div class=\"cuerpo\">\
@@ -754,7 +768,11 @@ fn seccion_sistema(datos: &Value) -> String {
 /// y alertas por disco.
 fn seccion_discos(datos: &Value) -> String {
     let seccion = datos.get("discos_smart").cloned().unwrap_or(Value::Null);
-    let seccion = if seccion.is_object() { seccion } else { json!({}) };
+    let seccion = if seccion.is_object() {
+        seccion
+    } else {
+        json!({})
+    };
     let discos: Vec<Value> = seccion
         .get("discos")
         .and_then(Value::as_array)
@@ -787,7 +805,11 @@ fn seccion_discos(datos: &Value) -> String {
                 .join(", "),
             Some(otro) => {
                 let t = str_o_vacio(Some(otro));
-                if t.is_empty() { GUION.to_string() } else { t }
+                if t.is_empty() {
+                    GUION.to_string()
+                } else {
+                    t
+                }
             }
             None => GUION.to_string(),
         };
@@ -802,13 +824,15 @@ fn seccion_discos(datos: &Value) -> String {
                 alertas.push(format!("{err} errores de medios"));
             }
         }
-        let temp = d.get("temperatura_c").and_then(Value::as_f64).unwrap_or(0.0);
+        let temp = d
+            .get("temperatura_c")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         if temp >= 70.0 {
             alertas.push("temperatura alta".to_string());
         }
         let salud = d.get("salud").and_then(Value::as_str).unwrap_or("");
-        if !salud.is_empty()
-            && !matches!(salud.to_lowercase().as_str(), "healthy" | "ok" | "buena")
+        if !salud.is_empty() && !matches!(salud.to_lowercase().as_str(), "healthy" | "ok" | "buena")
         {
             alertas.push(format!("salud: {salud}"));
         }
@@ -828,10 +852,17 @@ fn seccion_discos(datos: &Value) -> String {
     }
     let t = tabla(
         &[
-            ("Modelo", "modelo"), ("Tipo", "tipo"), ("Tamaño", "gb"),
-            ("Salud", "salud"), ("Temperatura", "temperatura"),
-            ("Vida útil", "vida_util"), ("TBW", "tbw"), ("TBR", "tbr"),
-            ("Horas", "horas"), ("Letras", "letras"), ("Alertas", "alertas"),
+            ("Modelo", "modelo"),
+            ("Tipo", "tipo"),
+            ("Tamaño", "gb"),
+            ("Salud", "salud"),
+            ("Temperatura", "temperatura"),
+            ("Vida útil", "vida_util"),
+            ("TBW", "tbw"),
+            ("TBR", "tbr"),
+            ("Horas", "horas"),
+            ("Letras", "letras"),
+            ("Alertas", "alertas"),
         ],
         &filas,
     );
@@ -846,11 +877,12 @@ fn seccion_discos(datos: &Value) -> String {
 fn seccion_drivers(datos: &Value) -> String {
     let inv = datos.get("drivers").cloned().unwrap_or(Value::Null);
     let inv = if inv.is_object() { inv } else { json!({}) };
-    let componentes = inv
-        .get("componentes")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let componentes = if componentes.is_object() { componentes } else { json!({}) };
+    let componentes = inv.get("componentes").cloned().unwrap_or_else(|| json!({}));
+    let componentes = if componentes.is_object() {
+        componentes
+    } else {
+        json!({})
+    };
     let hay_componentes = componentes
         .as_object()
         .map(|obj| {
@@ -902,9 +934,12 @@ fn seccion_drivers(datos: &Value) -> String {
             "<h3>GPU</h3>{}",
             tabla(
                 &[
-                    ("Nombre", "nombre"), ("Fabricante", "fabricante"),
-                    ("Driver", "driver"), ("Versión comercial", "comercial"),
-                    ("Fecha", "fecha"), ("Antigüedad", "antiguedad"),
+                    ("Nombre", "nombre"),
+                    ("Fabricante", "fabricante"),
+                    ("Driver", "driver"),
+                    ("Versión comercial", "comercial"),
+                    ("Fecha", "fecha"),
+                    ("Antigüedad", "antiguedad"),
                     ("Enlace oficial", "enlace"),
                 ],
                 &filas,
@@ -912,7 +947,10 @@ fn seccion_drivers(datos: &Value) -> String {
         ));
     }
     // Placa base + BIOS
-    let pb = componentes.get("placa_bios").cloned().unwrap_or(Value::Null);
+    let pb = componentes
+        .get("placa_bios")
+        .cloned()
+        .unwrap_or(Value::Null);
     if pb.is_object() && !pb.as_object().map(|o| o.is_empty()).unwrap_or(true) {
         let campos: String = [
             ("Fabricante", texto_o_guion(&pb, "fabricante")),
@@ -959,8 +997,10 @@ fn seccion_drivers(datos: &Value) -> String {
                 esc(&json!(titulo)),
                 tabla(
                     &[
-                        ("Nombre", "nombre"), ("Fabricante", "fabricante"),
-                        ("Driver", "driver"), ("Fecha", "fecha"),
+                        ("Nombre", "nombre"),
+                        ("Fabricante", "fabricante"),
+                        ("Driver", "driver"),
+                        ("Fecha", "fecha"),
                         ("Antigüedad", "antiguedad"),
                         ("Enlace oficial", "enlace"),
                     ],
@@ -988,8 +1028,10 @@ fn seccion_drivers(datos: &Value) -> String {
             "<h3>Almacenamiento (firmware)</h3>{}",
             tabla(
                 &[
-                    ("Modelo", "modelo"), ("Firmware", "firmware"),
-                    ("Interfaz", "interfaz"), ("Medio", "media"),
+                    ("Modelo", "modelo"),
+                    ("Firmware", "firmware"),
+                    ("Interfaz", "interfaz"),
+                    ("Medio", "media"),
                     ("Enlace oficial", "enlace"),
                 ],
                 &filas,
@@ -997,13 +1039,14 @@ fn seccion_drivers(datos: &Value) -> String {
         ));
     }
     if bloques.is_empty() {
-        bloques.push(
-            "<p class=\"neu\">Sin componentes de hardware detectados.</p>"
-                .to_string(),
-        );
+        bloques.push("<p class=\"neu\">Sin componentes de hardware detectados.</p>".to_string());
     }
     let resumen = inv.get("resumen").cloned().unwrap_or_else(|| json!({}));
-    let resumen = if resumen.is_object() { resumen } else { json!({}) };
+    let resumen = if resumen.is_object() {
+        resumen
+    } else {
+        json!({})
+    };
     let nota = format!(
         "<p class=\"neu\">{} componente(s) inventariado(s), {} con driver \
          antiguo.</p>",
@@ -1019,7 +1062,10 @@ fn seccion_drivers(datos: &Value) -> String {
 
 /// Eventos críticos (BSOD/TDR/Kernel-Power): lista o aviso de error.
 fn seccion_eventos(datos: &Value) -> String {
-    let seccion = datos.get("eventos_criticos").cloned().unwrap_or(Value::Null);
+    let seccion = datos
+        .get("eventos_criticos")
+        .cloned()
+        .unwrap_or(Value::Null);
     let mut eventos: Vec<Value> = Vec::new();
     let mut error: Option<String> = None;
     match &seccion {
@@ -1051,7 +1097,11 @@ fn seccion_eventos(datos: &Value) -> String {
         let Some(ev) = ev.as_object() else { continue };
         let ev = Value::Object(ev.clone());
         let fecha = texto_o_guion(&ev, "fecha_iso");
-        let fecha = if fecha == GUION { texto_o_guion(&ev, "fecha") } else { fecha };
+        let fecha = if fecha == GUION {
+            texto_o_guion(&ev, "fecha")
+        } else {
+            fecha
+        };
         let proveedor = texto_o_guion(&ev, "proveedor");
         let proveedor = if proveedor == GUION {
             texto_o_guion(&ev, "provider")
@@ -1075,9 +1125,12 @@ fn seccion_eventos(datos: &Value) -> String {
     }
     let t = tabla(
         &[
-            ("Fecha", "fecha"), ("Categoría", "categoria"),
-            ("Severidad", "severidad"), ("Proveedor", "proveedor"),
-            ("ID", "id"), ("Mensaje", "mensaje"),
+            ("Fecha", "fecha"),
+            ("Categoría", "categoria"),
+            ("Severidad", "severidad"),
+            ("Proveedor", "proveedor"),
+            ("ID", "id"),
+            ("Mensaje", "mensaje"),
         ],
         &filas,
     );
@@ -1095,9 +1148,17 @@ fn seccion_red(datos: &Value) -> String {
     let info = red.get("info").cloned().unwrap_or_else(|| json!({}));
     let info = if info.is_object() { info } else { json!({}) };
     let puertos = red.get("puertos").cloned().unwrap_or_else(|| json!({}));
-    let puertos = if puertos.is_object() { puertos } else { json!({}) };
+    let puertos = if puertos.is_object() {
+        puertos
+    } else {
+        json!({})
+    };
     let ip_pub = red.get("ip_publica").cloned().unwrap_or_else(|| json!({}));
-    let ip_pub = if ip_pub.is_object() { ip_pub } else { json!({}) };
+    let ip_pub = if ip_pub.is_object() {
+        ip_pub
+    } else {
+        json!({})
+    };
 
     let mut bloques: Vec<String> = Vec::new();
     // Adaptador activo
@@ -1109,7 +1170,11 @@ fn seccion_red(datos: &Value) -> String {
             adaptador
         };
         let ipv4 = texto_o_guion(&info, "ipv4");
-        let ipv4 = if ipv4 == GUION { texto_o_guion(&info, "ip") } else { ipv4 };
+        let ipv4 = if ipv4 == GUION {
+            texto_o_guion(&info, "ip")
+        } else {
+            ipv4
+        };
         let dns = info
             .get("dns")
             .and_then(Value::as_array)
@@ -1161,8 +1226,7 @@ fn seccion_red(datos: &Value) -> String {
         .unwrap_or(false)
     {
         bloques.push(
-            "<h3>IP pública</h3><p class=\"neu\">Ocultada en modo privacidad.</p>"
-                .to_string(),
+            "<h3>IP pública</h3><p class=\"neu\">Ocultada en modo privacidad.</p>".to_string(),
         );
     } else if ip_pub
         .get("omitido_offline")
@@ -1175,11 +1239,7 @@ fn seccion_red(datos: &Value) -> String {
              defecto; activa «Incluir IP pública» para consultarla).</p>"
                 .to_string(),
         );
-    } else if ip_pub
-        .get("ok")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+    } else if ip_pub.get("ok").and_then(Value::as_bool).unwrap_or(false) {
         bloques.push(format!(
             "<h3>IP pública</h3><p><code class=\"ruta\">{}</code></p>",
             esc(ip_pub.get("ip").unwrap_or(&Value::Null))
@@ -1233,10 +1293,13 @@ fn seccion_red(datos: &Value) -> String {
             filas.len(),
             tabla(
                 &[
-                    ("Puerto", "puerto"), ("Dirección local", "direccion_local"),
+                    ("Puerto", "puerto"),
+                    ("Dirección local", "direccion_local"),
                     ("Dirección remota", "direccion_remota"),
-                    ("Puerto remoto", "puerto_remoto"), ("Estado", "estado"),
-                    ("PID", "pid"), ("Proceso", "proceso"),
+                    ("Puerto remoto", "puerto_remoto"),
+                    ("Estado", "estado"),
+                    ("PID", "pid"),
+                    ("Proceso", "proceso"),
                 ],
                 &filas,
             )
@@ -1253,7 +1316,11 @@ fn seccion_red(datos: &Value) -> String {
 /// escapa con `esc()` (html.escape quote=True): cualquier contenido hostil se
 /// muestra como texto plano y nunca se ejecuta (XSS imposible).
 pub fn renderizar_reporte_html(datos: &Value) -> String {
-    let datos = if datos.is_object() { datos.clone() } else { json!({}) };
+    let datos = if datos.is_object() {
+        datos.clone()
+    } else {
+        json!({})
+    };
     let secciones = [
         seccion_meta(&datos),
         seccion_sistema(&datos),
@@ -1289,8 +1356,7 @@ pub fn renderizar_reporte_html(datos: &Value) -> String {
 fn marca_archivo() -> String {
     api_common::marca_local()
         .replace(' ', "_")
-        .replace('-', "")
-        .replace(':', "")
+        .replace(['-', ':'], "")
 }
 
 /// Genera el .zip del reporte en memoria (deflate, igual que
@@ -1330,7 +1396,10 @@ pub fn generar_zip_reporte_con(
             .finish()
             .map_err(|e| format!("no se pudo cerrar el zip del reporte: {e}"))?;
     }
-    Ok((buffer, format!("dstforge_diagnostico_{}.zip", marca_archivo())))
+    Ok((
+        buffer,
+        format!("dstforge_diagnostico_{}.zip", marca_archivo()),
+    ))
 }
 
 /// Versión con las fuentes reales (la usa el handler HTTP para formato=zip).
@@ -1362,10 +1431,7 @@ pub async fn api_reporte(
     let formato = if bruto.is_empty() { "html" } else { bruto };
     let formato = formato.trim().to_lowercase();
     if !matches!(formato.as_str(), "html" | "json" | "zip") {
-        return api_common::json_error(
-            400,
-            "Formato no válido: se espera uno de html, json o zip",
-        );
+        return api_common::json_error(400, "Formato no válido: se espera uno de html, json o zip");
     }
     // privacidad: (params.get("privacidad") or "").strip().lower() in ("1","true","si")
     let privacidad = params
@@ -1408,11 +1474,7 @@ pub async fn api_reporte(
         }
         let cuerpo = renderizar_reporte_html(&datos).into_bytes();
         let nombre = format!("dstforge_diagnostico_{}.html", marca_archivo());
-        Ok((
-            cuerpo,
-            nombre,
-            "text/html; charset=utf-8".to_string(),
-        ))
+        Ok((cuerpo, nombre, "text/html; charset=utf-8".to_string()))
     })
     .await;
 
@@ -1422,7 +1484,9 @@ pub async fn api_reporte(
             cabeceras.insert(header::CONTENT_TYPE, tipo.parse().unwrap());
             cabeceras.insert(
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{nombre}\"").parse().unwrap(),
+                format!("attachment; filename=\"{nombre}\"")
+                    .parse()
+                    .unwrap(),
             );
             (StatusCode::OK, cabeceras, cuerpo).into_response()
         }
@@ -1442,18 +1506,38 @@ mod pruebas {
     /// Fuentes dobles: valores fijos y controlados (una fuente puede fallar).
     fn fuentes_prueba(fallo_eventos: bool) -> Fuentes {
         Fuentes {
-            resumen: Box::new(|| Ok(json!({ "ram_total": 17179869184u64, "ram_usada": 8589934592u64, "ram_libre": 8589934592u64, "ram_pct": 50, "so_edicion": "Windows 11 Pro" }))),
+            resumen: Box::new(|| {
+                Ok(
+                    json!({ "ram_total": 17179869184u64, "ram_usada": 8589934592u64, "ram_libre": 8589934592u64, "ram_pct": 50, "so_edicion": "Windows 11 Pro" }),
+                )
+            }),
             eventos: Box::new(move || {
                 if fallo_eventos {
                     Err("Get-WinEvent no disponible".to_string())
                 } else {
-                    Ok(Value::Array(vec![json!({ "fecha_iso": "2026-01-01 00:00:00", "categoria": "Sistema", "severidad": "Crítico", "proveedor": "BugCheck", "id": 1001, "mensaje": "BSOD <script>alert(1)</script>" })]))
+                    Ok(Value::Array(vec![
+                        json!({ "fecha_iso": "2026-01-01 00:00:00", "categoria": "Sistema", "severidad": "Crítico", "proveedor": "BugCheck", "id": 1001, "mensaje": "BSOD <script>alert(1)</script>" }),
+                    ]))
                 }
             }),
-            discos: Box::new(|| Ok(json!({ "discos": [ { "modelo": "SSD X", "tipo": "NVMe", "gb": 512, "salud": "Healthy", "temperatura_c": 40, "vida_util_pct": 98, "critical_warning": false, "letras": ["C:"] } ] }))),
-            drivers: Box::new(|| Ok(json!({ "componentes": { "gpu": [ { "nombre": "GPU & Co", "driver_version": "1.2.3", "antiguedad_txt": "2 años" } ] }, "resumen": { "total": 1, "antiguos": 0 } }))),
-            info_red: Box::new(|| Ok(json!({ "adaptador": "Wi-Fi", "ipv4": "192.168.1.45", "dns": ["192.168.1.1"] }))),
-            puertos: Box::new(|| Ok(json!({ "conexiones": [ { "puerto_local": 443, "direccion_remota": "192.168.1.99", "proceso": "app.exe" } ] }))),
+            discos: Box::new(|| {
+                Ok(
+                    json!({ "discos": [ { "modelo": "SSD X", "tipo": "NVMe", "gb": 512, "salud": "Healthy", "temperatura_c": 40, "vida_util_pct": 98, "critical_warning": false, "letras": ["C:"] } ] }),
+                )
+            }),
+            drivers: Box::new(|| {
+                Ok(
+                    json!({ "componentes": { "gpu": [ { "nombre": "GPU & Co", "driver_version": "1.2.3", "antiguedad_txt": "2 años" } ] }, "resumen": { "total": 1, "antiguos": 0 } }),
+                )
+            }),
+            info_red: Box::new(|| {
+                Ok(json!({ "adaptador": "Wi-Fi", "ipv4": "192.168.1.45", "dns": ["192.168.1.1"] }))
+            }),
+            puertos: Box::new(|| {
+                Ok(
+                    json!({ "conexiones": [ { "puerto_local": 443, "direccion_remota": "192.168.1.99", "proceso": "app.exe" } ] }),
+                )
+            }),
             ip_publica: Box::new(|| Ok(json!({ "ok": true, "ip": "203.0.113.7" }))),
             admin: false,
         }
@@ -1462,27 +1546,53 @@ mod pruebas {
     #[test]
     fn privacidad_no_filtra_identidad_ni_red() {
         let fuentes = fuentes_prueba(false);
-        let datos = generar_datos_reporte_con(&fuentes, true, false, "nota de prueba con USUARIO y DESKTOP-ABC");
+        let datos = generar_datos_reporte_con(
+            &fuentes,
+            true,
+            false,
+            "nota de prueba con USUARIO y DESKTOP-ABC",
+        );
         let texto = datos.to_string();
         // meta anonimizada
         assert_eq!(datos["meta"]["usuario"], json!("<USUARIO>"));
         assert_eq!(datos["meta"]["equipo"], json!("<EQUIPO>"));
         // IP pública NO consultada (el doble nunca se invoca en modo privacidad)
-        assert_eq!(datos["red"]["ip_publica"], json!({ "ok": false, "ip": null, "oculto_privacidad": true }));
+        assert_eq!(
+            datos["red"]["ip_publica"],
+            json!({ "ok": false, "ip": null, "oculto_privacidad": true })
+        );
         // IPv4 privada enmascarada conservando dos octetos
-        assert!(texto.contains("192.168.x.x"), "la IPv4 privada debe enmascararse: {texto}");
-        assert!(!texto.contains("192.168.1.45"), "no debe quedar la IPv4 real");
-        assert!(!texto.contains("192.168.1.99"), "no debe quedar la IPv4 remota");
+        assert!(
+            texto.contains("192.168.x.x"),
+            "la IPv4 privada debe enmascararse: {texto}"
+        );
+        assert!(
+            !texto.contains("192.168.1.45"),
+            "no debe quedar la IPv4 real"
+        );
+        assert!(
+            !texto.contains("192.168.1.99"),
+            "no debe quedar la IPv4 remota"
+        );
         // IP pública real y ruta de perfil no aparecen
-        assert!(!texto.contains("203.0.113.7"), "la IP pública no debe consultarse");
+        assert!(
+            !texto.contains("203.0.113.7"),
+            "la IP pública no debe consultarse"
+        );
         // La nota también se sanea (usuario/equipo reales presentes en ella)
-        assert!(texto.contains("<USUARIO>"), "la nota debe sanearse: {texto}");
+        assert!(
+            texto.contains("<USUARIO>"),
+            "la nota debe sanearse: {texto}"
+        );
     }
 
     #[test]
     fn sanear_texto_reglas() {
         // Rutas de perfil -> <USUARIO>
-        assert_eq!(sanear_texto(r"C:\Users\pepe\AppData\Local\Temp\x.log", "otro", "EQ"), "<USUARIO>\\AppData\\Local\\Temp\\x.log");
+        assert_eq!(
+            sanear_texto(r"C:\Users\pepe\AppData\Local\Temp\x.log", "otro", "EQ"),
+            "<USUARIO>\\AppData\\Local\\Temp\\x.log"
+        );
         // Nombre de usuario suelto (>=3 chars, word-boundary, case-insensitive)
         assert_eq!(sanear_texto("hola pepe!", "pepe", "EQ"), "hola <USUARIO>!");
         // Nombres cortos (<3 chars) NO se sustituyen por casualidad
@@ -1519,16 +1629,25 @@ mod pruebas {
     fn zip_contiene_html_y_json_validos() {
         use std::io::Read;
         let fuentes = fuentes_prueba(false);
-        let (bytes, nombre) = generar_zip_reporte_con(&fuentes, false, false, "x").expect("zip generado");
+        let (bytes, nombre) =
+            generar_zip_reporte_con(&fuentes, false, false, "x").expect("zip generado");
         assert!(nombre.starts_with("dstforge_diagnostico_"));
         assert!(nombre.ends_with(".zip"));
         let mut archivo = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip legible");
         assert_eq!(archivo.len(), 2);
         let mut html = String::new();
-        archivo.by_name("reporte_dstforge.html").unwrap().read_to_string(&mut html).unwrap();
+        archivo
+            .by_name("reporte_dstforge.html")
+            .unwrap()
+            .read_to_string(&mut html)
+            .unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"));
         let mut json_txt = String::new();
-        archivo.by_name("reporte_dstforge.json").unwrap().read_to_string(&mut json_txt).unwrap();
+        archivo
+            .by_name("reporte_dstforge.json")
+            .unwrap()
+            .read_to_string(&mut json_txt)
+            .unwrap();
         let datos: Value = serde_json::from_str(&json_txt).expect("JSON válido");
         assert_eq!(datos["meta"]["app"], json!("DSTForge"));
     }
@@ -1557,7 +1676,10 @@ mod pruebas {
         let valor = str_o_vacio(Some(&json!("<USUARIO>")));
         assert_eq!(valor, "<USUARIO>");
         let html = campo_kv("Usuario", &valor);
-        assert!(html.contains("<div class=\"val\">&lt;USUARIO&gt;</div>"), "{html}");
+        assert!(
+            html.contains("<div class=\"val\">&lt;USUARIO&gt;</div>"),
+            "{html}"
+        );
         assert!(!html.contains("&amp;lt;"), "doble escape: {html}");
         // Comparación con el camino antiguo (pre-escape + escape interno).
         let doble = campo_kv("Usuario", &esc_valor(Some(&json!("<USUARIO>"))));

@@ -59,16 +59,12 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
 
-      # Informativo: deuda preexistente de formato (581 bloques en 20 archivos)
-      # detectada en local antes de activar la CI. No bloquea el pipeline.
-      - name: cargo fmt --check (informativo)
-        continue-on-error: true
+      # --- Gate formato Rust ---
+      - name: cargo fmt --check
         run: cargo fmt --check
         working-directory: src-tauri
 
-      # Informativo: 96 avisos preexistentes de clippy en local (toolchain actual).
-      # No bloquea el pipeline hasta sanear esa deuda.
-      - name: cargo clippy (informativo)
-        continue-on-error: true
-        run: cargo clippy --locked --bin dstforge -- -D warnings
+      # --- Gate clippy sin warnings (incluye tests y targets del binario) ---
+      - name: cargo clippy (-D warnings)
+        run: cargo clippy --locked --bin dstforge --all-targets -- -D warnings
         working-directory: src-tauri

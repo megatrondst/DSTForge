@@ -66,7 +66,11 @@ pub fn directorio_datos() -> PathBuf {
 pub fn modo_datos() -> &'static str {
     let base = normalizar(&carpeta_base());
     let ruta = normalizar(&directorio_datos());
-    if base == ruta { "portable" } else { "appdata" }
+    if base == ruta {
+        "portable"
+    } else {
+        "appdata"
+    }
 }
 
 /// Compara rutas de forma insensible a mayúsculas/separadores (Windows).
@@ -215,9 +219,7 @@ const COORDENADA_EXTREMA: i32 = -32_000;
 /// - garantiza `ancho >= 960` y `alto >= 640` (recorta hacia abajo lo que
 ///   Windows haya reportado de más, y eleva lo que haya de menos).
 pub fn sanear_estado(estado: EstadoVentana) -> EstadoVentana {
-    let posicion_invalida = estado
-        .x
-        .is_some_and(|x| x <= COORDENADA_EXTREMA)
+    let posicion_invalida = estado.x.is_some_and(|x| x <= COORDENADA_EXTREMA)
         || estado.y.is_some_and(|y| y <= COORDENADA_EXTREMA);
     let (x, y) = if posicion_invalida {
         (None, None)
@@ -334,8 +336,7 @@ pub fn respaldos_existentes() -> Vec<(String, PathBuf)> {
 fn marca_zip() -> String {
     crate::api_common::marca_local()
         .replace(' ', "_")
-        .replace('-', "")
-        .replace(':', "")
+        .replace(['-', ':'], "")
 }
 
 /// Genera en memoria (deflate) el .zip con los respaldos existentes.

@@ -163,11 +163,7 @@ pub(crate) fn resolver_location(actual: &UrlHttps, location: &str) -> Result<Str
         return Ok(format!("https://{}{}{}", actual.host, sufijo_puerto, loc));
     }
 
-    let ruta_base = actual
-        .ruta_y_query
-        .split('?')
-        .next()
-        .unwrap_or("/");
+    let ruta_base = actual.ruta_y_query.split('?').next().unwrap_or("/");
     if loc.starts_with('?') {
         return Ok(format!(
             "https://{}{}{}{}",
@@ -292,7 +288,11 @@ mod imp {
         .map_err(|e| format!("No se pudo leer header Location: {e}"))?;
         let chars = (tam_real as usize) / 2;
         let slice = &buf[..chars.min(buf.len())];
-        let limpio = slice.iter().take_while(|&&c| c != 0).copied().collect::<Vec<_>>();
+        let limpio = slice
+            .iter()
+            .take_while(|&&c| c != 0)
+            .copied()
+            .collect::<Vec<_>>();
         Ok(String::from_utf16_lossy(&limpio))
     }
 

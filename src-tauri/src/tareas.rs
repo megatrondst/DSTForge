@@ -45,7 +45,9 @@ pub const ARCHIVO_RESPALDO: &str = "dstforge_tareas_backup.json";
 /// (`\Microsoft\Windows\...`, sin sensibles a mayúsculas). Esas tareas se
 /// muestran de solo lectura y el toggle las bloquea con 403.
 pub fn es_sistema(ruta: &str) -> bool {
-    ruta.trim().to_lowercase().starts_with("\\microsoft\\windows\\")
+    ruta.trim()
+        .to_lowercase()
+        .starts_with("\\microsoft\\windows\\")
 }
 
 /// Recorta a `Option<&Value>` como texto sin espacios sobrantes; None/otros
@@ -253,7 +255,8 @@ pub fn escribir_respaldo_tareas(
     };
     let cuerpo = serde_json::to_string_pretty(&json!({ "respaldos": respaldo }))
         .map_err(|e| format!("JSON de respaldo inválido: {e}"))?;
-    std::fs::write(&tmp, cuerpo).map_err(|e| format!("No se pudo escribir {}: {e}", tmp.display()))?;
+    std::fs::write(&tmp, cuerpo)
+        .map_err(|e| format!("No se pudo escribir {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, ruta_archivo)
         .map_err(|e| format!("No se pudo renombrar el respaldo: {e}"))?;
     Ok(())
@@ -376,6 +379,7 @@ type ResultadoToggle = Result<(u16, Value), String>;
 ///   3) ejecuta `Disable-ScheduledTask` / `Enable-ScheduledTask` (403 con
 ///      `requiere_admin` si el token actual no tiene privilegios);
 ///   4) reconsulta el estado y devuelve `{ok, estado, habilitada, mensaje}`.
+///
 /// El bloqueo `\Microsoft\Windows\` NO se hace aquí: lo aplica el handler
 /// (403 `tarea_sistema`) ANTES de entrar, para no gastar PowerShell.
 pub fn cambiar_estado_tarea(ruta: &str, nombre: &str, habilitar: bool) -> ResultadoToggle {
@@ -431,7 +435,11 @@ pub fn cambiar_estado_tarea(ruta: &str, nombre: &str, habilitar: bool) -> Result
     }
 
     // 3) Cambio real: Enable/Disable-ScheduledTask con argumentos escapados.
-    let cmdlet = if habilitar { "Enable-ScheduledTask" } else { "Disable-ScheduledTask" };
+    let cmdlet = if habilitar {
+        "Enable-ScheduledTask"
+    } else {
+        "Disable-ScheduledTask"
+    };
     let script = format!(
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\
 $ErrorActionPreference='Stop';\
@@ -450,10 +458,16 @@ $ErrorActionPreference='Stop';\
     ]);
     let salida = api_common::ejecutar_con_sondeo(&mut cmd, TIMEOUT_TOGGLE, None);
     if salida.agotado {
-        return Ok((500, json!({ "error": "PowerShell excedió el tiempo límite" })));
+        return Ok((
+            500,
+            json!({ "error": "PowerShell excedió el tiempo límite" }),
+        ));
     }
     if let Some(fallo) = &salida.fallo {
-        return Ok((500, json!({ "error": format!("No se pudo ejecutar el cambio: {fallo}") })));
+        return Ok((
+            500,
+            json!({ "error": format!("No se pudo ejecutar el cambio: {fallo}") }),
+        ));
     }
     if salida.codigo != 0 {
         let detalle = salida.stderr.trim().to_string();
@@ -463,7 +477,7 @@ $ErrorActionPreference='Stop';\
                 json!({
                     "error": format!(
                         "Se requieren privilegios de administrador para «{cmdlet}» \
-({nombre}); ejecuta DSTForge en Modo administrador / administrator mode is required"
+                ({nombre}); ejecuta DSTForge en Modo administrador / administrator mode is required"
                     ),
                     "codigo": "requiere_admin",
                 }),
@@ -474,10 +488,7 @@ $ErrorActionPreference='Stop';\
         } else {
             format!(": {detalle}")
         };
-        return Ok((
-            500,
-            json!({ "error": format!("El cambio falló{sufijo}") }),
-        ));
+        return Ok((500, json!({ "error": format!("El cambio falló{sufijo}") })));
     }
 
     // 4) Reconsulta del estado resultante.
@@ -579,7 +590,7 @@ pub async fn api_tareas_toggle(
     }
     // bloqueante devuelve Result<Result<(u16, Value), String>, String>.
     match api_common::bloqueante(move || cambiar_estado_tarea(&ruta, &nombre, habilitar)).await {
-        Ok(Ok((codigo, valor))) if codigo == 200 => api_common::json_resp(valor),
+        Ok(Ok((200, valor))) => api_common::json_resp(valor),
         Ok(Ok((codigo, valor))) => api_common::json_resp_codigo(codigo, valor),
         Ok(Err(e)) | Err(e) => {
             api_common::json_error(500, &format!("No se pudo cambiar la tarea: {e}"))
@@ -670,19 +681,33 @@ mod tests {
     fn parser_detecta_es_sistema_y_filtro_incluir_sistema() {
         let mixta = json!([
             tarea_json("\\Microsoft\\Windows\\TaskScheduler\\", "Registry", "Ready"),
-            tarea_json("\\Microsoft\\Windows\\UpdateOrchestrator\\", "Reboot", "Ready"),
+            tarea_json(
+                "\\Microsoft\\Windows\\UpdateOrchestrator\\",
+                "Reboot",
+                "Ready"
+            ),
             tarea_json("\\MiCarpeta\\", "Usuario", "Disabled"),
         ]);
         let por_defecto = parsear_tareas(Some(&mixta), false);
-        assert_eq!(por_defecto.len(), 1, "por defecto oculta \\Microsoft\\Windows\\*");
+        assert_eq!(
+            por_defecto.len(),
+            1,
+            "por defecto oculta \\Microsoft\\Windows\\*"
+        );
         assert_eq!(por_defecto[0]["id_completo"], "\\MiCarpeta\\Usuario");
 
         let con_sistema = parsear_tareas(Some(&mixta), true);
         assert_eq!(con_sistema.len(), 3);
         assert_eq!(con_sistema[0]["es_sistema"], true);
-        assert_eq!(con_sistema[0]["requiere_admin"], true, "núcleo Windows => admin");
+        assert_eq!(
+            con_sistema[0]["requiere_admin"], true,
+            "núcleo Windows => admin"
+        );
         assert_eq!(con_sistema[2]["es_sistema"], false);
-        assert_eq!(con_sistema[2]["habilitada"], false, "Disabled => habilitada=false");
+        assert_eq!(
+            con_sistema[2]["habilitada"], false,
+            "Disabled => habilitada=false"
+        );
         // Mayúsculas distintas también cuentan como sistema.
         assert!(es_sistema("\\MICROSOFT\\Windows\\Foo\\"));
         assert!(es_sistema("\\microsoft\\windows\\"));
@@ -735,7 +760,10 @@ mod tests {
         // Escritura inicial: crea carpeta, archivo y deja el .tmp consumido.
         escribir_respaldo_tareas(&ruta, "\\X\\T", "\\X\\", "T", true).unwrap();
         assert!(ruta.exists(), "el respaldo existe");
-        assert!(!ruta.with_extension("json.tmp").exists(), "no queda .tmp colgando");
+        assert!(
+            !ruta.with_extension("json.tmp").exists(),
+            "no queda .tmp colgando"
+        );
         // Segunda tarea: conserva la primera.
         escribir_respaldo_tareas(&ruta, "\\Y\\U", "\\Y\\", "U", false).unwrap();
         // Misma tarea otra vez: reemplaza, NO duplica.
@@ -769,7 +797,9 @@ mod tests {
 
         let texto = std::fs::read_to_string(&ruta).unwrap();
         let valor: Value = serde_json::from_str(&texto).unwrap();
-        let respaldos = valor["respaldos"].as_array().expect("«respaldos» es un arreglo");
+        let respaldos = valor["respaldos"]
+            .as_array()
+            .expect("«respaldos» es un arreglo");
         assert_eq!(respaldos.len(), 3, "3 entradas planas, sin anidamiento");
         for e in respaldos {
             assert!(e.get("respaldos").is_none(), "entrada anidada: {e}");
@@ -807,9 +837,10 @@ mod tests {
 
         // Re-escritura (con otra tarea nueva): JSON final plano de un nivel.
         escribir_respaldo_tareas(&ruta, "\\Otra\\T", "\\Otra\\", "T", true).unwrap();
-        let valor: Value =
-            serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap()).unwrap();
-        let respaldos = valor["respaldos"].as_array().expect("arreglo de un único nivel");
+        let valor: Value = serde_json::from_str(&std::fs::read_to_string(&ruta).unwrap()).unwrap();
+        let respaldos = valor["respaldos"]
+            .as_array()
+            .expect("arreglo de un único nivel");
         assert_eq!(respaldos.len(), 3, "2 legacy + 1 nueva, todas planas");
         assert!(respaldos.iter().all(|e| e.get("respaldos").is_none()));
         assert!(
@@ -851,8 +882,10 @@ mod tests {
             .unwrap_or_else(|e| panic!("conexión a 127.0.0.1:{puerto}{ruta}: {e}"));
         socket
             .write_all(
-                format!("GET {ruta} HTTP/1.1\r\nHost: 127.0.0.1:{puerto}\r\nConnection: close\r\n\r\n")
-                    .as_bytes(),
+                format!(
+                    "GET {ruta} HTTP/1.1\r\nHost: 127.0.0.1:{puerto}\r\nConnection: close\r\n\r\n"
+                )
+                .as_bytes(),
             )
             .await
             .unwrap();
@@ -891,7 +924,10 @@ mod tests {
         for (k, v) in extra {
             pet.push_str(&format!("{k}: {v}\r\n"));
         }
-        pet.push_str(&format!("Connection: close\r\nContent-Length: {}\r\n\r\n{cuerpo}", cuerpo.len()));
+        pet.push_str(&format!(
+            "Connection: close\r\nContent-Length: {}\r\n\r\n{cuerpo}",
+            cuerpo.len()
+        ));
         socket.write_all(pet.as_bytes()).await.unwrap();
         let mut respuesta = Vec::new();
         socket.read_to_end(&mut respuesta).await.unwrap();
@@ -991,7 +1027,9 @@ mod tests {
         let valor2: Value = serde_json::from_str(&texto2).unwrap();
         let con_sistema = valor2["tareas"].as_array().unwrap();
         assert!(
-            con_sistema.iter().any(|t| t["es_sistema"].as_bool() == Some(true)),
+            con_sistema
+                .iter()
+                .any(|t| t["es_sistema"].as_bool() == Some(true)),
             "?incluir_sistema=1 debe incluir \\Microsoft\\Windows\\ ({} vs {})",
             con_sistema.len(),
             valor["tareas"].as_array().unwrap().len()
