@@ -16,6 +16,11 @@
 //! su sección registra un dict/error limpio y el resto del reporte se genera
 //! igualmente. Ningún fallo parcial aborta el reporte.
 //!
+//! IMP-02: el reporte es 100 % offline por defecto. La IP pública
+//! (`api.ipify.org`) SOLO se consulta con el parámetro explícito
+//! `incluir_ip_publica=1|true|si`; sin él la sección queda
+//! `{ok: false, ip: null, omitido_offline: true}`.
+//!
 //! Modo privacidad (`privacidad=1|true|si`):
 //!   * NO se consulta la IP pública (se marca `oculto_privacidad`);
 //!   * el nombre de usuario y el del equipo se sustituyen por «<USUARIO>» y
@@ -257,9 +262,16 @@ fn equipo_real() -> String {
 /// Reúne el diagnóstico completo del equipo en un dict JSON-serializable con
 /// las fuentes inyectadas (estructura documentada en la cabecera del módulo;
 /// equivale a `generar_datos_reporte(privacidad, fuentes, nota)`).
+///
+/// IMP-02: la consulta de IP pública es OPT-IN. Con
+/// `incluir_ip_publica = false` (valor por defecto de la generación) NO se
+/// invoca la fuente `ip_publica` (ni `api.ipify.org` en las fuentes reales)
+/// y la sección queda `{ok: false, ip: null, omitido_offline: true}`: el
+/// reporte es 100 % offline salvo petición explícita del usuario.
 pub fn generar_datos_reporte_con(
     fuentes: &Fuentes,
     privacidad: bool,
+    incluir_ip_publica: bool,
     nota: &str,
 ) -> Value {
     // Nota opcional del usuario: se trunca a 400 caracteres. El escape XSS se
@@ -300,10 +312,14 @@ pub fn generar_datos_reporte_con(
     let puertos = datos_o_error(fuentes, "puertos", json!({ "conexiones": [] }));
 
     // IP pública: en modo privacidad NO se consulta (no se llama al servicio).
+    // IMP-02: fuera de privacidad también queda omitida salvo opt-in explícito
+    // (`incluir_ip_publica = true`); por defecto el reporte no sale a internet.
     let ip_publica = if privacidad {
         json!({ "ok": false, "ip": null, "oculto_privacidad": true })
-    } else {
+    } else if incluir_ip_publica {
         datos_o_error(fuentes, "ip_publica", json!({ "ip": null }))
+    } else {
+        json!({ "ok": false, "ip": null, "omitido_offline": true })
     };
 
     // Normalización defensiva de las respuestas crudas (las fuentes reales ya
@@ -377,9 +393,9 @@ pub fn generar_datos_reporte_con(
 }
 
 /// Versión con las fuentes reales (la usa el handler HTTP).
-pub fn generar_datos_reporte(privacidad: bool, nota: &str) -> Value {
+pub fn generar_datos_reporte(privacidad: bool, incluir_ip_publica: bool, nota: &str) -> Value {
     let fuentes = Fuentes::reales();
-    generar_datos_reporte_con(&fuentes, privacidad, nota)
+    generar_datos_reporte_con(&fuentes, privacidad, incluir_ip_publica, nota)
 }
 
 // ---------------------------------------------------------------------------
@@ -1149,6 +1165,17 @@ fn seccion_red(datos: &Value) -> String {
                 .to_string(),
         );
     } else if ip_pub
+        .get("omitido_offline")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        // IMP-02: omitida por defecto (reporte 100 % offline, sin opt-in).
+        bloques.push(
+            "<h3>IP pública</h3><p class=\"neu\">Omitida (offline por \
+             defecto; activa «Incluir IP pública» para consultarla).</p>"
+                .to_string(),
+        );
+    } else if ip_pub
         .get("ok")
         .and_then(Value::as_bool)
         .unwrap_or(false)
@@ -1274,9 +1301,10 @@ fn marca_archivo() -> String {
 pub fn generar_zip_reporte_con(
     fuentes: &Fuentes,
     privacidad: bool,
+    incluir_ip_publica: bool,
     nota: &str,
 ) -> Result<(Vec<u8>, String), String> {
-    let datos = generar_datos_reporte_con(fuentes, privacidad, nota);
+    let datos = generar_datos_reporte_con(fuentes, privacidad, incluir_ip_publica, nota);
     let html_reporte = renderizar_reporte_html(&datos);
     let json_reporte = serde_json::to_string_pretty(&datos)
         .map_err(|e| format!("no se pudo serializar el JSON del reporte: {e}"))?;
@@ -1308,10 +1336,11 @@ pub fn generar_zip_reporte_con(
 /// Versión con las fuentes reales (la usa el handler HTTP para formato=zip).
 pub fn generar_zip_reporte(
     privacidad: bool,
+    incluir_ip_publica: bool,
     nota: &str,
 ) -> Result<(Vec<u8>, String), String> {
     let fuentes = Fuentes::reales();
-    generar_zip_reporte_con(&fuentes, privacidad, nota)
+    generar_zip_reporte_con(&fuentes, privacidad, incluir_ip_publica, nota)
 }
 
 /// `GET /api/sistema/reporte?formato=html|json|zip&privacidad=1&nota=...`
@@ -1344,6 +1373,13 @@ pub async fn api_reporte(
         .map(|s| s.trim().to_lowercase())
         .map(|s| matches!(s.as_str(), "1" | "true" | "si"))
         .unwrap_or(false);
+    // IMP-02: IP pública opt-in — `incluir_ip_publica=1|true|si` activa la
+    // única llamada saliente del reporte (api.ipify.org); por defecto OFF.
+    let incluir_ip_publica = params
+        .get("incluir_ip_publica")
+        .map(|s| s.trim().to_lowercase())
+        .map(|s| matches!(s.as_str(), "1" | "true" | "si"))
+        .unwrap_or(false);
     // nota: (params.get("nota") or "")[:400] (el core también lo recorta)
     let nota: String = params
         .get("nota")
@@ -1355,10 +1391,10 @@ pub async fn api_reporte(
     // el triple (cuerpo, nombre, tipo-mimetype) o Err con el mensaje del fallo.
     let trabajo = api_common::bloqueante(move || -> Result<(Vec<u8>, String, String), String> {
         if formato == "zip" {
-            let (cuerpo, nombre) = generar_zip_reporte(privacidad, &nota)?;
+            let (cuerpo, nombre) = generar_zip_reporte(privacidad, incluir_ip_publica, &nota)?;
             return Ok((cuerpo, nombre, "application/zip".to_string()));
         }
-        let datos = generar_datos_reporte(privacidad, &nota);
+        let datos = generar_datos_reporte(privacidad, incluir_ip_publica, &nota);
         if formato == "json" {
             let cuerpo = serde_json::to_string_pretty(&datos)
                 .map_err(|e| format!("no se pudo serializar el JSON: {e}"))?
@@ -1426,7 +1462,7 @@ mod pruebas {
     #[test]
     fn privacidad_no_filtra_identidad_ni_red() {
         let fuentes = fuentes_prueba(false);
-        let datos = generar_datos_reporte_con(&fuentes, true, "nota de prueba con USUARIO y DESKTOP-ABC");
+        let datos = generar_datos_reporte_con(&fuentes, true, false, "nota de prueba con USUARIO y DESKTOP-ABC");
         let texto = datos.to_string();
         // meta anonimizada
         assert_eq!(datos["meta"]["usuario"], json!("<USUARIO>"));
@@ -1465,7 +1501,7 @@ mod pruebas {
     #[test]
     fn html_escapa_todo_lo_dinamico() {
         let fuentes = fuentes_prueba(false);
-        let datos = generar_datos_reporte_con(&fuentes, false, "");
+        let datos = generar_datos_reporte_con(&fuentes, false, false, "");
         let html = renderizar_reporte_html(&datos);
         // El <script> del evento debe aparecer como texto escapado, nunca crudo
         assert!(html.contains("&lt;script&gt;"), "el script debe escaparse");
@@ -1483,7 +1519,7 @@ mod pruebas {
     fn zip_contiene_html_y_json_validos() {
         use std::io::Read;
         let fuentes = fuentes_prueba(false);
-        let (bytes, nombre) = generar_zip_reporte_con(&fuentes, false, "x").expect("zip generado");
+        let (bytes, nombre) = generar_zip_reporte_con(&fuentes, false, false, "x").expect("zip generado");
         assert!(nombre.starts_with("dstforge_diagnostico_"));
         assert!(nombre.ends_with(".zip"));
         let mut archivo = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip legible");
@@ -1500,7 +1536,7 @@ mod pruebas {
     #[test]
     fn fuente_fallida_no_aborta_el_reporte() {
         let fuentes = fuentes_prueba(true);
-        let datos = generar_datos_reporte_con(&fuentes, false, "");
+        let datos = generar_datos_reporte_con(&fuentes, false, false, "");
         // La sección de eventos registra el error limpio, el resto se genera.
         let eventos = &datos["eventos_criticos"];
         assert_eq!(eventos["ok"], json!(false));

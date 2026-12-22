@@ -38,7 +38,7 @@ de terceros como `window-vibrancy`.
 
 ## Arquitectura
 
-Backend en Rust (`src-tauri/src/`), organizado en 18 módulos:
+Backend en Rust (`src-tauri/src/`), organizado en 19 módulos:
 
 | Módulo | Responsabilidad |
 |---|---|
@@ -61,6 +61,23 @@ Backend en Rust (`src-tauri/src/`), organizado en 18 módulos:
 | `versiones.rs` | Comprobación manual de versiones en GitHub Releases. |
 | `config.rs` | Configuración persistente de la aplicación. |
 | `ui_prefs.rs` | Preferencias de interfaz (idioma, modo, bandeja, etc.). |
+
+El módulo decimonoveno, `dwm` (FFI directo a `dwmapi.dll`/`user32.dll` para el
+tema oscuro y el efecto Acrylic), vive inline en `main.rs` por eso no tiene
+archivo propio.
+
+## Qué toca red y cuándo
+
+DSTForge es **100 % offline por defecto**: nada sale a internet al arrancar ni
+en segundo plano. Las únicas acciones manuales/opt-in que consultan la red son:
+
+| Acción | Destino | Cuándo |
+|---|---|---|
+| Comprobar versiones de la app | GitHub Releases (`api.github.com`) | Manual: botón «Comprobar actualizaciones» en *Ajustes*. |
+| Buscar/actualizar apps (winget) | Microsoft (winget/Windows Update) | Manual: «Buscar actualizaciones» en *Actualizaciones*. |
+| Descargar AMDNR Launcher | GitHub (releases del repo oficial) | Manual: botón de descarga en *Actualizaciones*. |
+| Tests de red (DNS, estabilidad, tracert) | Servidores DNS/Internet | Manual: acciones en la pestaña *Red*. |
+| IP pública en reportes (`api.ipify.org`) | Internet | Solo con opt-in explícito `incluir_ip_publica=1` al generar el reporte; por defecto se omite (`omitido_offline`). |
 
 ## Desarrollo
 

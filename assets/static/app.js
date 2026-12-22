@@ -149,7 +149,6 @@ const I18N={
     error_desconocido:"error desconocido",
     error:"Error: ",
     copiar_salida:"Copiar salida",
-    copiado:"\u00a1Copiado!",
     copiar_ruta:"Copiar ruta",
     mostrar_ruta_completa:"Mostrar ruta completa",
     abrir_ubicacion:"Abrir ubicaci\u00f3n",
@@ -1058,6 +1057,7 @@ const I18N={
     prog_exportando:"Exportando\u2026",
     prog_respaldando:"Respaldando\u2026",
     ia_respaldar_config_btn:"Respaldar config IA (Strata + OpenCode)",
+    config_ia_respaldada:"Config de IA respaldada",
     store_ficha_pref:"Ficha oficial de Microsoft Store: ",
     store_desinstala_pref:"Desinstala ",
     store_consultando_appx:"Consultando Get-AppxPackage\u2026",
@@ -1096,6 +1096,7 @@ const I18N={
     about_nueva:"Nueva versión disponible: {version}",
     about_nueva_publicada:"Publicada el {fecha}",
     about_error:"No se pudo comprobar: ",
+    about_respuesta_inesperada:"Respuesta inesperada del servidor",
     about_abrir:"Abrir el Release en el navegador",
     about_abrir_err:"No se pudo abrir el navegador: ",
     // v2.3: perfiles rápidos
@@ -1214,7 +1215,6 @@ const I18N={
     error_desconocido:"unknown error",
     error:"Error: ",
     copiar_salida:"Copy output",
-    copiado:"Copied!",
     copiar_ruta:"Copy path",
     mostrar_ruta_completa:"Show full path",
     abrir_ubicacion:"Open location",
@@ -2123,6 +2123,7 @@ const I18N={
     prog_exportando:"Exporting\u2026",
     prog_respaldando:"Backing up\u2026",
     ia_respaldar_config_btn:"Back up AI config (Strata + OpenCode)",
+    config_ia_respaldada:"AI config backed up",
     store_ficha_pref:"Official Microsoft Store page: ",
     store_desinstala_pref:"Uninstall ",
     store_consultando_appx:"Querying Get-AppxPackage\u2026",
@@ -2161,6 +2162,7 @@ const I18N={
     about_nueva:"New version available: {version}",
     about_nueva_publicada:"Published on {fecha}",
     about_error:"Could not check: ",
+    about_respuesta_inesperada:"Unexpected server response",
     about_abrir:"Open the release in your browser",
     about_abrir_err:"Could not open the browser: ",
     // v2.3: quick profiles
@@ -7572,7 +7574,7 @@ async function toggleAjuste(id,activar,btn){
     //                      un problema de permisos.
     //   token_invalido   → sesión caducada: recargar la página.
     const tw=((AJUSTES.estado&&AJUSTES.estado.tweaks)||[]).find(x=>x&&x.id===id);
-    const nom=(tw&&tw.titulo)||id;
+    const nom=(tw&&tweakTxt(tw,"titulo"))||id;
     const texto=String(err&&err.message?err.message:err);
     const cod=(err&&err.status===403&&err.datos)?err.datos.codigo:null;
     if(cod==="requiere_admin")AJUSTES.msgTweaks=TR("err_quote_open")+nom+TR("tweak_err_admin_tail")+texto;
@@ -7959,7 +7961,7 @@ async function comprobarActualizaciones(btn){
   try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* el repintado no debe congelar */ }
   try{
     const r=await api("/api/app/comprobar_actualizacion",{});
-    VERSIONES.estado=(r&&typeof r==="object")?r:{ok:false,error:"Respuesta inesperada del servidor"};
+    VERSIONES.estado=(r&&typeof r==="object")?r:{ok:false,error:TR("about_respuesta_inesperada")};
   }catch(err){
     VERSIONES.estado={ok:false,error:String(err&&err.message?err.message:err)};
   }finally{
@@ -8418,7 +8420,7 @@ async function exportarEntornoIA(btn){
       const href=a.href;
       setTimeout(()=>{ try{ URL.revokeObjectURL(href); }catch(e){} },2000);
     }
-    DATOS.msg="✓ Config de IA respaldada ("+nombre+").";
+    DATOS.msg="\u2713 "+TR("config_ia_respaldada")+" ("+nombre+").";
   }catch(err){
     DATOS.msg=TR("k")+(err&&err.message?err.message:err);
   }finally{
@@ -8647,6 +8649,17 @@ document.addEventListener("keydown",ev=>{
   if(b)b.click();
 });
 $("modalCancelar").addEventListener("click",()=>{$("modalFondo").classList.add("oculto");AVISO=null;});
+// a11y: Escape cierra el modal igual que «Cancelar» (mismo efecto: oculta el
+// fondo y limpia AVISO). Si el foco estaba dentro del modal, se devuelve al
+// control que lo abre (#btnVaciarSel) cuando sigue en el documento.
+document.addEventListener("keydown",(ev)=>{
+  if(ev.key!=="Escape")return;
+  const fondo=$("modalFondo");
+  if(!fondo||fondo.classList.contains("oculto"))return;
+  const dentro=fondo.contains(document.activeElement);
+  fondo.classList.add("oculto");AVISO=null;
+  if(dentro){const origen=$("btnVaciarSel");if(origen)origen.focus();}
+});
 $("modalConfirmar").addEventListener("click",async()=>{
   if(!AVISO||!RES)return;
   const btn=$("modalConfirmar"); btn.disabled=true; btn.textContent=t("vaciando");

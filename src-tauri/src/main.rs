@@ -21,7 +21,7 @@
 //! el subsistema PE en WINDOWS_GUI en builds `--release`: NUNCA se abre ventana
 //! de consola negra, ni en el arranque normal ni al elevar a Modo administrador.
 
-// Los 18 módulos se declaran AQUÍ, en un único sitio (v2.2 I9): antes seis
+// Los 19 módulos se declaran AQUÍ, en un único sitio (v2.2 I9): antes seis
 // vivían como `#[path] pub mod` dentro de server.rs, lo que dificultaba
 // rastrear la estructura del crate. Ahora todos son módulos de nivel de
 // crate y server.rs los alcanza vía `crate::…`.

@@ -318,6 +318,28 @@ pub(crate) fn amdnr_url_valida(url: &str) -> bool {
         || url.starts_with("https://objects.githubusercontent.com/")
 }
 
+/// IMP-03: si el release incluye un asset `checksums.txt` con URL HTTPS, se
+/// devuelve su URL para verificar el SHA-256 antes de mover el .exe; si no
+/// existe, la descarga NO se bloquea (solo se documenta en el mensaje).
+fn elegir_checksum_amdnr(release: &Value) -> Option<String> {
+    let assets = release.get("assets")?.as_array()?;
+    assets.iter().find_map(|a| {
+        let nombre = a
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if nombre != "checksums.txt" {
+            return None;
+        }
+        a.get("browser_download_url")
+            .and_then(Value::as_str)
+            .filter(|u| u.starts_with("https://"))
+            .map(|u| u.to_string())
+    })
+}
+
 /// Elige el asset .exe a descargar del JSON de una release de GitHub:
 /// prefiere el que trae «launcher» en el nombre; si no, el primer .exe con
 /// URL de dominio válido. None si no hay ninguno válido.
@@ -453,9 +475,19 @@ fn estado_amdnr() -> Value {
 
 /// Flujo de descarga AMDNR (BLOQUEANTE): API de releases → selección de
 /// asset → descarga a %TEMP% → movimiento a la carpeta de datos. Nunca lanza;
-/// traduce errores. Lo usan el hilo dedicado (`hilo_descargar_amdnr`) y la
-/// cola de instalación (`hilo_actualizacion`, id «AMDNR»): AMDNR se descarga
-/// del release oficial de GitHub, no de winget.
+/// traduce errores. Devuelve en `Ok` el mensaje de estado final (ruta +
+/// aviso de verificación). Lo usan el hilo dedicado (`hilo_descargar_amdnr`)
+/// y la cola de instalación (`hilo_actualizacion`, id «AMDNR»): AMDNR se
+/// descarga del release oficial de GitHub, no de winget.
+///
+/// IMP-03 hardening:
+///   * nombre temporal ÚNICO en %TEMP% (pid + nanosegundos + contador
+///     atómico): dos invocaciones concurrentes no colisionan;
+///   * `-MaximumRedirection 0` en la descarga y validación del host de
+///     `Location` contra la allowlist de GitHub (HTTPS, máx. 3 saltos);
+///   * si el release trae `checksums.txt`, se verifica el SHA-256; si no,
+///     la descarga no se bloquea pero el mensaje documenta que es un
+///     binario de terceros de GitHub sin verificación de firma.
 fn amdnr_descargar_bloqueante() -> Result<String, String> {
     (|| {
         // 1) JSON de la última release (PowerShell con User-Agent propio).
@@ -487,15 +519,50 @@ Descárgala manualmente desde la página de releases."
             "La última release de AMDNR no incluye un .exe descargable desde un dominio \
 oficial de GitHub. Descárgalo manualmente desde la página de releases.".to_string()
         })?;
-        // 3) Descarga a %TEMP% (archivo temporal con id del proceso).
-        let tmp = std::env::temp_dir().join(format!("dstforge-amdnr-{}.exe", std::process::id()));
+        // 3) Descarga a %TEMP% con nombre temporal ÚNICO (IMP-03): pid +
+        // nanosegundos del reloj + contador atómico, para que dos invocaciones
+        // concurrentes no colisionen sobre el mismo archivo.
+        static CTR_AMDNR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let ctr = CTR_AMDNR.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let tmp = std::env::temp_dir().join(format!(
+            "dstforge-amdnr-{}-{}-{}.exe",
+            std::process::id(),
+            nanos,
+            ctr
+        ));
         let tmp_ps = sistema::escapa_ps(&tmp.to_string_lossy());
         let url_ps = sistema::escapa_ps(&url);
+        // IMP-03: `-MaximumRedirection 0` + allowlist del host de `Location`
+        // ejecutada EN PowerShell (HTTPS obligatorio, máx. 3 saltos): nunca se
+        // sigue un redirect fuera de los dominios oficiales de GitHub.
         let script_dl = format!(
             "$ErrorActionPreference='Stop';\
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
-Invoke-WebRequest -Uri '{url_ps}' -OutFile '{tmp_ps}' -UseBasicParsing -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 600;\
-if((Test-Path '{tmp_ps}') -and ((Get-Item '{tmp_ps}').Length -gt 1024)){{'OK'}}else{{'FALLO'}}"
+$allowed=@('github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','raw.githubusercontent.com');\
+$url='{url_ps}';\
+$ok=$false;\
+for($i=0;$i -lt 4;$i++){{\
+try{{\
+Invoke-WebRequest -Uri $url -OutFile '{tmp_ps}' -UseBasicParsing -MaximumRedirection 0 -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 600 | Out-Null;\
+$ok=$true;\
+break;\
+}}catch{{\
+$resp=$null;\
+if($_.Exception -and $_.Exception.PSObject.Properties['Response']){{$resp=$_.Exception.Response}};\
+$code=0;$loc='';\
+if($resp){{$code=[int]$resp.StatusCode;$loc=[string]$resp.Headers['Location']}};\
+if(($code -in @(301,302,303,307,308)) -and $loc){{\
+$u=[Uri]::new([Uri]$url,$loc);\
+if(($u.Scheme -eq 'https') -and ($allowed -contains $u.Host)){{$url=$u.AbsoluteUri}}\
+else{{throw \"Redirect fuera de la allowlist: $loc\"}};\
+}}else{{throw}};\
+}}\
+}};\
+if($ok -and (Test-Path '{tmp_ps}') -and ((Get-Item '{tmp_ps}').Length -gt 1024)){{'OK'}}else{{'FALLO'}}"
         );
         let (rc, out, _err) = sistema::ps_script(&script_dl, Duration::from_secs(660));
         if rc != 0 || !out.contains("OK") {
@@ -504,6 +571,50 @@ if((Test-Path '{tmp_ps}') -and ((Get-Item '{tmp_ps}').Length -gt 1024)){{'OK'}}e
                 "La descarga de AMDNR falló o se agotó el tiempo de espera (600 s). \
 Descárgalo manualmente desde la página de releases.".to_string(),
             );
+        }
+        // 3b) IMP-03: verificación SHA-256 OPCIONAL. Si el release incluye
+        // `checksums.txt`, se compara el hash del .exe antes de moverlo; si
+        // no existe, NO se bloquea la descarga y el mensaje final documenta
+        // que se trata de un binario de terceros sin verificación de firma.
+        let mut sha_verificado = false;
+        if let Some(url_ck) = elegir_checksum_amdnr(&release) {
+            let nombre_exe = url
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            let nombre_ps = sistema::escapa_ps(&nombre_exe);
+            let url_ck_ps = sistema::escapa_ps(&url_ck);
+            let ck_tmp = std::env::temp_dir().join(format!(
+                "dstforge-amdnr-ck-{}-{}.txt",
+                std::process::id(),
+                nanos
+            ));
+            let ck_ps = sistema::escapa_ps(&ck_tmp.to_string_lossy());
+            let script_ck = format!(
+                "$ErrorActionPreference='Stop';\
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
+Invoke-WebRequest -Uri '{url_ck_ps}' -OutFile '{ck_ps}' -UseBasicParsing -Headers @{{'User-Agent'='{AMDNR_UA}'}} -TimeoutSec 60 | Out-Null;\
+$linea=Select-String -Path '{ck_ps}' -Pattern ([regex]::Escape('{nombre_ps}')) | Select-Object -First 1;\
+if(-not $linea){{throw 'Checksum ausente'}};\
+$esperado=((($linea.Line -split '\\s+')[0]).Trim()).ToUpper();\
+$h=((Get-FileHash -Algorithm SHA256 -Path '{tmp_ps}').Hash).ToUpper();\
+if($esperado -eq $h){{'OK'}}else{{'MISMATCH'}}"
+            );
+            let (rc_ck, out_ck, _err_ck) = sistema::ps_script(&script_ck, Duration::from_secs(120));
+            let _ = std::fs::remove_file(&ck_tmp);
+            if rc_ck != 0 || !out_ck.contains("OK") {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(
+                    "El SHA-256 del .exe no coincide con checksums.txt del release. \
+Descarga descartada; inténtalo de nuevo o descárgalo manualmente desde la \
+página de releases.".to_string(),
+                );
+            }
+            sha_verificado = true;
         }
         // 4) Movimiento a la RAÍZ de Descargas (rename o copia). v2.0.x
         // STRICT: el .exe queda en <Descargas>\AMDNR-Launcher.exe, sin
@@ -526,7 +637,17 @@ Descárgalo manualmente desde la página de releases.".to_string(),
                 }
             }
         }
-        Ok(destino.to_string_lossy().into_owned())
+        // IMP-03: el mensaje de estado documenta la verificación del binario.
+        let aviso_checksum = if sha_verificado {
+            "SHA-256 verificado con checksums.txt del release.".to_string()
+        } else {
+            "Sin checksums.txt en el release: binario de terceros descargado \
+de GitHub sin verificación de firma.".to_string()
+        };
+        Ok(format!(
+            "AMDNR Launcher instalado en {} ({aviso_checksum})",
+            destino.to_string_lossy()
+        ))
     })()
 }
 
@@ -536,12 +657,10 @@ Descárgalo manualmente desde la página de releases.".to_string(),
 fn hilo_descargar_amdnr() {
     AMDNR_DESCARGANDO.store(true, std::sync::atomic::Ordering::SeqCst);
     amdnr_set_mensaje("");
-    match amdnr_descargar_bloqueante() {
-        Ok(ruta) => {
-            amdnr_set_mensaje(&format!("AMDNR Launcher instalado en {ruta}"));
-        }
-        Err(mensaje) => amdnr_set_mensaje(&mensaje),
-    }
+    // IMP-03: el flujo ya devuelve el mensaje de estado completo (ruta +
+    // aviso de verificación del binario); se reporta tal cual.
+    let mensaje = amdnr_descargar_bloqueante().unwrap_or_else(|e| e);
+    amdnr_set_mensaje(&mensaje);
     AMDNR_DESCARGANDO.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -1662,12 +1781,9 @@ fn hilo_actualizacion(ids: Vec<String>, accion: &str) {
         // v2.0.x: AMDNR Launcher se descarga del release OFICIAL de GitHub
         // (flujo bloqueante, sin winget); el resto de la cola usa winget.
         let (rc, out, err) = if es_instalacion && pkg_id == AMDNR_ID {
+            // IMP-03: el flujo devuelve el mensaje de estado completo.
             match amdnr_descargar_bloqueante() {
-                Ok(ruta_inst) => (
-                    0,
-                    format!("AMDNR Launcher instalado en {ruta_inst}"),
-                    String::new(),
-                ),
+                Ok(mensaje) => (0, mensaje, String::new()),
                 Err(mensaje) => (1, String::new(), mensaje),
             }
         } else {

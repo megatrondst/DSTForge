@@ -46,9 +46,9 @@
     <div id="vacio" class="tarjeta vacio" data-i18n="banner_vacio">Pulsa &laquo;Escanear todos los discos&raquo; o escanea una carpeta para empezar.</div>
   </div>
 </main>
-<div id="modalFondo" class="modal-fondo oculto">
+<div id="modalFondo" class="modal-fondo oculto" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
   <div class="modal">
-    <h2 data-i18n="modal_titulo">Vaciar seleccionados</h2>
+    <h2 id="modalTitulo" data-i18n="modal_titulo">Vaciar seleccionados</h2>
     <p id="modalResumen" class="modal-resumen"></p>
     <p id="modalAviso" class="modal-aviso oculto" data-i18n="modal_aviso_papelera">&#9888; Vaciar la Papelera de reciclaje afecta a todos los discos conectados.</p>
     <div class="modal-botones">
@@ -74,7 +74,7 @@
   </div>
   <div class="popover-grupo">
     <div class="popover-etiqueta" data-i18n="opt_posicion">Posición de las pestañas</div>
-    <div class="popover-seg" id="segPosicion" role="group" aria-label="Posición de las pestañas">
+    <div class="popover-seg" id="segPosicion" role="group" aria-label="Posición de las pestañas" data-i18n-aria="opt_posicion">
       <button type="button" class="popover-op" data-posicion="arriba" data-i18n="opt_arriba">Arriba</button>
       <button type="button" class="popover-op" data-posicion="izquierda" data-i18n="opt_izquierda">Izquierda</button>
     </div>

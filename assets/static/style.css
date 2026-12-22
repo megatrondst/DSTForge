@@ -575,7 +575,7 @@ body.modo-normal .solo-avanzado{display:none!important}
 /* Tarjeta de la pestaña «Actualizaciones»: secciones por categoría con una
    cuadrícula de mosaicos estilo Menú Inicio de Windows 11 (emblema SVG en
    color característico + nombre centrado; al seleccionar se pinta borde azul
-   #0a84ff y badge «✓»). El estado en vivo reutiliza .act-barra/.mant-*/
+   #0a84ff y badge «✓»). El estado en vivo reutiliza .act-barra / .mant-* /
    .act-result de la cola compartida. */
 .rec-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px;margin-top:10px}
 .rec-cat{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03);padding:10px 12px}

@@ -14,8 +14,10 @@
 //! `X-Session-Token`; las rutas estáticas solo resuelven nombres embebidos
 //! (sin path traversal).
 
+use axum::extract::Request;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -134,6 +136,46 @@ pub struct EstadoServidor {
     pub puerto: u16,
     /// Estado del escaneo de almacenamiento en segundo plano.
     pub escaneo: Arc<EstadoEscaneo>,
+}
+
+/// Middleware global de validación de `Host` para las rutas `/api/*`
+/// (IMP-01: cierre de DNS rebinding en GET sensibles como `/api/datos/log`,
+/// `/api/sistema/reporte`, `/api/config/exportar` o `/api/red/wifi`).
+///
+/// Sólo se aceptan `127.0.0.1:{puerto}` o `localhost:{puerto}` (sin importar
+/// mayúsculas/minúsculas). Cualquier otro `Host` (o ausente) → 403 JSON
+/// `{ok: false, codigo: "host_invalido", error: ...}`. Las rutas fuera de
+/// `/api/*` (`/`, `/static/*`, `/heartbeat`, `/favicon.ico`) pasan sin
+/// cambio; los POST siguen validándose además con `seguridad_post` (token
+/// CSRF + Origin), este guard actúa como primera línea para TODAS las
+/// rutas `/api/*` (GET y POST).
+async fn guard_host(
+    State(estado): State<Arc<EstadoServidor>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !req.uri().path().starts_with("/api/") {
+        return next.run(req).await;
+    }
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let puerto = estado.puerto;
+    if host == format!("127.0.0.1:{puerto}") || host == format!("localhost:{puerto}") {
+        return next.run(req).await;
+    }
+    crate::api_common::json_resp_codigo(
+        403,
+        json!({
+            "ok": false,
+            "codigo": "host_invalido",
+            "error": format!("Host no permitido: {host}"),
+        }),
+    )
 }
 
 /// Crea el router axum con todas las rutas base de DSTForge v2.0.0.
@@ -349,7 +391,10 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
             post(versiones::api_comprobar_actualizacion),
         )
         .route("/api/app/abrir_release", post(versiones::api_abrir_release))
-        .with_state(estado)
+        .with_state(estado.clone())
+        // IMP-01: validación global de `Host` en TODAS las rutas `/api/*`
+        // (cierre de DNS rebinding; los POST siguen pasando por seguridad_post).
+        .layer(middleware::from_fn_with_state(estado, guard_host))
 }
 
 // ---------------------------------------------------------------------------
@@ -1451,7 +1496,7 @@ mod pruebas {
     }
 
     /// v2.3: GET /api/config/exportar devuelve el JSON versionado completo
-    /// (schema_version 1, app "dstforge", ui_prefs con las 6 claves, tweaks
+    /// (schema_version 1, app "dstforge", ui_prefs con las 7 claves, tweaks
     /// con los 11 ids del catálogo) y POST /api/config/importar respeta los
     /// gates CSRF (403 token_invalido / origen_bloqueado), rechaza con 400 un
     /// schema_version inválido y ids desconocidos, y acepta un import válido
@@ -1548,6 +1593,69 @@ mod pruebas {
         assert_eq!(valor["tweaks_aplicados"], 0);
         assert_eq!(valor["tweaks_omitidos_admin"].as_array().map(|a| a.len()), Some(0));
         assert_eq!(valor["historial_importado"], false);
+    }
+
+    /// MEN-08/IMP-01: el guard global de `Host` rechaza con 403
+    /// `host_invalido` un GET sensible con `Host: evil.example` (DNS
+    /// rebinding) y deja pasar `127.0.0.1:{puerto}` (200) y
+    /// `localhost:{puerto}` (mayúsculas incluidas).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn guard_host_rechaza_rebinding() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        const TOKEN: &str = "token-host-202";
+        let puerto = arrancar_servidor(TOKEN).await;
+
+        /// GET crudo con `Host` arbitrario; devuelve (código, cuerpo).
+        async fn get_con_host(puerto: u16, ruta: &str, host: &str) -> (u16, String) {
+            let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", puerto))
+                .await
+                .unwrap_or_else(|e| panic!("conexión a 127.0.0.1:{puerto}: {e}"));
+            socket
+                .write_all(
+                    format!("GET {ruta} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                        .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let mut respuesta = Vec::new();
+            socket.read_to_end(&mut respuesta).await.unwrap();
+            let texto = String::from_utf8_lossy(&respuesta).to_string();
+            let (cabeceras, cuerpo) = texto.split_once("\r\n\r\n").unwrap_or((&texto, ""));
+            let codigo: u16 = cabeceras
+                .lines()
+                .next()
+                .and_then(|linea| linea.split_whitespace().nth(1))
+                .and_then(|c| c.parse().ok())
+                .unwrap_or(0);
+            (codigo, cuerpo.to_string())
+        }
+
+        // 1) Host externo (rebinding): 403 con codigo host_invalido.
+        let (codigo, cuerpo) = get_con_host(puerto, "/api/config/exportar", "evil.example").await;
+        assert_eq!(codigo, 403, "Host evil.example debe dar 403");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(valor["ok"], false);
+        assert_eq!(valor["codigo"], "host_invalido");
+        assert!(valor["error"].as_str().is_some(), "el 403 debe citar el error");
+
+        // 2) Host sin puerto (mismo host pero otra entrada): también 403.
+        let (codigo, _) = get_con_host(puerto, "/api/config/exportar", "evil.example:8080").await;
+        assert_eq!(codigo, 403, "Host evil.example:8080 debe dar 403");
+
+        // 3) Host canónico 127.0.0.1:{puerto}: 200.
+        let (codigo, _) =
+            get_con_host(puerto, "/api/config/exportar", &format!("127.0.0.1:{puerto}")).await;
+        assert_eq!(codigo, 200, "Host 127.0.0.1:{puerto} debe dar 200");
+
+        // 4) localhost:{puerto} en mayúsculas: 200 (case-insensitive).
+        let (codigo, _) =
+            get_con_host(puerto, "/api/config/exportar", &format!("LOCALHOST:{puerto}")).await;
+        assert_eq!(codigo, 200, "Host LOCALHOST:{puerto} debe dar 200");
+
+        // 5) Rutas fuera de /api/* siguen sin guard (no rompen /index.html).
+        let (codigo, _) = get_con_host(puerto, "/index.html", "evil.example").await;
+        assert_eq!(codigo, 200, "/index.html no pasa por el guard de Host");
     }
 
     /// v2.0.x (bug 1b/7a): GET /api/red/info expone el estado de administrador
