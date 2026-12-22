@@ -2399,7 +2399,7 @@ mod pruebas {
     /// Códigos `be_*` del backend (v2.2 lote 7) que DEBEN existir en los dos
     /// diccionarios: cada `codigo` estructurado que emite Rust tiene traducción
     /// ES y EN con los mismos placeholders.
-    const CODIGOS_BE: [&str; 23] = [
+    const CODIGOS_BE: [&str; 24] = [
         "be_host_no_permitido",
         "be_instantanea_error_guardar",
         "be_recurso_no_encontrado",
@@ -2423,6 +2423,7 @@ mod pruebas {
         "be_requiere_admin",
         "be_token_invalido",
         "be_origen_bloqueado",
+        "be_uac_cancelado",
     ];
 
     /// Valida un diccionario: forma plano String->String, 0 duplicados y
@@ -2447,8 +2448,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1110,
-            "{ruta} debe tener 1110 claves (tiene {})",
+            1112,
+            "{ruta} debe tener 1112 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2599,8 +2600,8 @@ mod pruebas {
         let objeto: serde_json::Value =
             serde_json::from_str(cuerpo[inicio..].trim_end_matches(';'))
                 .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1110));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1110));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1112));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1112));
     }
 
     /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta

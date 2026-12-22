@@ -322,10 +322,19 @@ describe("core.js — Errores de backend (traducirBackend, mensajeError403)", ()
       "Acción desconocida: foo"
     );
 
+    assert.equal(
+      h.ctx.traducirBackend({ codigo: "uac_cancelado" }, "fallback"),
+      h.i18n.es.be_uac_cancelado
+    );
+
     h.evalExpr('IDIOMA = "en"');
     assert.equal(
       h.ctx.traducirBackend({ codigo: "accion_desconocida", params: { accion: "foo" } }, "fallback"),
       "Unknown action: foo"
+    );
+    assert.equal(
+      h.ctx.traducirBackend({ codigo: "uac_cancelado" }, "fallback"),
+      h.i18n.en.be_uac_cancelado
     );
 
     assert.equal(

@@ -1046,6 +1046,7 @@
   "about_update_btn": "Actualizar a v{version}",
   "about_updating": "Descargando y verificando SHA-256…",
   "about_update_confirm": "DSTForge descargará la versión v{version} desde GitHub, verificará su SHA-256 y se reiniciará automáticamente para aplicar el cambio.\n\n¿Continuar?",
+  "about_update_confirm_uac": "DSTForge descargará la versión v{version} desde GitHub y verificará su SHA-256. Como está instalado en una carpeta protegida, Windows pedirá permisos de administrador (UAC) para reemplazar el ejecutable y reiniciar automáticamente.\n\n¿Continuar?",
   "about_restarting": "Actualización verificada (SHA-256). Reiniciando DSTForge…",
   "about_update_err": "No se pudo actualizar: ",
   "about_sin_sha256": "Esta release no incluye SHA-256 verificable: la actualización directa está desactivada por seguridad. Descárgala desde el navegador.",
@@ -1107,6 +1108,7 @@
   "be_requiere_admin": "Esta acción requiere privilegios de administrador.",
   "be_ruta_no_encontrada": "No existe la ruta: {ruta}",
   "be_token_invalido": "Falta o no coincide el X-Session-Token",
+  "be_uac_cancelado": "Actualización cancelada: se rechazó el aviso de permisos de administrador (UAC).",
   "be_valor_binario_invalido": "El valor debe ser 0 o 1",
   "rec_nota_helium": "Helium: navegador Chromium ultraligero (~mínima RAM y disco), ideal para equipos modestos o como navegador de juegos."
 }

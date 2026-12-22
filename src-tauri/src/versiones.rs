@@ -17,8 +17,8 @@
 
 use std::cmp::Ordering;
 use std::io::Read;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -64,6 +64,7 @@ struct ActualizacionVerificada {
 
 static CANDIDATO_ACTUALIZACION: OnceLock<Mutex<Option<ActualizacionVerificada>>> = OnceLock::new();
 static ACTUALIZANDO: AtomicBool = AtomicBool::new(false);
+static SEQ_SONDA: AtomicU64 = AtomicU64::new(0);
 
 fn estado_candidato() -> &'static Mutex<Option<ActualizacionVerificada>> {
     CANDIDATO_ACTUALIZACION.get_or_init(|| Mutex::new(None))
@@ -546,6 +547,7 @@ pub fn comprobar_actualizacion_value() -> Value {
                 "url_rechazada": !url_valida,
                 "notas": release.notas,
                 "puede_actualizar_directo": puede_actualizar_directo,
+                "requiere_uac": exe_actual_requiere_uac(),
                 "sha256_origen": sha256_origen,
                 "asset_nombre": release.asset_nombre,
                 "asset_tamano": release.asset_tamano,
@@ -570,20 +572,96 @@ impl Drop for GuardActualizando {
     }
 }
 
+/// Modo de reemplazo del ejecutable durante la actualización in-app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModoReemplazo {
+    /// Carpeta escribible (modo portable): staging junto al exe y swap sin UAC.
+    Directo,
+    /// Carpeta protegida (p. ej. Program Files): staging en `%TEMP%` y swap elevado vía UAC.
+    ElevadoUac,
+}
+
+/// Error tipado al lanzar el script de reemplazo en Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ErrorSwap {
+    /// El usuario rechazó el aviso de permisos de administrador (UAC, `ERROR_CANCELLED`).
+    CanceladoUac,
+    /// Fallo técnico al preparar o lanzar el proceso de reemplazo.
+    Fallo(String),
+}
+
+/// Código Win32 `ERROR_CANCELLED` (`1223`): el usuario canceló el aviso UAC.
+const WIN32_ERROR_CANCELLED: u32 = 1223;
+
+/// Planifica la ruta de staging y el modo de reemplazo en función de si la
+/// carpeta del ejecutable actual admite escritura del usuario actual.
+fn resolver_plan_staging(
+    dir_actual: &Path,
+    dir_escribible: bool,
+    temp_dir: &Path,
+    pid: u32,
+) -> (PathBuf, ModoReemplazo) {
+    let nombre = format!("dstforge-update-{pid}.new.exe");
+    if dir_escribible {
+        (dir_actual.join(nombre), ModoReemplazo::Directo)
+    } else {
+        (temp_dir.join(nombre), ModoReemplazo::ElevadoUac)
+    }
+}
+
+/// Clasifica el código devuelto por `GetLastError()` tras fallar `ShellExecuteExW`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn clasificar_error_shellexecute(codigo_win32: u32) -> ErrorSwap {
+    if codigo_win32 == WIN32_ERROR_CANCELLED {
+        ErrorSwap::CanceladoUac
+    } else {
+        ErrorSwap::Fallo(format!(
+            "No se pudo lanzar el reemplazo con permisos de administrador (código Win32 {codigo_win32})."
+        ))
+    }
+}
+
+/// Valida una ruta antes de insertarla en el script `.cmd` de reemplazo:
+/// rechaza cadenas vacías, comillas dobles, caracteres de control y
+/// metacaracteres de expansión/encadenamiento de `cmd.exe`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn validar_ruta_script_swap(ruta: &str) -> Result<(), String> {
+    if ruta.trim().is_empty()
+        || ruta.contains('"')
+        || ruta
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '%' | '&' | '|' | '<' | '>' | '^'))
+    {
+        return Err("Ruta de ejecutable inválida para el reemplazo.".to_string());
+    }
+    Ok(())
+}
+
 fn comprobar_directorio_escribible(dir: &Path) -> Result<(), String> {
-    let sonda = dir.join(format!(".dstforge-write-check-{}.tmp", std::process::id()));
+    let seq = SEQ_SONDA.fetch_add(1, AtomicOrdering::Relaxed);
+    let sonda = dir.join(format!(
+        ".dstforge-write-check-{}-{seq}.tmp",
+        std::process::id()
+    ));
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&sonda)
-        .map_err(|e| {
-            format!(
-                "La carpeta del ejecutable no es escribible ({e}). \
-Mueve DSTForge a una carpeta con permisos de escritura o actualiza manualmente desde GitHub."
-            )
-        })?;
+        .map_err(|e| format!("La carpeta {} no es escribible ({e}).", dir.display()))?;
     let _ = std::fs::remove_file(&sonda);
     Ok(())
+}
+
+/// Indica si la carpeta del ejecutable actual requiere elevación UAC para
+/// escribir en ella (sin llamadas de red; fallback `false` si no se resuelve).
+fn exe_actual_requiere_uac() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(dir) = exe.parent() else {
+        return false;
+    };
+    comprobar_directorio_escribible(dir).is_err()
 }
 
 fn validar_cabecera_pe(ruta: &Path) -> Result<(), String> {
@@ -621,50 +699,117 @@ goto :fin\r\n\
 :lanzar\r\n\
 start \"\" \"%DST%\"\r\n\
 :fin\r\n\
+if exist \"%SRC%\" del /F /Q \"%SRC%\" >nul 2>&1\r\n\
 del \"%~f0\" >nul 2>&1\r\n"
     )
 }
 
 #[cfg(windows)]
-fn lanzar_script_swap_windows(staging: &Path, actual: &Path, pid: u32) -> Result<(), String> {
+fn lanzar_cmd_elevado_uac(script_path_s: &str) -> Result<(), ErrorSwap> {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::GetLastError;
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    let wide = |s: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+
+    let verbo = wide("runas");
+    let archivo = wide("cmd.exe");
+    let parametros_str = format!("/C \"{script_path_s}\"");
+    let parametros = wide(&parametros_str);
+
+    let mut sei = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_FLAG_NO_UI,
+        lpVerb: PCWSTR::from_raw(verbo.as_ptr()),
+        lpFile: PCWSTR::from_raw(archivo.as_ptr()),
+        lpParameters: PCWSTR::from_raw(parametros.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let res = ShellExecuteExW(&mut sei);
+        let last_err = if res.is_err() { GetLastError().0 } else { 0 };
+        if hr.is_ok() {
+            CoUninitialize();
+        }
+        if res.is_err() {
+            return Err(clasificar_error_shellexecute(last_err));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(windows)]
+fn lanzar_script_swap_windows(
+    staging: &Path,
+    actual: &Path,
+    pid: u32,
+    modo: ModoReemplazo,
+) -> Result<(), ErrorSwap> {
     use std::os::windows::process::CommandExt;
     use std::process::Stdio;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let staging_s = staging.to_string_lossy();
     let actual_s = actual.to_string_lossy();
-    if staging_s.contains('"')
-        || actual_s.contains('"')
-        || staging_s.chars().any(|c| c.is_control())
-        || actual_s.chars().any(|c| c.is_control())
-    {
-        return Err("Ruta de ejecutable inválida para el reemplazo.".to_string());
-    }
+    validar_ruta_script_swap(&staging_s).map_err(ErrorSwap::Fallo)?;
+    validar_ruta_script_swap(&actual_s).map_err(ErrorSwap::Fallo)?;
 
     let script_path = std::env::temp_dir().join(format!("dstforge-swap-{pid}.cmd"));
+    let script_path_s = script_path.to_string_lossy();
+    validar_ruta_script_swap(&script_path_s).map_err(ErrorSwap::Fallo)?;
+
     let contenido = generar_script_swap_windows(&staging_s, &actual_s, pid);
+    std::fs::write(&script_path, contenido.as_bytes()).map_err(|e| {
+        ErrorSwap::Fallo(format!("No se pudo crear el script de actualización: {e}"))
+    })?;
 
-    std::fs::write(&script_path, contenido.as_bytes())
-        .map_err(|e| format!("No se pudo crear el script de actualización: {e}"))?;
+    let resultado = match modo {
+        ModoReemplazo::Directo => std::process::Command::new("cmd.exe")
+            .args(["/C", &script_path_s])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| {
+                ErrorSwap::Fallo(format!("No se pudo lanzar el proceso de reemplazo: {e}"))
+            }),
+        ModoReemplazo::ElevadoUac => lanzar_cmd_elevado_uac(&script_path_s),
+    };
 
-    std::process::Command::new("cmd.exe")
-        .args(["/C", &script_path.to_string_lossy()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&script_path);
-            format!("No se pudo lanzar el proceso de reemplazo: {e}")
-        })?;
+    if resultado.is_err() {
+        let _ = std::fs::remove_file(&script_path);
+    }
 
-    Ok(())
+    resultado
 }
 
 #[cfg(not(windows))]
-fn lanzar_script_swap_windows(_staging: &Path, _actual: &Path, _pid: u32) -> Result<(), String> {
-    Err("La actualización in-app solo está disponible en Windows.".to_string())
+fn lanzar_script_swap_windows(
+    _staging: &Path,
+    _actual: &Path,
+    _pid: u32,
+    _modo: ModoReemplazo,
+) -> Result<(), ErrorSwap> {
+    Err(ErrorSwap::Fallo(
+        "La actualización in-app solo está disponible en Windows.".to_string(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -792,12 +937,21 @@ Comprueba actualizaciones primero.",
             "No se pudo resolver la carpeta del ejecutable actual.",
         );
     };
-    if let Err(e) = comprobar_directorio_escribible(dir_actual) {
-        return api_common::json_error(400, &e);
+    let dir_escribible = comprobar_directorio_escribible(dir_actual).is_ok();
+    let temp_dir = std::env::temp_dir();
+    if !dir_escribible {
+        if let Err(e) = comprobar_directorio_escribible(&temp_dir) {
+            return api_common::json_error(
+                500,
+                &format!(
+                    "La carpeta temporal de Windows no es escribible para preparar la actualización ({e})."
+                ),
+            );
+        }
     }
 
     let pid = std::process::id();
-    let staging = dir_actual.join(format!("dstforge-update-{pid}.new.exe"));
+    let (staging, modo) = resolver_plan_staging(dir_actual, dir_escribible, &temp_dir, pid);
     let staging_dl = staging.clone();
     let url_dl = candidato.asset_url.clone();
     let sha_esperado = candidato.sha256_esperado.clone();
@@ -843,9 +997,28 @@ Actualización cancelada por seguridad."
         }
     };
 
-    if let Err(e) = lanzar_script_swap_windows(&staging, &exe_actual, pid) {
-        let _ = std::fs::remove_file(&staging);
-        return api_common::json_error(500, &e);
+    let staging_swap = staging.clone();
+    let exe_swap = exe_actual.clone();
+    let lanzamiento = api_common::bloqueante(move || {
+        lanzar_script_swap_windows(&staging_swap, &exe_swap, pid, modo)
+    })
+    .await;
+
+    match lanzamiento {
+        Ok(Ok(())) => {}
+        Ok(Err(ErrorSwap::CanceladoUac)) => {
+            let _ = std::fs::remove_file(&staging);
+            // No borrar CANDIDATO_ACTUALIZACION: permite reintentar sin volver a consultar GitHub.
+            return api_common::json_error_codigo(
+                400,
+                "uac_cancelado",
+                "Actualización cancelada: se rechazó el aviso de permisos de administrador (UAC).",
+            );
+        }
+        Ok(Err(ErrorSwap::Fallo(e))) | Err(e) => {
+            let _ = std::fs::remove_file(&staging);
+            return api_common::json_error(500, &e);
+        }
     }
 
     // Mantener bloqueado durante los 600 ms previos al cierre del proceso.
@@ -865,6 +1038,7 @@ Actualización cancelada por seguridad."
         "asset_nombre": candidato.asset_nombre,
         "sha256": sha256_real,
         "reiniciando": true,
+        "requiere_uac": matches!(modo, ModoReemplazo::ElevadoUac),
     }))
 }
 
@@ -1190,17 +1364,99 @@ mod pruebas {
     }
 
     #[test]
+    fn resolver_plan_staging_elige_directo_o_uac() {
+        let dir_portable = Path::new(r"D:\Portable\DSTForge");
+        let dir_protegida = Path::new(r"C:\Program Files\DSTForge");
+        let temp_dir = Path::new(r"C:\Temp");
+
+        let (staging_directo, modo_directo) =
+            resolver_plan_staging(dir_portable, true, temp_dir, 4321);
+        assert_eq!(modo_directo, ModoReemplazo::Directo);
+        assert_eq!(
+            staging_directo,
+            dir_portable.join("dstforge-update-4321.new.exe")
+        );
+
+        let (staging_uac, modo_uac) = resolver_plan_staging(dir_protegida, false, temp_dir, 4321);
+        assert_eq!(modo_uac, ModoReemplazo::ElevadoUac);
+        assert_eq!(staging_uac, temp_dir.join("dstforge-update-4321.new.exe"));
+    }
+
+    #[test]
     fn generar_script_swap_windows_usa_ping_y_find_exacto_sin_timeout() {
         let script = generar_script_swap_windows(
-            r"C:\app\dstforge-update-1234.new.exe",
-            r"C:\app\dstforge.exe",
+            r"C:\Temp\dstforge-update-1234.new.exe",
+            r"C:\Program Files\DSTForge\dstforge.exe",
             1234,
         );
+        assert!(script.contains(r#"set "SRC=C:\Temp\dstforge-update-1234.new.exe""#));
+        assert!(script.contains(r#"set "DST=C:\Program Files\DSTForge\dstforge.exe""#));
+        assert!(script.contains(r#"move /Y "%SRC%" "%DST%" >nul 2>&1"#));
+        assert!(script.contains(r#"start "" "%DST%""#));
         assert!(script.contains("ping -n 2 127.0.0.1 >nul"));
         assert!(script.contains(r#"find " %PID% ""#));
         assert!(script.contains("for /L %%i in (1,1,20) do ("));
         assert!(script.contains("for /L %%r in (1,1,15) do ("));
         assert!(!script.contains("timeout "));
+
+        let idx_fin = script.find(":fin\r\n").expect("etiqueta :fin");
+        let idx_limpieza_src = script
+            .find(r#"if exist "%SRC%" del /F /Q "%SRC%" >nul 2>&1"#)
+            .expect("limpieza de %SRC% en :fin");
+        let idx_autolimpieza = script
+            .find(r#"del "%~f0" >nul 2>&1"#)
+            .expect("autolimpieza del script");
+        assert!(idx_fin < idx_limpieza_src);
+        assert!(idx_limpieza_src < idx_autolimpieza);
+    }
+
+    #[test]
+    fn validar_ruta_script_swap_y_mapeo_error_cancelled() {
+        assert!(validar_ruta_script_swap(r"C:\Program Files\DSTForge\dstforge.exe").is_ok());
+        assert!(validar_ruta_script_swap(r"C:\Program Files (x86)\DSTForge\dstforge.exe").is_ok());
+
+        assert!(validar_ruta_script_swap("").is_err());
+        assert!(validar_ruta_script_swap("   ").is_err());
+        assert!(validar_ruta_script_swap(r#"C:\Program Files\"bad"\dstforge.exe"#).is_err());
+        assert!(validar_ruta_script_swap("C:\\app\\dstforge.exe\r\ncalc.exe").is_err());
+        assert!(validar_ruta_script_swap("C:\\app\\dstforge\0.exe").is_err());
+        assert!(validar_ruta_script_swap(r"%TEMP%\dstforge.exe").is_err());
+        assert!(validar_ruta_script_swap(r"C:\app\dstforge.exe & calc.exe").is_err());
+        assert!(validar_ruta_script_swap(r"C:\app\dstforge.exe | calc.exe").is_err());
+
+        assert_eq!(
+            clasificar_error_shellexecute(WIN32_ERROR_CANCELLED),
+            ErrorSwap::CanceladoUac
+        );
+        assert!(matches!(
+            clasificar_error_shellexecute(5),
+            ErrorSwap::Fallo(msg) if msg.contains("5")
+        ));
+    }
+
+    #[test]
+    fn validar_cabecera_pe_valida_mz_y_rechaza_invalidos() {
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        let ruta_ok = base.join(format!("dstforge-test-pe-ok-{pid}.bin"));
+        let ruta_no_pe = base.join(format!("dstforge-test-pe-bad-{pid}.bin"));
+        let ruta_corto = base.join(format!("dstforge-test-pe-short-{pid}.bin"));
+
+        std::fs::write(&ruta_ok, b"MZ\x90\x00\x03\x00").expect("escribir PE válido");
+        std::fs::write(&ruta_no_pe, b"PK\x03\x04zipdata").expect("escribir no-PE");
+        std::fs::write(&ruta_corto, b"M").expect("escribir archivo corto");
+
+        let res_ok = validar_cabecera_pe(&ruta_ok);
+        let res_no_pe = validar_cabecera_pe(&ruta_no_pe);
+        let res_corto = validar_cabecera_pe(&ruta_corto);
+
+        let _ = std::fs::remove_file(&ruta_ok);
+        let _ = std::fs::remove_file(&ruta_no_pe);
+        let _ = std::fs::remove_file(&ruta_corto);
+
+        assert!(res_ok.is_ok());
+        assert!(res_no_pe.is_err());
+        assert!(res_corto.is_err());
     }
 
     #[test]

@@ -984,7 +984,8 @@ async function abrirRelease(url){
 async function aplicarActualizacion(estado){
   if(!estado||VERSIONES.actualizando)return;
   const ver=estado.version_nueva||estado.tag||"";
-  if(!confirm(TR("about_update_confirm",{version:ver})))return;
+  const claveConfirm=estado.requiere_uac?"about_update_confirm_uac":"about_update_confirm";
+  if(!confirm(TR(claveConfirm,{version:ver})))return;
   VERSIONES.actualizando=true; VERSIONES.msgActualizar=null;
   try{ if(TAB==="ajustes")renderTabs(); }catch(e){ /* idem */ }
   try{
