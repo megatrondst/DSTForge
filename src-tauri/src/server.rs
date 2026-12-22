@@ -2242,11 +2242,11 @@ mod pruebas {
     ];
 
     /// Valida un diccionario: forma plano String->String, 0 duplicados y
-    /// exactamente 1093 claves (1047 del lote 6a + 22 códigos `be_*` del
-    /// lote 7 + 17 del lote 8: 16 claves `inst_*` + `be_instantanea_error_guardar`
-    /// + 7 del lote 9: `lim_cache_cargo`, `lim_steam_commonredist`,
-    /// `sub_gaming`, `opt_in`, `opt_in_tooltip`, `bat_salud` y `bat_ciclos`;
-    /// ninguna perdida en ninguna extracción).
+    /// exactamente 1102 claves (1047 del lote 6a + 22 códigos `be_*` del
+    /// lote 7 + 17 del lote 8 + 7 del lote 9 + 9 del lote 10: `firma_th`,
+    /// `firma_valida`, `firma_sin_firma`, `firma_invalida`,
+    /// `firma_no_verificable` y sus 4 tooltips `*_tip`; ninguna perdida en
+    /// ninguna extracción).
     fn validar_diccionario(ruta: &str, json: &str) -> std::collections::HashSet<String> {
         let dic = DiccionarioPlano::deserialize(&mut serde_json::Deserializer::from_str(json))
             .unwrap_or_else(|e| panic!("{ruta}: JSON inválido o no plano String->String: {e}"));
@@ -2263,8 +2263,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1093,
-            "{ruta} debe tener 1093 claves (tiene {})",
+            1102,
+            "{ruta} debe tener 1102 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2351,8 +2351,8 @@ mod pruebas {
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
         let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
             .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1093));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1093));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1102));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1102));
     }
 
     /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta

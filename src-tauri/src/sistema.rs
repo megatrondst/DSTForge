@@ -424,6 +424,575 @@ fn listar_tareas_logon() -> Vec<Value> {
     tareas
 }
 
+// ---------------------------------------------------------------------------
+// Firma Authenticode de las entradas de inicio (v2.2 lote 10)
+// ---------------------------------------------------------------------------
+//
+// Verificación LOCAL y 100 % offline de cada ejecutable del inicio con
+// `WinVerifyTrust` (crate `windows 0.58`): sin CRL ni OCSP, thanks a
+// `WTD_REVOKE_NONE` + `WTD_CACHE_ONLY_URL_RETRIEVAL |
+// WTD_REVOCATION_CHECK_NONE`. El editor de la firma se lee con
+// `CryptQueryObject` + `CertGetNameStringW` (solo datos locales del
+// certificado, cero red).
+//
+// Nota sobre firmas de catálogo (p. ej. `SecurityHealthSystray.exe`):
+// `WinVerifyTrust` con `WTD_CHOICE_FILE` también valida la firma de
+// catálogo asociada al archivo, así que devuelve ERROR_SUCCESS sin red.
+// En esos casos `CryptQueryObject` no encuentra firma incrustada y el
+// editor queda `None` (comportamiento documentado, no es un error).
+
+/// Extensiones que identifican un binario PE verificable con Authenticode.
+const FIRMA_EXT_OK: [&str; 4] = ["exe", "dll", "sys", "msi"];
+
+/// `TRUST_E_NOSIGNATURE` (0x800B0100): el archivo no lleva firma.
+const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100u32 as i32;
+
+/// Expande variables de entorno `%VAR%` de una ruta Windows (p. ej.
+/// `%SystemRoot%`, `%ProgramFiles%`, `%LOCALAPPDATA%`). Una `%VAR%` sin
+/// cerrar o desconocida se conserva literal (la verificación posterior la
+/// marcará «no verificable»).
+fn expande_vars_entorno(texto: &str) -> String {
+    let mut resultado = String::with_capacity(texto.len());
+    let mut resto = texto;
+    while let Some(idx) = resto.find('%') {
+        resultado.push_str(&resto[..idx]);
+        resto = &resto[idx + 1..];
+        let Some(fin) = resto.find('%') else {
+            resultado.push('%');
+            continue;
+        };
+        let var = &resto[..fin];
+        resto = &resto[fin + 1..];
+        match std::env::var(var) {
+            Ok(valor) => resultado.push_str(&valor),
+            Err(_) => {
+                resultado.push('%');
+                resultado.push_str(var);
+                resultado.push('%');
+            }
+        }
+    }
+    resultado.push_str(resto);
+    resultado
+}
+
+/// Extrae la ruta del ejecutable de un comando de inicio y devuelve `None`
+/// si no apunta a un binario PE verificable (`.exe/.dll/.sys/.msi`):
+///   * ruta entrecomillada con argumentos: `"C:\App\app.exe" --flag`;
+///   * ruta sin comillas con espacios internos: `C:\Program Files\App\app.exe --flag`
+///     (se acumulan piezas hasta la primera con extensión ejecutable);
+///   * ruta directa simple, con expansión posterior de `%VAR%`.
+/// Scripts (`.bat/.cmd/.vbs/.ps1`), comandos sin extensión y vacíos → `None`.
+pub(crate) fn extraer_ejecutable(comando: &str) -> Option<String> {
+    let texto = comando.trim();
+    if texto.is_empty() {
+        return None;
+    }
+    let bruto: String = if texto.starts_with('"') {
+        // Ruta entrecomillada: lo que hay dentro de la primera pareja de
+        // comillas; el resto (si existe) son argumentos.
+        texto[1..].split_once('"')?.0.to_string()
+    } else {
+        // Ruta sin comillas: acumular piezas hasta la primera que termine en
+        // extensión ejecutable (cubre espacios internos sin comillas).
+        let mut piezas: Vec<&str> = Vec::new();
+        let mut ruta: Option<String> = None;
+        for pieza in texto.split_whitespace() {
+            piezas.push(pieza);
+            let bajo = pieza.to_lowercase();
+            if FIRMA_EXT_OK.iter().any(|e| bajo.ends_with(&format!(".{e}"))) {
+                ruta = Some(piezas.join(" "));
+                break;
+            }
+        }
+        ruta?
+    };
+    let ruta = bruto.trim().trim_matches('"').trim().to_string();
+    if ruta.is_empty() {
+        return None;
+    }
+    let bajo = ruta.to_lowercase();
+    if !FIRMA_EXT_OK.iter().any(|e| bajo.ends_with(&format!(".{e}"))) {
+        return None;
+    }
+    Some(expande_vars_entorno(&ruta))
+}
+
+/// Clasifica el código de retorno de `WinVerifyTrust` en un estado estable
+/// para la UI: `0` → «valida»; `TRUST_E_NOSIGNATURE` → «sin_firma»;
+/// cualquier otro error (firma alterada, revocada en caché, certificado no
+/// confiable…) → «invalida».
+pub(crate) fn clasificar_estado_wintrust(codigo: i32) -> &'static str {
+    match codigo {
+        0 => "valida",
+        TRUST_E_NOSIGNATURE => "sin_firma",
+        _ => "invalida",
+    }
+}
+
+/// Verifica la firma Authenticode de `ruta` de forma 100 % offline y
+/// devuelve `(estado, editor)`; `estado` ∈ `valida | sin_firma | invalida |
+/// no_verificable`. Una ruta inexistente es «no_verificable». Nunca lanza.
+#[cfg(windows)]
+pub(crate) fn verificar_firma_archivo(ruta: &str) -> (&'static str, Option<String>) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::WinTrust::{
+        WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
+        WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE,
+        WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+        WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+
+    if !std::path::Path::new(ruta).is_file() {
+        return ("no_verificable", None);
+    }
+
+    let ruta_ancha: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut archivo = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(ruta_ancha.as_ptr()),
+        hFile: HANDLE::default(),
+        pgKnownSubject: std::ptr::null_mut(),
+    };
+    let mut datos = WINTRUST_DATA {
+        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+        pPolicyCallbackData: std::ptr::null_mut(),
+        pSIPClientData: std::ptr::null_mut(),
+        dwUIChoice: WTD_UI_NONE,
+        // Sin comprobación de revocación por red (100 % offline).
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 {
+            pFile: &mut archivo as *mut WINTRUST_FILE_INFO,
+        },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        hWVTStateData: HANDLE::default(),
+        pwszURLReference: windows::core::PWSTR::null(),
+        // URL solo desde caché y sin comprobación de revocación: cero tráfico.
+        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
+        dwUIContext: Default::default(),
+        pSignatureSettings: std::ptr::null_mut(),
+    };
+    // SAFETY: `ruta_ancha` es un PCWSTR terminado en NUL y válido durante las
+    // dos llamadas; `datos` y `archivo` viven en esta pila; la acción GUID es
+    // la constante estática de WinTrust.
+    let mut accion = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    let codigo = unsafe {
+        WinVerifyTrust(
+            None,
+            &mut accion,
+            &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+        )
+    };
+    let mut estado = clasificar_estado_wintrust(codigo);
+    // CIERRE del estado de WinTrust: SIEMPRE segunda llamada con el mismo
+    // `hWVTStateData` para liberar los recursos de WinTrust (sin fugas),
+    // aunque la verificación haya devuelto error.
+    datos.dwStateAction = WTD_STATEACTION_CLOSE;
+    unsafe {
+        WinVerifyTrust(
+            None,
+            &mut accion,
+            &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+        )
+    };
+    // Medido en Windows 11: los binarios del sistema firmados SOLO por
+    // catálogo (cmd.exe, msiexec.exe…) devuelven TRUST_E_NOSIGNATURE con
+    // WTD_CHOICE_FILE. Fallback 100 % offline: verificación vía catálogo
+    // (CryptCATAdmin* + WTD_CHOICE_CATALOG). Si no hay catálogo o algo
+    // falla, se conserva «sin_firma».
+    if estado == "sin_firma" {
+        if let Some(codigo_cat) = codigo_catalogo_offline(ruta) {
+            estado = clasificar_estado_wintrust(codigo_cat);
+        }
+    }
+    // El editor solo se lee de la firma INCRUSTADA; una firma de catálogo
+    // deja el editor en None (comportamiento documentado, sin error).
+    let editor = if estado == "valida" {
+        editor_de_firma(ruta)
+    } else {
+        None
+    };
+    (estado, editor)
+}
+
+/// Fallback 100 % offline para archivos SIN firma incrustada pero firmados
+/// por catálogo de Windows (p. ej. `cmd.exe`, `msiexec.exe`): hash SHA-256
+/// del archivo, catálogo asociado con `CryptCATAdminEnumCatalogFromHash` y
+/// verificación con `WTD_CHOICE_CATALOG` (mismos flags offline). Devuelve
+/// `Some(código)` si la verificación por catálogo se pudo ejecutar; `None`
+/// si no existe catálogo asociado o algo falla (se conserva «sin_firma»).
+#[cfg(windows)]
+fn codigo_catalogo_offline(ruta: &str) -> Option<i32> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::Cryptography::Catalog::{
+        CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
+        CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseCatalogContext,
+        CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext, CryptCATClose, CryptCATOpen,
+        CATALOG_INFO, CRYPTCAT_OPEN_FLAGS, CRYPTCAT_VERSION,
+    };
+    use windows::Win32::Security::WinTrust::{
+        WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_CATALOG_INFO, WINTRUST_DATA,
+        WINTRUST_DATA_0, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_CATALOG,
+        WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
+        WTD_UI_NONE,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_EXISTING,
+    };
+    use windows::Win32::Foundation::GENERIC_READ;
+
+    let ruta_ancha: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
+    // 1) Contexto de administración de catálogos (hash SHA-256).
+    let algoritmo: Vec<u16> = "SHA256".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut catadmin: isize = 0;
+    if unsafe { CryptCATAdminAcquireContext2(&mut catadmin, None, PCWSTR(algoritmo.as_ptr()), None, 0) }
+        .is_err()
+    {
+        return None;
+    }
+    // 2) Handle del archivo con lectura (el cálculo del hash lee el contenido).
+    // En windows 0.58 `CreateFileW` devuelve `Result<HANDLE>`: el fallo se
+    // trata como «sin catálogo» (se conserva «sin_firma»).
+    let hfile = match unsafe {
+        CreateFileW(
+            PCWSTR(ruta_ancha.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_READ,
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            HANDLE::default(),
+        )
+    } {
+        Ok(h) => h,
+        Err(_) => {
+            unsafe {
+                let _ = CryptCATAdminReleaseContext(catadmin, 0);
+            }
+            return None;
+        }
+    };
+    // 3) Hash SHA-256 del archivo (100 % local).
+    let mut hash = [0u8; 32];
+    let mut cb_hash = 32u32;
+    let hash_ok = unsafe {
+        CryptCATAdminCalcHashFromFileHandle2(catadmin, hfile, &mut cb_hash, Some(hash.as_mut_ptr()), 0)
+    };
+    if hash_ok.is_err() || cb_hash == 0 || cb_hash > 32 {
+        unsafe {
+            let _ = CloseHandle(hfile);
+            let _ = CryptCATAdminReleaseContext(catadmin, 0);
+        }
+        return None;
+    }
+    // 4) Catálogo asociado a ese hash (0 = no hay catálogo).
+    let hcatinfo =
+        unsafe { CryptCATAdminEnumCatalogFromHash(catadmin, &hash[..cb_hash as usize], 0, None) };
+    if hcatinfo == 0 {
+        unsafe {
+            let _ = CloseHandle(hfile);
+            let _ = CryptCATAdminReleaseContext(catadmin, 0);
+        }
+        return None;
+    }
+    // 5) Ruta del catálogo y verificación con WTD_CHOICE_CATALOG (offline).
+    let mut catalog_info = CATALOG_INFO {
+        cbStruct: std::mem::size_of::<CATALOG_INFO>() as u32,
+        wszCatalogFile: [0u16; 260],
+    };
+    let resultado = if unsafe { CryptCATCatalogInfoFromContext(hcatinfo, &mut catalog_info, 0) }.is_ok() {
+        let catalogo = unsafe {
+            CryptCATOpen(
+                PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
+                CRYPTCAT_OPEN_FLAGS(0),
+                0,
+                CRYPTCAT_VERSION(0),
+                0,
+            )
+        };
+        if catalogo.is_invalid() {
+            None
+        } else {
+            let mut catalogo_datos = WINTRUST_CATALOG_INFO {
+                cbStruct: std::mem::size_of::<WINTRUST_CATALOG_INFO>() as u32,
+                dwCatalogVersion: 0,
+                pcwszCatalogFilePath: PCWSTR(catalog_info.wszCatalogFile.as_ptr()),
+                pcwszMemberTag: PCWSTR::null(),
+                pcwszMemberFilePath: PCWSTR(ruta_ancha.as_ptr()),
+                hMemberFile: HANDLE::default(),
+                // Hash ya calculado en el paso 3: sin recálculo ni red.
+                pbCalculatedFileHash: hash.as_ptr() as *mut u8,
+                cbCalculatedFileHash: cb_hash,
+                pcCatalogContext: std::ptr::null_mut(),
+                // Medido: con hCatAdmin = 0 WinVerifyTrust devuelve
+                // TRUST_E_NOSIGNATURE aunque el catálogo contenga el hash;
+                // con el contexto de administración activo la verificación es
+                // 100 % offline y devuelve 0.
+                hCatAdmin: catadmin,
+            };
+            let mut datos = WINTRUST_DATA {
+                cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+                pPolicyCallbackData: std::ptr::null_mut(),
+                pSIPClientData: std::ptr::null_mut(),
+                dwUIChoice: WTD_UI_NONE,
+                fdwRevocationChecks: WTD_REVOKE_NONE,
+                dwUnionChoice: WTD_CHOICE_CATALOG,
+                Anonymous: WINTRUST_DATA_0 {
+                    pCatalog: &mut catalogo_datos as *mut WINTRUST_CATALOG_INFO,
+                },
+                dwStateAction: WTD_STATEACTION_VERIFY,
+                hWVTStateData: HANDLE::default(),
+                pwszURLReference: windows::core::PWSTR::null(),
+                dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
+                dwUIContext: Default::default(),
+                pSignatureSettings: std::ptr::null_mut(),
+            };
+            let mut accion = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+            // SAFETY: todas las rutas PCWSTR viven en esta pila durante las
+            // dos llamadas; `catalogo_datos` también.
+            let codigo = unsafe {
+                WinVerifyTrust(
+                    None,
+                    &mut accion,
+                    &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+                )
+            };
+            // CIERRE del estado de WinTrust (siempre, sin fugas).
+            datos.dwStateAction = WTD_STATEACTION_CLOSE;
+            unsafe {
+                WinVerifyTrust(
+                    None,
+                    &mut accion,
+                    &mut datos as *mut WINTRUST_DATA as *mut std::ffi::c_void,
+                )
+            };
+            unsafe {
+                let _ = CryptCATClose(catalogo);
+            }
+            Some(codigo)
+        }
+    } else {
+        None
+    };
+    unsafe {
+        let _ = CloseHandle(hfile);
+        if hcatinfo != 0 {
+            let _ = CryptCATAdminReleaseCatalogContext(catadmin, hcatinfo, 0);
+        }
+        let _ = CryptCATAdminReleaseContext(catadmin, 0);
+    }
+    resultado
+}
+
+/// Fuera de Windows no existe WinTrust: toda entrada queda «no verificable».
+#[cfg(not(windows))]
+pub(crate) fn verificar_firma_archivo(ruta: &str) -> (&'static str, Option<String>) {
+    let _ = ruta;
+    ("no_verificable", None)
+}
+
+/// Nombre del editor (firmante) de la firma incrustada, 100 % offline.
+///
+/// Receta medida en Windows 11 (auditoría del lote 10): con
+/// `CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED[_EMBED]`, `CryptQueryObject` NO
+/// rellena `ppvContext` (siempre `null`); rellena `phCryptMsg` y
+/// `phCertStore`. Por eso el flujo correcto es:
+///   1) `CryptQueryObject` pidiendo `phMsg` + `phCertStore`;
+///   2) `CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, …)` (dos pasadas)
+///      para leer `Issuer` y `SerialNumber` del firmante;
+///   3) `CertFindCertificateInStore(store, X509|PKCS7, 0,
+///      CERT_FIND_SUBJECT_CERT, &cert_info, None)` con un `CERT_INFO` que
+///      lleva el `SerialNumber` del firmante y `Subject` = bytes DER del
+///      `Issuer` (medido: devuelve el certificado del firmante real);
+///   4) `CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, …)` para el
+///      nombre legible (p. ej. «Microsoft Corporation»).
+///
+/// `None` si no hay firma incrustada (firma de catálogo pura — `cmd.exe` y
+/// `msiexec.exe` fallan aquí y eso es correcto), si el nombre no puede
+/// leerse o ante cualquier fallo: nunca lanza. Libera SIEMPRE el contexto
+/// de certificado, `CryptMsgClose(msg)` y `CertCloseStore(store, 0)`, solo
+/// cuando los handles no sean nulos/inválidos.
+#[cfg(windows)]
+fn editor_de_firma(ruta: &str) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{
+        CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext,
+        CertGetNameStringW, CryptMsgClose, CryptMsgGetParam, CryptQueryObject,
+        CERT_CONTEXT, CERT_FIND_SUBJECT_CERT, CERT_INFO, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+        CERT_QUERY_CONTENT_TYPE_FLAGS, CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE,
+        CMSG_SIGNER_INFO, CMSG_SIGNER_INFO_PARAM, CRYPT_INTEGER_BLOB, HCERTSTORE,
+        PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
+
+    let ruta_ancha: Vec<u16> = ruta.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut store = HCERTSTORE::default();
+    let mut msg: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut contexto: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: PCWSTR terminado en NUL; `store`, `msg` y `contexto` son salidas
+    // válidas. Solo contenido/formato binario esperados: sin consultas de red.
+    let consulta = unsafe {
+        CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            ruta_ancha.as_ptr() as *const std::ffi::c_void,
+            // PKCS7_SIGNED (0x100) | PKCS7_SIGNED_EMBED (0x400): 0.58 no
+            // implementa BitOr sobre estos flags, se compone el valor.
+            CERT_QUERY_CONTENT_TYPE_FLAGS(
+                CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED.0 | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED.0,
+            ),
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            None,
+            None,
+            None,
+            Some(&mut store),
+            Some(&mut msg),
+            Some(&mut contexto),
+        )
+    };
+    // Sin firma incrustada (firma de catálogo pura): CryptQueryObject falla o
+    // no hay mensaje; el editor queda None sin error.
+    if consulta.is_err() || msg.is_null() {
+        unsafe {
+            if !contexto.is_null() {
+                let _ = CertFreeCertificateContext(Some(contexto as *const CERT_CONTEXT));
+            }
+            let _ = CertCloseStore(store, 0);
+        }
+        return None;
+    }
+    let resultado = (|| unsafe {
+        // 2) CMSG_SIGNER_INFO del firmante (dos pasadas: tamaño y datos).
+        let mut largo: u32 = 0;
+        if CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, None, &mut largo).is_err()
+            || largo == 0
+        {
+            return None;
+        }
+        let mut buffer = vec![0u8; largo as usize];
+        if CryptMsgGetParam(
+            msg,
+            CMSG_SIGNER_INFO_PARAM,
+            0,
+            Some(buffer.as_mut_ptr() as *mut std::ffi::c_void),
+            &mut largo,
+        )
+        .is_err()
+        {
+            return None;
+        }
+        let signer = buffer.as_ptr() as *const CMSG_SIGNER_INFO;
+        // 3) Certificado del firmante en el store del mensaje: SerialNumber
+        //    del firmante + Subject con los bytes DER del Issuer.
+        let cert_info = CERT_INFO {
+            dwVersion: 0,
+            SerialNumber: CRYPT_INTEGER_BLOB {
+                cbData: (*signer).SerialNumber.cbData,
+                pbData: (*signer).SerialNumber.pbData,
+            },
+            SignatureAlgorithm: Default::default(),
+            Issuer: CRYPT_INTEGER_BLOB {
+                cbData: (*signer).Issuer.cbData,
+                pbData: (*signer).Issuer.pbData,
+            },
+            NotBefore: Default::default(),
+            NotAfter: Default::default(),
+            Subject: CRYPT_INTEGER_BLOB {
+                cbData: (*signer).Issuer.cbData,
+                pbData: (*signer).Issuer.pbData,
+            },
+            SubjectPublicKeyInfo: Default::default(),
+            IssuerUniqueId: Default::default(),
+            SubjectUniqueId: Default::default(),
+            cExtension: 0,
+            rgExtension: std::ptr::null_mut(),
+        };
+        let found = CertFindCertificateInStore(
+            store,
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+            0,
+            CERT_FIND_SUBJECT_CERT,
+            Some(&cert_info as *const CERT_INFO as *const std::ffi::c_void),
+            None,
+        );
+        if found.is_null() {
+            return None;
+        }
+        // 4) Nombre legible del firmante (dos pasadas; el largo incluye NUL).
+        let nombre = (|| {
+            let largo = CertGetNameStringW(found, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, None);
+            if largo == 0 {
+                return None;
+            }
+            let mut buffer = vec![0u16; largo as usize];
+            let escritos =
+                CertGetNameStringW(found, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, Some(&mut buffer));
+            if escritos == 0 {
+                return None;
+            }
+            let fin = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+            let nombre = String::from_utf16_lossy(&buffer[..fin]).trim().to_string();
+            if nombre.is_empty() {
+                None
+            } else {
+                Some(nombre)
+            }
+        })();
+        let _ = CertFreeCertificateContext(Some(found));
+        nombre
+    })();
+    // Liberación SIEMPRE de los tres recursos (solo si son válidos): sin fugas.
+    unsafe {
+        if !contexto.is_null() {
+            let _ = CertFreeCertificateContext(Some(contexto as *const CERT_CONTEXT));
+        }
+        if !msg.is_null() {
+            let _ = CryptMsgClose(Some(msg));
+        }
+        let _ = CertCloseStore(store, 0);
+    }
+    resultado
+}
+
+/// Añade `firma` y `firma_editor` a cada entrada del inicio. La ruta
+/// candidata: en entradas «carpeta» con `destino` no vacío se usa `destino`;
+/// si no, `extraer_ejecutable(comando)`. Caché local por ruta en minúsculas
+/// (el mismo binario repetido se verifica una sola vez).
+fn anotar_firmas(entradas: &mut [Value]) {
+    let mut cache: std::collections::HashMap<String, (&'static str, Option<String>)> =
+        std::collections::HashMap::new();
+    for e in entradas.iter_mut() {
+        let origen = e.get("origen").and_then(Value::as_str).unwrap_or("");
+        let destino = e.get("destino").and_then(Value::as_str).unwrap_or("");
+        let comando = e.get("comando").and_then(Value::as_str).unwrap_or("");
+        let candidato: Option<String> = if origen == "carpeta" && !destino.is_empty() {
+            Some(destino.to_string())
+        } else {
+            extraer_ejecutable(comando)
+        };
+        let (estado, editor) = match candidato {
+            None => ("no_verificable", None),
+            Some(ruta) => {
+                let clave = ruta.to_lowercase();
+                if let Some(cacheado) = cache.get(&clave) {
+                    (cacheado.0, cacheado.1.clone())
+                } else {
+                    let valor = verificar_firma_archivo(&ruta);
+                    cache.insert(clave, (valor.0, valor.1.clone()));
+                    valor
+                }
+            }
+        };
+        e["firma"] = json!(estado);
+        e["firma_editor"] = match editor {
+            Some(editor) => json!(editor),
+            None => Value::Null,
+        };
+    }
+}
+
 /// Lista combinada de TODO el inicio automático de Windows (activas de las
 /// tres fuentes + deshabilitadas del respaldo JSON; las tareas NO se
 /// duplican desde el respaldo: la lista en vivo ya refleja su estado real).
@@ -470,6 +1039,9 @@ pub(crate) fn listar_inicios() -> Vec<Value> {
         deshabilitadas.push(base);
     }
     activas.extend(deshabilitadas);
+    // v2.2 lote 10: estado de la firma Authenticode de cada ejecutable
+    // (100 % offline, con caché por ruta).
+    anotar_firmas(&mut activas);
     activas
 }
 
@@ -2393,5 +2965,153 @@ mod pruebas {
             datos: (1usize, 2usize),
         };
         assert!(!fallo_reinicio_wu(&todo_ok));
+    }
+
+    // -------------------------------------------------------------------------
+    // v2.2 lote 10: firma Authenticode del inicio (lógica pura + WinTrust)
+    // -------------------------------------------------------------------------
+
+    #[test]
+    fn extraer_ejecutable_rutas_y_args() {
+        // Ruta entrecomillada con argumentos.
+        assert_eq!(
+            extraer_ejecutable("\"C:\\Program Files\\App\\app.exe\" --flag"),
+            Some("C:\\Program Files\\App\\app.exe".to_string())
+        );
+        // Ruta sin comillas con espacios internos y argumentos.
+        assert_eq!(
+            extraer_ejecutable("C:\\Program Files\\App\\app.exe --flag"),
+            Some("C:\\Program Files\\App\\app.exe".to_string())
+        );
+        // Ruta directa simple.
+        assert_eq!(
+            extraer_ejecutable("C:\\Windows\\System32\\taskkill.exe"),
+            Some("C:\\Windows\\System32\\taskkill.exe".to_string())
+        );
+        // DLL/SYS/MSI también son verificables.
+        assert_eq!(
+            extraer_ejecutable("C:\\Windows\\System32\\drivers\\x.sys"),
+            Some("C:\\Windows\\System32\\drivers\\x.sys".to_string())
+        );
+        assert_eq!(
+            extraer_ejecutable("\"C:\\Instaladores\\setup.MSI\" /quiet"),
+            Some("C:\\Instaladores\\setup.MSI".to_string())
+        );
+    }
+
+    #[test]
+    fn extraer_ejecutable_no_pe_devuelve_none() {
+        // Scripts y comandos no verificables.
+        assert_eq!(extraer_ejecutable(""), None);
+        assert_eq!(extraer_ejecutable("   "), None);
+        assert_eq!(extraer_ejecutable("C:\\scripts\\algo.bat"), None);
+        assert_eq!(extraer_ejecutable("\"C:\\scripts\\algo.cmd\""), None);
+        assert_eq!(extraer_ejecutable("wscript.exe C:\\x\\y.vbs"), Some("wscript.exe".to_string()));
+        // Sin extensión ejecutable (aunque exista): None.
+        assert_eq!(extraer_ejecutable("cmd /c algo"), None);
+        // Comilla de cierre ausente: no hay pareja de comillas → None.
+        assert_eq!(extraer_ejecutable("\"C:\\x\\sin_cierre"), None);
+    }
+
+    #[test]
+    fn extraer_ejecutable_expande_vars_de_entorno() {
+        std::env::set_var("DSTFORGE_T10_VAR", "C:\\Windows");
+        assert_eq!(
+            extraer_ejecutable("%DSTFORGE_T10_VAR%\\System32\\notepad.exe"),
+            Some("C:\\Windows\\System32\\notepad.exe".to_string())
+        );
+        // %SystemRoot% real del equipo de pruebas.
+        if let Ok(system_root) = std::env::var("SystemRoot") {
+            let esperado = format!("{system_root}\\System32\\cmd.exe");
+            assert_eq!(
+                extraer_ejecutable("%SystemRoot%\\System32\\cmd.exe"),
+                Some(esperado)
+            );
+        }
+        // Variable desconocida: se conserva literal (→ «no verificable» luego).
+        assert_eq!(
+            extraer_ejecutable("%DSTFORGE_T10_NO_EXISTE%\\x.exe"),
+            Some("%DSTFORGE_T10_NO_EXISTE%\\x.exe".to_string())
+        );
+        std::env::remove_var("DSTFORGE_T10_VAR");
+    }
+
+    #[test]
+    fn clasificar_estado_wintrust_estados() {
+        assert_eq!(clasificar_estado_wintrust(0), "valida");
+        assert_eq!(clasificar_estado_wintrust(TRUST_E_NOSIGNATURE), "sin_firma");
+        // Cualquier otro error: firma alterada, cadena no confiable…
+        assert_eq!(clasificar_estado_wintrust(0x800B_010Au32 as i32), "invalida");
+        assert_eq!(clasificar_estado_wintrust(-2147080461), "invalida");
+    }
+
+    /// v2.2 lote 10: integración local con WinTrust (solo Windows, sin red).
+    #[cfg(windows)]
+    #[test]
+    fn verificar_firma_ruta_inexistente_y_archivo_sin_firma() {
+        // Ruta inexistente → «no verificable», sin tocar WinTrust.
+        let (estado, editor) =
+            verificar_firma_archivo("C:\\ruta\\que\\no\\existe_dstforge_t10.exe");
+        assert_eq!(estado, "no_verificable");
+        assert!(editor.is_none());
+
+        // PE temporal sin firmar → TRUST_E_NOSIGNATURE → «sin_firma».
+        // Se copia el propio binario de pruebas (un PE real producido por el
+        // linker MSVC, sin firma Authenticode incrustada) al temp_dir para
+        // no depender de ningún archivo del sistema. Nota medida: un archivo
+        // de texto plano devuelve ERROR_BAD_FORMAT (0x800B0003 → «invalida»),
+        // no TRUST_E_NOSIGNATURE; por eso la prueba debe usar un PE de verdad.
+        let dir = std::env::temp_dir().join("dstforge_t10_firma");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("sin_firma.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &ruta).unwrap();
+        let (estado, editor) = verificar_firma_archivo(&ruta.to_string_lossy());
+        assert_eq!(estado, "sin_firma", "un PE sin firma debe dar «sin_firma»");
+        assert!(editor.is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// v2.2 lote 10 (auditoría del editor): ejecutables firmados del propio
+    /// sistema. `cmd.exe` debe dar «valida»; al menos un candidato debe tener
+    /// firma INCRUSTADA y devolver un editor no vacío (git.exe / explorer.exe
+    // lo llevan; `msiexec.exe` puede estar solo firmado de catálogo → editor
+    // None, comportamiento documentado).
+    #[cfg(windows)]
+    #[test]
+    fn verificar_firma_editor_de_exe_firmado() {
+        let cmd = expande_vars_entorno("%SystemRoot%\\System32\\cmd.exe");
+        if std::path::Path::new(&cmd).is_file() {
+            let (estado, _editor) = verificar_firma_archivo(&cmd);
+            assert_eq!(estado, "valida", "cmd.exe debe dar «valida»");
+        }
+        let candidatos = [
+            "%ProgramFiles%\\Git\\cmd\\git.exe",
+            "%SystemRoot%\\explorer.exe",
+            "%SystemRoot%\\System32\\msiexec.exe",
+        ];
+        let mut validos = 0usize;
+        let mut con_editor = 0usize;
+        for candidato in candidatos {
+            let ruta = expande_vars_entorno(candidato);
+            if !std::path::Path::new(&ruta).is_file() {
+                continue;
+            }
+            let (estado, editor) = verificar_firma_archivo(&ruta);
+            assert_eq!(estado, "valida", "{ruta} debe dar «valida»");
+            validos += 1;
+            if let Some(editor) = editor {
+                assert!(
+                    !editor.trim().is_empty(),
+                    "{ruta}: el editor devuelto no debe estar vacío"
+                );
+                con_editor += 1;
+            }
+        }
+        assert!(validos >= 1, "debe existir al menos un candidato firmado");
+        assert!(
+            con_editor >= 1,
+            "al menos un candidato debe tener firma incrustada con editor"
+        );
     }
 }

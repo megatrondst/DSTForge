@@ -3310,6 +3310,22 @@ function badgeOrigenInicio(e){
   const info=INICIO_ORIGENES[o]||INICIO_ORIGENES.registro;
   return '<span class="badge '+info.cls+'" title="'+esc(TR(info.t))+'">'+esc(TR(info.k))+"</span>";
 }
+// Firma Authenticode de la entrada de inicio (v2.2 lote 10): badge claro
+// según el estado devuelto por el backend (WinVerifyTrust 100 % offline).
+// El editor (si existe) se añade al tooltip, no al texto del badge.
+const INICIO_FIRMAS={
+  valida:{k:"firma_valida",tip:"firma_valida_tip",cls:"badge-ok"},
+  sin_firma:{k:"firma_sin_firma",tip:"firma_sin_firma_tip",cls:"badge-warn"},
+  invalida:{k:"firma_invalida",tip:"firma_invalida_tip",cls:"badge-err"},
+  no_verificable:{k:"firma_no_verificable",tip:"firma_no_verificable_tip",cls:"badge-muted"}
+};
+function badgeFirmaInicio(e){
+  const info=INICIO_FIRMAS[String((e&&e.firma)||"no_verificable")]||INICIO_FIRMAS.no_verificable;
+  let tip=TR(info.tip);
+  const editor=e&&e.firma_editor?String(e.firma_editor).trim():"";
+  if(editor)tip+=" \u00b7 "+editor;
+  return '<span class="badge '+info.cls+'" title="'+esc(tip)+'">'+esc(TR(info.k))+"</span>";
+}
 function filaInicioHtml(e){
   const activo=e.estado==="activo";
   const ocupado=SISTEMA.ocupadoInicioId===e.id;
@@ -3321,6 +3337,7 @@ function filaInicioHtml(e){
     "<td>"+badgeOrigenInicio(e)+"</td>"+
     '<td class="td-comando" title="'+esc(e.comando)+'">'+esc(e.comando)+"</td>"+
     "<td>"+badgeEstado+"</td>"+
+    "<td>"+badgeFirmaInicio(e)+"</td>"+
     '<td class="td-accion"><button class="btn btn-mini" data-inicio-id="'+esc(e.id)+'" data-inicio-nombre="'+esc(e.nombre)+'" data-inicio-ambito="'+esc(e.ambito)+'" data-inicio-origen="'+esc(e.origen||"registro")+'" data-inicio-estado="'+esc(e.estado)+'"'+(ocupado?" disabled":"")+">"+(ocupado?TR("aplicando"):(activo?TR("inicio_deshabilitar"):TR("inicio_habilitar")))+"</button></td>"+
     "</tr>";
 }
@@ -3329,7 +3346,7 @@ function actualizarTbodyInicio(){
   const tbody=$("inicioTbody"); if(!tbody)return;
   const vis=datosInicioVisibles();
   if(!vis.length){
-    tbody.innerHTML='<tr><td colspan="6" class="td-vacio">'+(SISTEMA.filtro||SISTEMA.filtroOrigen!=="todos"?TR("ningun_resultado_para_ese_filtro"):TR("no_hay_entradas_de_inicio_automaticas"))+"</td></tr>";
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">'+(SISTEMA.filtro||SISTEMA.filtroOrigen!=="todos"?TR("ningun_resultado_para_ese_filtro"):TR("no_hay_entradas_de_inicio_automaticas"))+"</td></tr>";
   }else{
     tbody.innerHTML=vis.map(filaInicioHtml).join("");
   }
@@ -3358,14 +3375,14 @@ function renderSistemaInicio(cont){
   if(SISTEMA.msgInicio){
     h+='<div class="sistema-estado'+(SISTEMA.msgInicio.charAt(0)==="\u26a0"?" error":"")+'">'+esc(SISTEMA.msgInicio)+"</div>";
   }
-  h+='<table class="tabla-sistema"><thead><tr><th>' + TR("programa_th") + '</th><th>' + TR("ambito_th") + '</th><th>' + TR("origen_th") + '</th><th>' + TR("comando_th") + '</th><th>' + TR("estado_th") + '</th><th class="th-accion">' + TR("accion_th") + '</th></tr></thead><tbody id="inicioTbody"></tbody></table>';
+  h+='<table class="tabla-sistema"><thead><tr><th>' + TR("programa_th") + '</th><th>' + TR("ambito_th") + '</th><th>' + TR("origen_th") + '</th><th>' + TR("comando_th") + '</th><th>' + TR("estado_th") + '</th><th>' + TR("firma_th") + '</th><th class="th-accion">' + TR("accion_th") + '</th></tr></thead><tbody id="inicioTbody"></tbody></table>';
   t.innerHTML=h;
   cont.appendChild(t);
   const tbody=$("inicioTbody");
   if(SISTEMA.cargandoInicio){
-    tbody.innerHTML='<tr><td colspan="6" class="td-vacio">' + TR("inicio_loading") + '</td></tr>';
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">' + TR("inicio_loading") + '</td></tr>';
   }else if(!inc||!inc.ok){
-    tbody.innerHTML='<tr><td colspan="6" class="td-vacio">'+esc(!inc?TR("sin_datos_del_gestor_de_inicio"):TR("no_se_pudo_leer_el_inicio_automatico")+(inc.error||TR("error_desconocido")))+"</td></tr>";
+    tbody.innerHTML='<tr><td colspan="7" class="td-vacio">'+esc(!inc?TR("sin_datos_del_gestor_de_inicio"):TR("no_se_pudo_leer_el_inicio_automatico")+(inc.error||TR("error_desconocido")))+"</td></tr>";
   }else{
     actualizarTbodyInicio();
   }

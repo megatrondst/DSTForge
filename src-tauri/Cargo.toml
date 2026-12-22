@@ -56,6 +56,15 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    # v2.2 lote 10: verificación Authenticode 100 % offline del inicio de
+    # Windows. WinTrust (WinVerifyTrust + WTD_*) y Cryptography
+    # (CryptQueryObject/CertGetNameStringW para el editor de la firma) y
+    # Cryptography::Catalog (CryptCATAdmin* para binarios firmados solo por
+    # catálogo, p. ej. cmd.exe). Sin crates nuevas: solo features del crate
+    # `windows` ya declarado.
+    "Win32_Security_WinTrust",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
 ] }
 
 [profile.release]
