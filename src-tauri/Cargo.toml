@@ -68,6 +68,10 @@ windows = { version = "0.58", features = [
     # v2.3.0 lote 2: servicios nativos (SCM) y terminación nativa de procesos.
     "Win32_System_Services",
     "Win32_System_Threading",
+    # v2.3.0 lote 3: red nativa (IP Helper API + WinSock + Ndis para GetAdaptersAddresses).
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
 ] }
 
 [profile.release]

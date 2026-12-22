@@ -112,6 +112,7 @@ fn primer_entero(texto: &str) -> Option<i64> {
 }
 
 /// ¿`clave` empieza la línea `linea` ignorando espacios? (prefijo de ipconfig)
+#[allow(dead_code)]
 fn empieza_linea(linea: &str, clave: &str) -> bool {
     linea.trim_start().to_lowercase().starts_with(clave)
 }
@@ -125,7 +126,7 @@ fn valor_de_linea(linea: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// /api/red/info — Get-NetAdapter + respaldo ipconfig
+// /api/red/info — IP Helper API nativa (win_net::info_adaptador_principal)
 // ---------------------------------------------------------------------------
 
 /// Estructura base de `info` (equivalente a `_info_vacia`, líneas 75-81):
@@ -139,356 +140,7 @@ fn info_vacia() -> Value {
     })
 }
 
-/// Script PowerShell principal de info de red (equivalente a
-/// `_red_info_ps`, líneas 130-157 de core/red.py): emite UN único objeto
-/// JSON con claves NAME/DESC/INDEX/SPEED/IP/MASK/GW/DNS/DHCP que
-/// `info_desde_ps` convierte al contrato snake_case.
-fn script_info_red() -> String {
-    [
-        "$ErrorActionPreference='SilentlyContinue';",
-        "$a=Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Sort-Object -Property LinkSpeed -Descending | Select-Object -First 1;",
-        "if(-not $a){Write-Output '{}';exit 0};",
-        "$r=Get-NetRoute -InterfaceIndex $a.ifIndex -AddressFamily IPv4 | Where-Object {$_.DestinationPrefix -eq '0.0.0.0/0'} | Sort-Object -Property RouteMetric | Select-Object -First 1;",
-        "$i=Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '169.254.*'} | Select-Object -First 1;",
-        "$d=Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4;",
-        "$h=(Get-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 | Select-Object -First 1).Dhcp;",
-        "$o=[ordered]@{NAME=[string]$a.Name;DESC=[string]$a.InterfaceDescription;INDEX=[int]$a.ifIndex;SPEED=[string]$a.LinkSpeed;IP=[string]$i.IPAddress;MASK=[int]$i.PrefixLength;GW=[string]$r.NextHop;DNS=@($d.ServerAddresses | Where-Object {$_} | ForEach-Object {[string]$_});DHCP=[string]([bool]$h)};",
-        "$o | ConvertTo-Json -Depth 3 -Compress",
-    ]
-    .join("")
-}
-
-/// Convierte el objeto PS (claves NAME/DESC/...) al contrato snake_case,
-/// incluida la máscara de prefijo (/24 -> 255.255.255.0) y el DNS filtrado a
-/// IPv4 válidas (equivalente a `_red_info_ps`, líneas 165-196). `None` si el
-/// adaptador no tiene nombre (PowerShell devolvió «{}» o nada útil).
-fn info_desde_ps(datos: &Value) -> Option<Value> {
-    let texto = |clave: &str| -> String {
-        datos
-            .get(clave)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    };
-    if texto("NAME").is_empty() {
-        return None;
-    }
-    let mut info = info_vacia();
-    info["nombre"] = json!(texto("NAME"));
-    info["descripcion"] = json!(texto("DESC"));
-    info["velocidad"] = json!(texto("SPEED"));
-    // Índice: entero o null.
-    match datos.get("INDEX").and_then(Value::as_i64) {
-        Some(n) => info["indice"] = json!(n),
-        None => info["indice"] = Value::Null,
-    }
-    let ip = texto("IP");
-    info["ip"] = json!(if api_common::es_ipv4(&ip) { ip } else { String::new() });
-    let gw = texto("GW");
-    info["gateway"] = json!(if api_common::es_ipv4(&gw) { gw } else { String::new() });
-    // DNS: cadena única o lista, filtrada a IPv4 válidas.
-    let mut dns: Vec<String> = Vec::new();
-    match datos.get("DNS") {
-        Some(Value::String(s)) => {
-            let t = s.trim();
-            if api_common::es_ipv4(t) {
-                dns.push(t.to_string());
-            }
-        }
-        Some(Value::Array(lista)) => {
-            for d in lista {
-                let t = d.as_str().unwrap_or("").trim().to_string();
-                if api_common::es_ipv4(&t) {
-                    dns.push(t);
-                }
-            }
-        }
-        _ => {}
-    }
-    info["dns"] = json!(dns);
-    // Origen del DNS: el adaptador obtiene la configuración por DHCP
-    // (Get-NetIPInterface.Dhcp) o tiene servidores fijados manualmente.
-    let dhcp = texto("DHCP").to_lowercase();
-    info["dns_dhcp"] = json!(matches!(dhcp.as_str(), "true" | "1" | "yes" | "verdadero"));
-    // Máscara: prefijo en bits -> notación de puntos (AAL líneas 187-195).
-    if let Some(bits) = datos.get("MASK").and_then(Value::as_i64) {
-        if (1..=32).contains(&bits) {
-            let mascara = ((u32::MAX << (32 - bits as u32)) & u32::MAX).to_be_bytes();
-            info["mascara"] = json!(format!("{}.{}.{}.{}", mascara[0], mascara[1], mascara[2], mascara[3]));
-        }
-    }
-    Some(info)
-}
-
-/// Parseo del respaldo `ipconfig /all` (equivalente a
-/// `_red_info_ipconfig`, líneas 199-333): tolerante al idioma (prefijos
-/// es/en), descarta adaptadores sin IPv4, guarda máscara/gateway POR BLOQUE.
-fn info_red_ipconfig() -> Value {
-    let mut info = info_vacia();
-    let (rc, out, _err) = ejecutar_proceso("ipconfig", &["/all"], Duration::from_secs(45));
-    if rc != 0 && out.trim().is_empty() {
-        info["error"] = json!("ipconfig /all no devolvió información");
-        return info;
-    }
-    let texto = out.replace('\r', "\n");
-
-    let mut nombre: Option<String> = None;
-    let mut descripcion: Option<String> = None;
-    let mut ip: Option<String> = None;
-    let mut mascara: Option<String> = None;
-    let mut gateway: Option<String> = None;
-    let mut dns: Vec<String> = Vec::new();
-    let mut dns_dhcp: Option<bool> = None;
-    let mut adaptadores: Vec<Value> = Vec::new();
-
-    // Cierra el bloque actual (solo si trajo IPv4 asignada) y empieza otro.
-    let cerrar = |nombre: &mut Option<String>,
-                  descripcion: &mut Option<String>,
-                  ip: &mut Option<String>,
-                  mascara: &mut Option<String>,
-                  gateway: &mut Option<String>,
-                  dns: &mut Vec<String>,
-                  dns_dhcp: &mut Option<bool>,
-                  adaptadores: &mut Vec<Value>| {
-        if let (Some(n), Some(i)) = (nombre.take(), ip.take()) {
-            adaptadores.push(json!({
-                "nombre": n,
-                "descripcion": descripcion.take().unwrap_or_default(),
-                "ip": i,
-                "mascara": mascara.take(),
-                "gateway": gateway.take(),
-                "dns": std::mem::take(dns),
-                "dns_dhcp": dns_dhcp.take().unwrap_or(false),
-            }));
-        } else {
-            // Bloque sin IPv4: se descartan máscara/gateway/DNS para que no
-            // se filtren al siguiente adaptador.
-            *mascara = None;
-            *gateway = None;
-            dns.clear();
-            *dns_dhcp = None;
-            descripcion.take();
-        }
-    };
-
-    for linea in texto.lines() {
-        if empieza_linea(linea, "adaptador") || empieza_linea(linea, "adapter") {
-            cerrar(
-                &mut nombre,
-                &mut descripcion,
-                &mut ip,
-                &mut mascara,
-                &mut gateway,
-                &mut dns,
-                &mut dns_dhcp,
-                &mut adaptadores,
-            );
-            let v = valor_de_linea(linea);
-            if !v.is_empty() {
-                nombre = Some(v);
-            }
-        } else if empieza_linea(linea, "descripción") || empieza_linea(linea, "description") {
-            let v = valor_de_linea(linea);
-            if !v.is_empty() {
-                descripcion = Some(v);
-            }
-        } else if empieza_linea(linea, "dirección ipv4") || empieza_linea(linea, "ipv4 address") {
-            let v = valor_de_linea(linea);
-            if !v.is_empty() && !v.starts_with("169.254.") {
-                ip = Some(v);
-            }
-        } else if empieza_linea(linea, "máscara") || empieza_linea(linea, "subnet mask") {
-            let v = valor_de_linea(linea);
-            if !v.is_empty() && v != "0.0.0.0" {
-                mascara = Some(v);
-            }
-        } else if empieza_linea(linea, "puerta de enlace") || empieza_linea(linea, "default gateway") {
-            let v = valor_de_linea(linea);
-            if !v.is_empty() && v != "0.0.0.0" && !v.starts_with("fe80") {
-                gateway = Some(v);
-            }
-        } else if empieza_linea(linea, "servidores dns") || empieza_linea(linea, "dns servers") {
-            for parte in valor_de_linea(linea).split([';', ',']) {
-                let p = parte.trim();
-                if !p.is_empty() && api_common::es_ipv4(p) {
-                    dns.push(p.to_string());
-                }
-            }
-        } else if empieza_linea(linea, "dhcp habilitado") || empieza_linea(linea, "dhcp enabled") {
-            let v = valor_de_linea(linea).to_lowercase();
-            dns_dhcp = Some(v.contains("sí") || v.contains("si") || v.contains("yes") || v.contains("true"));
-        }
-    }
-    cerrar(
-        &mut nombre,
-        &mut descripcion,
-        &mut ip,
-        &mut mascara,
-        &mut gateway,
-        &mut dns,
-        &mut dns_dhcp,
-        &mut adaptadores,
-    );
-
-    // netsh interface ip show config: añade el índice de interfaz por nombre.
-    let (rc_ns, out_ns, _e) = ejecutar_proceso(
-        "netsh",
-        &["interface", "ip", "show", "config"],
-        Duration::from_secs(30),
-    );
-    let mut indices: Vec<(String, String)> = Vec::new(); // (nombre normalizado, índice)
-    if rc_ns == 0 {
-        let mut actual: Option<String> = None;
-        for linea in out_ns.replace('\r', "\n").lines() {
-            let t = linea.trim();
-            if let Some(resto) = t.strip_prefix("Configuración para") {
-                actual = Some(resto.rsplit("interface").next().unwrap_or(resto).trim().to_string());
-            } else if let Some(resto) = t.strip_prefix("Configuration for") {
-                actual = Some(resto.rsplit("interface").next().unwrap_or(resto).trim().to_string());
-            }
-            if let (Some(nombre), true) = (&actual, t.starts_with("Interfaz") || t.starts_with("Interface")) {
-                if let Some(n) = primer_entero(&valor_de_linea(t)) {
-                    indices.push((nombre.to_lowercase(), n.to_string()));
-                }
-            }
-        }
-    }
-
-    // El adaptador «principal» es el primero con IPv4 pública (la asignada).
-    let elegido = adaptadores
-        .iter()
-        .find(|a| {
-            a["ip"]
-                .as_str()
-                .map(|i| i.starts_with("169.254.") == false)
-                .unwrap_or(false)
-        })
-        .or_else(|| adaptadores.first());
-    if let Some(a) = elegido {
-        info["nombre"] = a["nombre"].clone();
-        info["descripcion"] = a["descripcion"].clone();
-        info["ip"] = a["ip"].clone();
-        info["mascara"] = a["mascara"].clone();
-        info["gateway"] = a["gateway"].clone();
-        info["dns"] = a["dns"].clone();
-        info["dns_dhcp"] = json!(a["dns_dhcp"]);
-        info["adaptador"] = json!(a["nombre"].clone());
-        info["ipv4"] = a["ip"].clone();
-        if let Some((_, idx)) = indices.iter().find(|(n, _)| *n == info["nombre"].as_str().unwrap_or("").to_lowercase()) {
-            info["indice"] = json!(idx.parse::<i64>().ok());
-        }
-    } else {
-        info["error"] = json!("No se encontró ningún adaptador con IPv4 asignada");
-    }
-    info
-}
-
-/// Modo DNS a partir de la salida cruda de `netsh interface ip show
-/// dnsservers`: `Some(false)` = estático con servidores, `Some(true)` =
-/// DHCP, `None` = indeterminado.
-///
-/// Etiquetas de bloque (es/en, en minúsculas; AAL
-/// `_parsear_bloques_dnsservers` las detecta; la lista de servidores es
-/// compartida). Prioridad de AAL `_modo_dns_bloque`: etiqueta estática CON
-/// servidores > etiqueta DHCP > etiqueta estática sin servidores > IPs sueltas
-/// (estático) > indeterminado.
-///
-/// IMP-13: en español las etiquetas llevan tilde («Estática»,
-/// «Estáticamente»), y «estatic» no casa con «estática»: se comprueban las
-/// dos formas, con y sin tilde.
-fn modo_dns_desde_netsh(texto: &str) -> Option<bool> {
-    let mut static_label = false;
-    let mut dhcp_label = false;
-    let mut servidores: Vec<String> = Vec::new();
-    for linea in texto.replace('\r', "\n").lines() {
-        let bruta = linea.trim();
-        if bruta.is_empty() {
-            continue;
-        }
-        let baja = bruta.to_lowercase();
-        // «Register with which suffix» / «Registrarse con qué sufijo»:
-        // irrelevante para el origen.
-        if baja.starts_with("register") || baja.starts_with("registrarse") {
-            continue;
-        }
-        let mut etiqueta = false;
-        if baja.contains("static")
-            || baja.contains("estatic")
-            || baja.contains("estátic")
-            || baja.contains("estática")
-        {
-            static_label = true;
-            etiqueta = true;
-        } else if baja.contains("dhcp") {
-            dhcp_label = true;
-            etiqueta = true;
-        }
-        // El valor puede ir en la misma línea (tras el primer «:») o en
-        // líneas de continuación sangradas (IP suelta).
-        let valor = if etiqueta {
-            bruta.split_once(':').map(|(_, v)| v).unwrap_or(bruta)
-        } else {
-            bruta
-        };
-        for parte in valor.split_whitespace().flat_map(|p| p.split(',')) {
-            let p = parte.trim();
-            if api_common::es_ipv4(p) && !servidores.iter().any(|s| s == p) {
-                servidores.push(p.to_string());
-            }
-        }
-    }
-    if static_label && !servidores.is_empty() {
-        Some(false) // estático con servidores -> dns_dhcp = false
-    } else if dhcp_label {
-        Some(true)
-    } else if static_label {
-        None // estático sin servidores: indeterminado
-    } else if !servidores.is_empty() {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-/// Aplica la corrección de origen DNS sobre una `info` cruda (netsh
-/// dnsservers, equivalente a `_corregir_origen_dns`).
-fn corregir_origen_dns(info: &mut Value) {
-    let Some(adaptador) = info.get("nombre").and_then(Value::as_str) else {
-        return;
-    };
-    let (rc, out, _err) = ejecutar_proceso(
-        "netsh",
-        &[
-            "interface",
-            "ip",
-            "show",
-            "dnsservers",
-            &format!("name={adaptador}"),
-        ],
-        Duration::from_secs(30),
-    );
-    if rc != 0 || out.trim().is_empty() {
-        return;
-    }
-    let modo = modo_dns_desde_netsh(&out);
-    // Sobrescribe dns_origen/dns_dhcp con el origen REAL de netsh
-    // («Estático (manual)» / «DHCP»); ante indeterminado se conserva la
-    // heurística de normalizar_info_red. Nunca lanza.
-    match modo {
-        Some(false) => {
-            info["dns_dhcp"] = json!(false);
-            info["dns_origen"] = json!("Estático (manual)");
-        }
-        Some(true) => {
-            info["dns_dhcp"] = json!(true);
-            info["dns_origen"] = json!("DHCP");
-        }
-        None => {}
-    }
-}
-
-/// Normaliza la salida de Get-NetAdapter/respaldo al contrato del frontend
+/// Normaliza la salida del adaptador al contrato del frontend
 /// (equivalente a `_normalizar_info_red`, líneas 336-388).
 fn normalizar_info_red(info: Value) -> Value {
     // AAL `_normalizar_info_red` (líneas 336-388): se parte de la estructura
@@ -532,17 +184,19 @@ fn normalizar_info_red(info: Value) -> Value {
         _ => {}
     }
     base["dns"] = json!(dns);
-    // Origen del DNS: heurística inicial a partir del modo DHCP y la lista de
-    // servidores; `corregir_origen_dns` (netsh) la sobrescribe después con el
-    // origen REAL («Estático (manual)» / «DHCP»).
+    // Origen del DNS: conserva el valor explícito («Estático (manual)» / «DHCP»)
+    // si ya viene informado desde `win_net`, o aplica la heurística por defecto.
     let dhcp = base["dns_dhcp"].as_bool().unwrap_or(false);
     base["dns_dhcp"] = json!(dhcp);
-    base["dns_origen"] = json!(if dhcp {
-        "DHCP"
+    let origen_existente = texto(&base["dns_origen"]);
+    base["dns_origen"] = json!(if !origen_existente.is_empty() {
+        origen_existente
+    } else if dhcp {
+        "DHCP".to_string()
     } else if !dns.is_empty() {
-        "Estático"
+        "Estático".to_string()
     } else {
-        ""
+        String::new()
     });
     // estado/admin.
     let estado = texto(&base["estado"]);
@@ -554,51 +208,38 @@ fn normalizar_info_red(info: Value) -> Value {
 
 /// `GET /api/red/info` (nunca 500: ante fallo devuelve `error` dentro de ok).
 pub fn info_red() -> Value {
-    // 1) PowerShell (fuente preferente; AAL `_red_info_ps`).
-    let (rc, out, _err) = ps_proceso(&script_info_red(), Duration::from_secs(45));
-    let mut info: Option<Value> = None;
-    if rc == 0 {
-        if let Some(v) = crate::api_common::extraer_json_lista(out.trim()) {
-            if v.is_object() {
-                info = info_desde_ps(&v);
+    if let Some(ad) = crate::win_net::info_adaptador_principal() {
+        let crudo = json!({
+            "nombre": ad.nombre,
+            "descripcion": ad.descripcion,
+            "indice": ad.indice,
+            "velocidad": ad.velocidad,
+            "ip": ad.ip,
+            "mascara": ad.mascara,
+            "gateway": ad.gateway,
+            "dns": ad.dns,
+            "dns_dhcp": ad.dns_dhcp,
+            "dns_origen": ad.dns_origen,
+        });
+        let mut info = normalizar_info_red(crudo);
+        if !info["nombre"].as_str().unwrap_or("").is_empty()
+            || !info["ipv4"].as_str().unwrap_or("").is_empty()
+        {
+            if info["estado"].as_str().unwrap_or("").is_empty() {
+                info["estado"] = json!(if !info["ipv4"].as_str().unwrap_or("").is_empty() {
+                    "Conectado"
+                } else {
+                    "Desconectado"
+                });
             }
+            info["admin"] = json!(crate::config::es_admin());
+            return info;
         }
     }
-    // 2) Respaldo `ipconfig /all` + netsh (AAL `_red_info_ipconfig`).
-    let sin_datos = match &info {
-        Some(i) => {
-            i["nombre"].as_str().unwrap_or("").is_empty()
-                && i["ip"].as_str().unwrap_or("").is_empty()
-        }
-        None => true,
-    };
-    if sin_datos {
-        info = Some(info_red_ipconfig());
-    }
-    let mut info = normalizar_info_red(info.unwrap_or(Value::Null));
-    // Adaptador con nombre o IPv4: estado por defecto + admin + corrección
-    // del origen DNS vía netsh (AAL líneas 603-607).
-    if !info["nombre"].as_str().unwrap_or("").is_empty()
-        || !info["ipv4"].as_str().unwrap_or("").is_empty()
-    {
-        if info["estado"].as_str().unwrap_or("").is_empty() {
-            info["estado"] = json!(if !info["ipv4"].as_str().unwrap_or("").is_empty() {
-                "Conectado"
-            } else {
-                "Desconectado"
-            });
-        }
-        info["admin"] = json!(crate::config::es_admin());
-        corregir_origen_dns(&mut info);
-        return info;
-    }
-    // Ni PowerShell ni ipconfig dieron nada (AAL líneas 609-614).
     let mut vacia = normalizar_info_red(Value::Null);
     vacia["estado"] = json!("Desconocido");
     vacia["admin"] = json!(crate::config::es_admin());
-    vacia["error"] = json!(
-        "No se pudo leer la configuración de red (PowerShell y ipconfig sin resultado)"
-    );
+    vacia["error"] = json!("No se detectó ningún adaptador de red activo con IPv4");
     vacia
 }
 
@@ -931,78 +572,33 @@ pub async fn api_dns(axum::extract::RawQuery(query): axum::extract::RawQuery) ->
 // /api/red/puertos
 // ---------------------------------------------------------------------------
 
-/// Script PowerShell de conexiones TCP (equivalente a líneas 849-871 de
-/// core/red.py).
-fn script_puertos() -> String {
-    [
-        "$ErrorActionPreference='SilentlyContinue';",
-        "$c=@(Get-NetTCPConnection | Where-Object { $_.State -ne 'Bound' });",
-        "$r=@();",
-        "foreach($x in $c){",
-        "$p=Get-Process -Id $x.OwningProcess -ErrorAction SilentlyContinue;",
-        "$o=[ordered]@{ estado=[string]$x.State; direccion_local=[string]$x.LocalAddress; puerto_local=[int]$x.LocalPort; puerto_remoto=[int]$x.RemotePort; direccion_remota=[string]$x.RemoteAddress; pid=[int]$x.OwningProcess; proceso=$(if($p){[string]$p.ProcessName}else{$null}) };",
-        "$r+=$o};",
-        "ConvertTo-Json -InputObject $r -Depth 3 -Compress",
-    ]
-    .join("")
-}
-
 /// Datos públicos de conexiones TCP por proceso (los usan el handler HTTP y
 /// el reporte de diagnóstico). Nunca lanza: ante fallo devuelve
 /// `{ok:false, conexiones:[], total:0, escuchando:0, error}`.
 pub fn datos_puertos() -> Value {
-    match api_common::ps_ejecutar(&script_puertos(), Duration::from_secs(90)) {
-        Ok(out) => {
-            let datos = crate::api_common::extraer_json_lista(out.trim());
-            let crudos = crate::api_common::a_lista(datos.as_ref());
-            let mut conexiones: Vec<Value> = crudos
+    match crate::win_net::listar_conexiones_tcp() {
+        Ok(lista) => {
+            let escuchando = lista.iter().filter(|c| c.estado == "Listen").count();
+            let total = lista.len();
+            let conexiones: Vec<Value> = lista
                 .into_iter()
-                .map(|mut c| {
-                    // Proceso vacío -> «Sistema» (pid 0/4) o «Desconocido».
-                    let nombre = c
-                        .get("proceso")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string);
-                    let nombre = match nombre {
-                        Some(n) => n,
-                        None => {
-                            let pid = c.get("pid").and_then(Value::as_i64).unwrap_or(-1);
-                            if pid == 0 || pid == 4 {
-                                "Sistema".to_string()
-                            } else {
-                                "Desconocido".to_string()
-                            }
-                        }
-                    };
-                    c["proceso"] = json!(nombre);
-                    c
+                .map(|c| {
+                    json!({
+                        "estado": c.estado,
+                        "direccion_local": c.direccion_local,
+                        "puerto_local": c.puerto_local,
+                        "puerto_remoto": c.puerto_remoto,
+                        "direccion_remota": c.direccion_remota,
+                        "pid": c.pid,
+                        "proceso": c.proceso,
+                    })
                 })
                 .collect();
-            // Listen primero; luego por puerto local ascendente.
-            conexiones.sort_by(|a, b| {
-                let estado_a = a["estado"].as_str().unwrap_or("");
-                let estado_b = b["estado"].as_str().unwrap_or("");
-                let listen_a = estado_a.eq_ignore_ascii_case("Listen");
-                let listen_b = estado_b.eq_ignore_ascii_case("Listen");
-                listen_b
-                    .cmp(&listen_a)
-                    .then_with(|| {
-                        a["puerto_local"]
-                            .as_i64()
-                            .unwrap_or(0)
-                            .cmp(&b["puerto_local"].as_i64().unwrap_or(0))
-                    })
-            });
-            let total = conexiones.len();
             json!({
                 "ok": true,
                 "conexiones": conexiones,
                 "total": total,
-                "escuchando": conexiones.iter()
-                    .filter(|c| c["estado"].as_str().unwrap_or("").eq_ignore_ascii_case("Listen"))
-                    .count(),
+                "escuchando": escuchando,
             })
         }
         Err(e) => json!({
@@ -1964,45 +1560,38 @@ mod pruebas {
         assert_eq!(mensaje, "Dirección DNS secundaria no válida: 256.1.1.1");
     }
 
-    /// IMP-13: la detección del bloque estático reconoce las etiquetas en
-    /// español con tilde («Estática», «Estáticamente»), no solo «estatic».
     #[test]
-    fn modo_dns_reconoce_estatico_en_espanol_con_tilde() {
-        // Español: «Configuration: Estática» + servidores.
-        let estatica = "Configuration:      Estática\nServer 1:        1.1.1.1\nServer 2:        8.8.8.8\r\n";
-        assert_eq!(modo_dns_desde_netsh(estatica), Some(false));
+    fn normalizar_info_red_conserva_origen_dns() {
+        let estatico = normalizar_info_red(json!({
+            "nombre": "Ethernet",
+            "ip": "192.168.1.10",
+            "dns": ["1.1.1.1", "8.8.8.8"],
+            "dns_dhcp": false,
+            "dns_origen": "Estático (manual)"
+        }));
+        assert_eq!(estatico["dns_origen"], json!("Estático (manual)"));
+        assert_eq!(estatico["dns_dhcp"], json!(false));
+        assert_eq!(estatico["adaptador"], json!("Ethernet"));
+        assert_eq!(estatico["ipv4"], json!("192.168.1.10"));
 
-        // «Configuración TCP/IP: Estáticamente asignada» (adjetivo con tilde).
-        let estaticamente =
-            "Configuración TCP/IP: Estáticamente\r\n   Servidores DNS: 9.9.9.9\r\n";
-        assert_eq!(modo_dns_desde_netsh(estaticamente), Some(false));
+        let dhcp = normalizar_info_red(json!({
+            "nombre": "Wi-Fi",
+            "ip": "192.168.1.20",
+            "dns": ["192.168.1.1"],
+            "dns_dhcp": true,
+            "dns_origen": "DHCP"
+        }));
+        assert_eq!(dhcp["dns_origen"], json!("DHCP"));
+        assert_eq!(dhcp["dns_dhcp"], json!(true));
 
-        // Sin tilde («estatic») sigue funcionando.
-        assert_eq!(
-            modo_dns_desde_netsh("Configuration:    Static\r\n   Server 1: 1.1.1.1\r\n"),
-            Some(false)
-        );
-
-        // En inglés, «Static» (mayúsculas) -> estático.
-        assert_eq!(
-            modo_dns_desde_netsh("Configuration:    Static\n   Server 1: 8.8.8.8\r\n"),
-            Some(false)
-        );
-
-        // DHCP en español e inglés.
-        assert_eq!(
-            modo_dns_desde_netsh("Configuration:    DHCP\r\n"),
-            Some(true)
-        );
-
-        // Etiqueta estática sin servidores -> indeterminado.
-        assert_eq!(modo_dns_desde_netsh("Configuration:    Estática\r\n"), None);
-
-        // «Registrarse con qué sufijo» no cuenta como etiqueta.
-        assert_eq!(
-            modo_dns_desde_netsh("Register with which suffix: Primary only\r\n"),
-            None
-        );
+        let respaldo = normalizar_info_red(json!({
+            "nombre": "Ethernet",
+            "ip": "10.0.0.5",
+            "dns": ["9.9.9.9"],
+            "dns_dhcp": false,
+            "dns_origen": ""
+        }));
+        assert_eq!(respaldo["dns_origen"], json!("Estático"));
     }
 
     #[test]
@@ -2015,10 +1604,24 @@ mod pruebas {
     }
 
     #[test]
-    fn script_puertos_incluye_direccion_local() {
-        let script = script_puertos();
-        assert!(script.contains("direccion_local=[string]$x.LocalAddress;"));
-        assert!(script.contains("puerto_local=[int]$x.LocalPort;"));
-        assert!(script.contains("direccion_remota=[string]$x.RemoteAddress;"));
+    fn datos_puertos_respeta_contrato_json() {
+        let res = datos_puertos();
+        assert!(res.get("ok").and_then(Value::as_bool).is_some());
+        let conexiones = res
+            .get("conexiones")
+            .and_then(Value::as_array)
+            .expect("conexiones debe ser un array");
+        assert_eq!(res["total"].as_u64(), Some(conexiones.len() as u64));
+        assert!(res.get("escuchando").and_then(Value::as_u64).is_some());
+
+        if let Some(primera) = conexiones.first() {
+            assert!(primera.get("direccion_local").and_then(Value::as_str).is_some());
+            assert!(primera.get("puerto_local").and_then(Value::as_u64).is_some());
+            assert!(primera.get("direccion_remota").and_then(Value::as_str).is_some());
+            assert!(primera.get("puerto_remoto").and_then(Value::as_u64).is_some());
+            assert!(primera.get("estado").and_then(Value::as_str).is_some());
+            assert!(primera.get("pid").and_then(Value::as_u64).is_some());
+            assert!(primera.get("proceso").and_then(Value::as_str).is_some());
+        }
     }
 }
