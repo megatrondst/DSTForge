@@ -43,9 +43,14 @@ jobs:
         with:
           node-version: "22"
 
-      # --- Gate JS: sintaxis de app.js ---
-      - name: node --check app.js
-        run: node --check assets/static/app.js
+      # --- Gate JS: sintaxis de app.js y módulos en assets/static/js/*.js ---
+      - name: node --check frontend JS
+        run: |
+          $archivos = @("assets/static/app.js") + (Get-ChildItem "assets/static/js/*.js" | Sort-Object Name | ForEach-Object { $_.FullName })
+          foreach ($f in $archivos) {
+            node --check $f
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       # --- Gate tests Rust (incluye paridad I18N y smoke HTTP) ---
       - name: Tests Rust

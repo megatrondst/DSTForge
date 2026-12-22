@@ -51,8 +51,16 @@ use crate::winsat;
 
 /// Plantilla principal con el marcador `__SESSION_TOKEN__` que se sustituye.
 pub const INDEX_HTML: &str = include_str!("../../assets/templates/index.html");
-/// Frontend JavaScript (sin cambios respecto a DSTForge v1.7.0).
+/// Frontend JavaScript: punto de entrada y arranque de la interfaz.
 pub const APP_JS: &str = include_str!("../../assets/static/app.js");
+/// Módulos JavaScript por dominio (v2.3.1 lote 6), cargados en orden
+/// determinista tras `/static/i18n.js` y antes de `/static/app.js`.
+pub const JS_CORE: &str = include_str!("../../assets/static/js/core.js");
+pub const JS_RESUMEN: &str = include_str!("../../assets/static/js/resumen.js");
+pub const JS_RED: &str = include_str!("../../assets/static/js/red.js");
+pub const JS_SISTEMA: &str = include_str!("../../assets/static/js/sistema.js");
+pub const JS_ACTUALIZACIONES: &str = include_str!("../../assets/static/js/actualizaciones.js");
+pub const JS_AJUSTES: &str = include_str!("../../assets/static/js/ajustes.js");
 /// Diccionarios de traducciones (v2.2 lote 6a): extraídos de `app.js` a JSON
 /// y embebidos aquí. Se sirven como `/static/i18n.js` (script síncrono previo
 /// a `app.js`, que consume `globalThis.I18N`) — cero carreras y cero FOUT.
@@ -198,6 +206,7 @@ pub fn crear_router(estado: Arc<EstadoServidor>) -> Router {
         .route("/heartbeat", get(heartbeat))
         .route("/favicon.ico", get(favicon))
         .route("/static/{*recurso}", get(recurso_estatico))
+        .route("/static/js/{modulo}", get(recurso_js_modulo))
         .route("/static/icons/{*icono}", get(icono_app_recurso))
         .route("/api/info", get(api_info))
         .route("/api/datos/info", get(api_datos_info))
@@ -583,6 +592,41 @@ async fn recurso_estatico(
             (header::CACHE_CONTROL, "no-cache"),
         ],
         datos,
+    )
+        .into_response()
+}
+
+/// `GET /static/js/{modulo}`: módulos JavaScript por dominio embebidos
+/// (v2.3.1 lote 6). Allowlist cerrada exacta sobre los 6 módulos; cualquier
+/// otro nombre o intento de path traversal devuelve 404 estructurado
+/// (`recurso_no_encontrado`).
+async fn recurso_js_modulo(axum::extract::Path(modulo): axum::extract::Path<String>) -> Response {
+    let contenido = match modulo.as_str() {
+        "core.js" => JS_CORE,
+        "resumen.js" => JS_RESUMEN,
+        "red.js" => JS_RED,
+        "sistema.js" => JS_SISTEMA,
+        "actualizaciones.js" => JS_ACTUALIZACIONES,
+        "ajustes.js" => JS_AJUSTES,
+        _ => {
+            return crate::api_common::json_error_codigo_params(
+                404,
+                "recurso_no_encontrado",
+                &format!("Recurso no encontrado: /static/js/{modulo}"),
+                json!({ "recurso": modulo }),
+            );
+        }
+    };
+    (
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        contenido,
     )
         .into_response()
 }
@@ -2471,6 +2515,66 @@ mod pruebas {
         assert!(
             i18n < app,
             "/static/i18n.js debe cargar ANTES de /static/app.js (sin carreras)"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn modulos_js_sirven_allowlist_y_orden_en_index_html() {
+        let modulos = [
+            "core.js",
+            "resumen.js",
+            "red.js",
+            "sistema.js",
+            "actualizaciones.js",
+            "ajustes.js",
+        ];
+
+        // 1) Orden de carga en index.html: i18n.js < 6 módulos en orden < app.js.
+        let mut anterior = INDEX_HTML
+            .find("<script src=\"/static/i18n.js\"></script>")
+            .expect("index.html debe cargar /static/i18n.js");
+        for m in modulos {
+            let etiqueta = format!("<script src=\"/static/js/{m}\"></script>");
+            let pos = INDEX_HTML
+                .find(&etiqueta)
+                .unwrap_or_else(|| panic!("index.html debe cargar {etiqueta}"));
+            assert!(
+                anterior < pos,
+                "{etiqueta} debe aparecer en orden tras el script anterior"
+            );
+            anterior = pos;
+        }
+        let pos_app = INDEX_HTML
+            .find("<script src=\"/static/app.js\"></script>")
+            .expect("index.html debe cargar /static/app.js");
+        assert!(
+            anterior < pos_app,
+            "los módulos /static/js/*.js deben cargar antes de /static/app.js"
+        );
+
+        // 2) Cada módulo de la allowlist responde 200, Content-Type JS y no vacío.
+        let puerto = arrancar_servidor("token-modulos-js").await;
+        for m in modulos {
+            let ruta = format!("/static/js/{m}");
+            let (codigo_cab, cabeceras) = get_cabeceras(puerto, &ruta).await;
+            assert_eq!(codigo_cab, 200, "GET {ruta} debe responder 200");
+            let cab_min = cabeceras.to_ascii_lowercase();
+            assert!(
+                cab_min.contains("content-type: application/javascript"),
+                "GET {ruta} debe devolver Content-Type JS, recibido: {cabeceras}"
+            );
+            let (codigo, cuerpo) = get(puerto, &ruta).await;
+            assert_eq!(codigo, 200, "GET {ruta} debe responder 200");
+            assert!(!cuerpo.is_empty(), "{ruta} no puede estar vacío");
+        }
+
+        // 3) Módulo inexistente → 404 estructurado `recurso_no_encontrado`.
+        let (codigo, cuerpo) = get(puerto, "/static/js/inexistente.js").await;
+        assert_eq!(codigo, 404, "/static/js/inexistente.js debe dar 404");
+        let valor: Value = serde_json::from_str(&cuerpo).unwrap();
+        assert_eq!(
+            valor["codigo"], "recurso_no_encontrado",
+            "el 404 debe devolver codigo == recurso_no_encontrado"
         );
     }
 
