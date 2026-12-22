@@ -306,7 +306,7 @@ pub(crate) const AMDNR_ID: &str = "AMDNR";
 /// API oficial de releases del repositorio AMD-NR / OptiScaler.
 const AMDNR_REPO_API: &str = "https://api.github.com/repos/3zwr1/AMD-NR---OptiScaler/releases/latest";
 /// User-Agent exigido por la API de GitHub (y por la política del proyecto).
-const AMDNR_UA: &str = "DSTForge/2.2.1";
+const AMDNR_UA: &str = "DSTForge/2.3.0";
 /// Enlace público de la página de releases (fallback cuando la descarga falla).
 const AMDNR_RELEASES_URL: &str = "https://github.com/3zwr1/AMD-NR---OptiScaler/releases/latest";
 

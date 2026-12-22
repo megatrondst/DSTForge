@@ -2,15 +2,14 @@
 
 **Español** | [English](README.en.md)
 
-**v2.2.1** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.3.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
 
-**Novedades en v2.2.1:**
-- Catálogo de apps recomendadas en bandas horizontales de ancho completo por categoría para pantallas anchas.
-- i18n desacoplado en JSON embebido y validado en Rust, con errores estructurados del backend y menú de la bandeja del sistema en vivo (`ES/EN`).
-- Instantánea «Antes / Después» en *Resumen* (`dstforge_snapshots.json`).
-- Cachés opt-in de desarrollo y gaming (Cargo y Steam `_CommonRedist`) y salud de batería en portátiles.
-- Verificación de firma Authenticode 100% offline en *Inicio de Windows* (`WinVerifyTrust`).
-- CI automático en GitHub Actions (`windows-latest`), `direccion_local` en puertos TCP y pulido visual/responsive.
+**Novedades en v2.3.0:**
+- Registro de Windows 100 % nativo vía Win32 (`win_reg.rs`), eliminando subprocesos PowerShell en ajustes e inicio de Windows.
+- Gestión nativa de servicios SCM (`win_scm.rs`), terminación de procesos (`TerminateProcess`) y resolución COM de accesos directos `.lnk` (`IShellLinkW`).
+- Consultas nativas de red vía IP Helper API (`win_net.rs`) para conexiones TCP/puertos e información del adaptador principal.
+- Cliente HTTPS nativo WinHTTP (`win_http.rs`) sin `curl.exe` ni PowerShell para IP pública, AMDNR y comprobación de versiones.
+- Actualizador in-app opcional con verificación SHA-256 estricta (*fail-closed* vía `SHA256SUMS.txt` o `digest` de GitHub Releases) y notas de versión sanitizadas, manteniendo el modo 100 % offline por defecto.
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -111,7 +110,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.2.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.3.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad

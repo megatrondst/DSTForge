@@ -2,15 +2,14 @@
 
 [Español](README.md) | **English**
 
-**v2.2.1** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
+**v2.3.0** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
 
-**What's new in v2.2.1:**
-- Recommended apps catalog arranged in full-width horizontal category bands on wide screens.
-- Decoupled i18n in embedded JSON validated in Rust, with structured backend error messages and live system tray menu switching (`ES/EN`).
-- "Before / After" snapshot in *Overview* (`dstforge_snapshots.json`).
-- Opt-in developer and gaming caches (Cargo and Steam `_CommonRedist`) and laptop battery health.
-- 100% offline Authenticode signature verification in *Windows Startup* (`WinVerifyTrust`).
-- Automated GitHub Actions CI (`windows-latest`), `direccion_local` in TCP ports, and visual/responsive polish.
+**What's new in v2.3.0:**
+- 100% native Windows Registry access via Win32 (`win_reg.rs`), eliminating PowerShell subprocesses in system tweaks and Windows Startup.
+- Native SCM service management (`win_scm.rs`), process termination (`TerminateProcess`), and COM `.lnk` shortcut resolution (`IShellLinkW`).
+- Native network queries via the IP Helper API (`win_net.rs`) for TCP connections/ports and primary adapter details.
+- Native WinHTTP HTTPS client (`win_http.rs`) without `curl.exe` or PowerShell for public IP, AMDNR, and version checks.
+- Optional in-app updater with strict SHA-256 verification (*fail-closed* via `SHA256SUMS.txt` or GitHub Releases `digest`) and sanitized release notes, keeping 100% offline mode by default.
 
 Repository: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -111,7 +110,7 @@ cargo tauri build
 Verify the integrity of the downloaded installer before running it:
 
 ```powershell
-Get-FileHash DSTForge_2.2.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.3.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacy
