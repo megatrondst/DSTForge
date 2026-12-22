@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Versión de la app (debe coincidir con `tauri.conf.json` y `Cargo.toml`).
-pub const APP_VERSION: &str = "2.1.0";
+pub const APP_VERSION: &str = "2.1.1";
 
 /// Subcarpeta de %LOCALAPPDATA% donde viven los datos de DSTForge.
 pub const NOMBRE_CARPETA_APPDATA: &str = "DSTForge";
@@ -486,7 +486,7 @@ mod pruebas {
 
     #[test]
     fn version_es_la_2() {
-        assert_eq!(APP_VERSION, "2.1.0");
+        assert_eq!(APP_VERSION, "2.1.1");
     }
 
     #[test]

@@ -1,11 +1,10 @@
 # DSTForge
 
-**v2.1.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.1.1** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
 
-**Novedades en v2.1.0:** perfiles rápidos de optimización, exportar e importar
-preferencias en `.json`, integración con el Programador de tareas de Windows,
-icono opcional en la bandeja del sistema, comprobación manual de versiones en
-GitHub Releases y botón para copiar el registro de actividad.
+**Novedades en v2.1.1:** correcciones críticas de estabilidad y seguridad,
+guard global de `Host` (anti DNS rebinding), reportes offline por defecto,
+rotación del log y protección de rutas y de la Papelera.
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -105,7 +104,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.1.1_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad
