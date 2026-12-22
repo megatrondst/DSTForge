@@ -86,29 +86,13 @@ fn id_entrada_inicio(base: &str) -> String {
     sha1_hex(base.as_bytes()).chars().take(12).collect()
 }
 
-/// Escribe `datos` como JSON en `ruta` con el patrón «escribir y renombrar»
-/// (réplica de `_escribir_json_atomico`). Devuelve true si se escribió.
+/// Escribe `datos` como JSON en `ruta` delegando en la utilidad única del
+/// proyecto (`api_common::escribir_json_atomico`). Conserva la firma previa:
+/// devuelve true si se escribió, nunca lanza.
 pub(crate) fn escribir_json_atomico(ruta: &std::path::Path, datos: &Value) -> bool {
-    if let Some(padre) = ruta.parent() {
-        let _ = std::fs::create_dir_all(padre);
-    }
-    let tmp = ruta.with_extension("json.tmp");
     match serde_json::to_string_pretty(datos) {
-        Ok(texto) => {
-            if std::fs::write(&tmp, texto).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-                return false;
-            }
-            if std::fs::rename(&tmp, ruta).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-                return false;
-            }
-            true
-        }
-        Err(_) => {
-            let _ = std::fs::remove_file(&tmp);
-            false
-        }
+        Ok(texto) => crate::api_common::escribir_json_atomico(ruta, &texto).is_ok(),
+        Err(_) => false,
     }
 }
 

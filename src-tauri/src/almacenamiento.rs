@@ -88,8 +88,13 @@ fn dirs_criticas() -> Vec<String> {
 /// True si `ruta` es (o cuelga de) una ruta crítica que NO se escanea
 /// (`_ruta_bloqueada`): bloquea rutas no locales (UNC/relativas), raíces de
 /// unidad, Windows, Program Files[(x86)], ProgramData y $Recycle.Bin.
+///
+/// v2.1.1 (IMP-11): además de la comparación léxica, los componentes `.`/`..`
+/// se resuelven ANTES de comparar (así `C:\Users\x\..\..\Windows` ya no evade
+/// el bloqueo), y si la ruta existe se rechaza cuando es symlink/reparse point
+/// o cuando `canonicalize()` aterriza en una crítica o en una UNC.
 fn ruta_bloqueada(ruta: &str) -> bool {
-    let abso = crate::api_limpieza::normcase(&ruta_abs_expandida(ruta));
+    let abso = crate::api_common::normaliza_puntos(&ruta_abs_expandida(ruta));
     let bytes = abso.as_bytes();
     if bytes.len() < 3
         || !bytes[0].is_ascii_alphabetic()
@@ -101,6 +106,35 @@ fn ruta_bloqueada(ruta: &str) -> bool {
     if abso.trim_end_matches('\\').len() <= 2 {
         return true; // raíz de unidad sola ("c:" o "c:\")
     }
+    if bloquea_critica(&abso) {
+        return true;
+    }
+    // Comprobación sobre el sistema de archivos (solo si la ruta existe).
+    let camino = std::path::PathBuf::from(&abso);
+    if !camino.exists() {
+        return false;
+    }
+    if crate::api_common::es_reparse_point(&camino) {
+        return true; // symlink o junction: se escanea el destino real
+    }
+    if let Ok(canonical) = std::fs::canonicalize(&camino) {
+        // `canonicalize()` devuelve «\\?\C:\...»: sin desprefijar, el chequeo
+        // de UNC confunde el prefijo verbatim con una UNC real.
+        let verbatim = crate::api_common::normaliza_puntos(&canonical.to_string_lossy());
+        let canon = crate::api_common::desprefijo_verbatim(&verbatim);
+        if canon.starts_with('\\') {
+            return true; // resuelve a una UNC
+        }
+        if bloquea_critica(&canon) {
+            return true;
+        }
+    }
+    false
+}
+
+/// True si `abso` (normcase, con `.`/`..` ya resueltos) es o cuelga de una
+/// carpeta crítica del sistema.
+fn bloquea_critica(abso: &str) -> bool {
     for d in dirs_criticas() {
         let d = d.trim_end_matches('\\').to_string();
         if abso == d || abso.starts_with(&format!("{d}\\")) {
@@ -1171,5 +1205,28 @@ mod pruebas {
         assert_eq!(basename("C:\\Users\\ana\\Documento.iso"), "Documento.iso");
         assert_eq!(basename("C:\\"), "C:");
         assert_eq!(basename("relativa.txt"), "relativa.txt");
+    }
+    /// v2.1.1 IMP-11: un traversal con `..` no debe evadir el bloqueo de las
+    /// carpetas críticas, y los componentes `.` intercalados se resuelven.
+    #[test]
+    fn ruta_bloqueada_resuelve_puntos_y_traversal() {
+        let unidad = crate::api_common::unidad_sistema(); // "C:\"
+        assert!(
+            ruta_bloqueada(&format!("{unidad}Users\\test\\..\\..\\Windows\\System32")),
+            "«{unidad}Users\\test\\..\\..\\Windows\\System32» debe quedar bloqueada"
+        );
+        // Traversal hacia ProgramData.
+        assert!(
+            ruta_bloqueada(&format!("{unidad}Windows\\..\\ProgramData\\Microsoft")),
+            "el traversal a ProgramData debe quedar bloqueado"
+        );
+        // Componentes "." intercalados en una ruta crítica.
+        assert!(
+            ruta_bloqueada(&format!("{unidad}Windows\\System32\\.")),
+            "«{unidad}Windows\\System32\\.» debe quedar bloqueada"
+        );
+        // Ruta normal del usuario: no bloqueada (con "." intercalado).
+        let perfil = std::env::var("USERPROFILE").unwrap_or_default();
+        assert!(!ruta_bloqueada(&format!("{perfil}\\.\\Downloads")), "descargas permitidas");
     }
 }

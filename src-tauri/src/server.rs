@@ -578,19 +578,72 @@ async fn api_datos_info() -> impl IntoResponse {
     }))
 }
 
+/// Ventana mínima de bytes leída desde el final del log (v2.1.1 IMP-10). Se
+/// amplía por bloques solo si no reúne las líneas pedidas.
+const LOG_TAIL_MIN: u64 = 256 * 1024;
+
+/// Líneas que muestra el visor de registro.
+const LOG_LINEAS: usize = 200;
+
+/// Lee la COLA de `ruta` sin cargar el archivo completo: abre el archivo y
+/// lee desde `SeekFrom::End` una ventana de hasta `LOG_TAIL_MIN` bytes. Si la
+/// ventana no contiene `max_lineas` líneas completas, se amplía (x4) hasta
+/// reunir la cantidad pedida o cubrir todo el archivo.
+///
+/// La primera línea de una ventana parcial (la que queda a media línea) se
+/// descarta, y el UTF-8 se decodifica con `from_utf8_lossy` (un corte en mitad
+/// de un carácter multibyte no puede romper la respuesta).
+fn leer_ultimas_lineas(ruta: &std::path::Path, max_lineas: usize) -> std::io::Result<Vec<String>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut archivo = std::fs::File::open(ruta)?;
+    let tam = archivo.metadata()?.len();
+    if tam == 0 {
+        return Ok(Vec::new());
+    }
+    let mut ventana: u64 = LOG_TAIL_MIN.min(tam);
+    loop {
+        let mut buf = vec![0u8; ventana as usize];
+        archivo.seek(SeekFrom::End(-(ventana as i64)))?;
+        archivo.read_exact(&mut buf)?;
+        let texto = String::from_utf8_lossy(&buf).into_owned();
+        let partes: Vec<&str> = texto.split('\n').collect();
+        // Con ventana parcial la primera línea puede estar truncada: fuera.
+        let cuerpo: &[&str] = if ventana >= tam { &partes[..] } else { &partes[1..] };
+        let mut cuerpo = cuerpo;
+        // Un archivo que termina en salto de línea no tiene esa línea final.
+        if cuerpo.len() > 1 && cuerpo[cuerpo.len() - 1].is_empty() {
+            cuerpo = &cuerpo[..cuerpo.len() - 1];
+        }
+        let mut lineas: Vec<String> = cuerpo
+            .iter()
+            .rev()
+            .take(max_lineas)
+            .map(|s| s.trim_end_matches('\r').to_string())
+            .collect();
+        lineas.reverse();
+        if lineas.len() >= max_lineas || ventana >= tam {
+            return Ok(lineas);
+        }
+        let ampliada = (ventana * 4).min(tam);
+        if ampliada <= ventana {
+            return Ok(lineas);
+        }
+        ventana = ampliada;
+    }
+}
+
 /// `GET /api/datos/log`: últimas 200 líneas de `dstforge_log.txt`.
 /// Si el log no existe o es ilegible: `existe: false` con 200 (nunca 500).
+///
+/// v2.1.1 (IMP-10): se lee solo la cola del archivo (`leer_ultimas_lineas`)
+/// en lugar de volcar el log completo en memoria.
 async fn api_datos_log() -> impl IntoResponse {
     let ruta_log = config::ruta_log();
     let mut lineas: Vec<String> = Vec::new();
     let mut existe = ruta_log.is_file();
     if existe {
-        match std::fs::read_to_string(&ruta_log) {
-            Ok(texto) => {
-                let todas: Vec<&str> = texto.lines().collect();
-                let desde = todas.len().saturating_sub(200);
-                lineas = todas[desde..].iter().map(|s| s.to_string()).collect();
-            }
+        match leer_ultimas_lineas(&ruta_log, LOG_LINEAS) {
+            Ok(leidas) => lineas = leidas,
             Err(_) => existe = false, // ilegible: se informa como ausente
         }
     }
@@ -2057,5 +2110,82 @@ mod pruebas {
                 "POST {ruta} con Origin externo debe llevar codigo=origen_bloqueado"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_log_cola {
+    use super::*;
+
+    /// v2.1.1 IMP-10: el visor lee la cola del log, no el archivo completo, y
+    /// descarta la primera línea truncada por el seek.
+    #[test]
+    fn leer_ultimas_lineas_devuelve_cola_sin_linea_truncada() {
+        let dir = std::env::temp_dir().join("dstforge_server_log_cola");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("dstforge_log.txt");
+
+        // 300 líneas numeradas, cada una con relleno para superar 256 KB.
+        let mut texto = String::new();
+        for i in 0..300 {
+            texto.push_str(&format!("linea-{i:03} {}\n", "x".repeat(1000)));
+        }
+        std::fs::write(&ruta, texto.as_bytes()).unwrap();
+        assert!(std::fs::metadata(&ruta).unwrap().len() > LOG_TAIL_MIN);
+
+        let lineas = leer_ultimas_lineas(&ruta, LOG_LINEAS).unwrap();
+        assert_eq!(lineas.len(), LOG_LINEAS, "deben devolverse 200 líneas");
+        assert!(
+            lineas.first().map(|s| s.starts_with("linea-100")).unwrap_or(false),
+            "la cola debe empezar en la línea 100"
+        );
+        assert!(
+            lineas.last().map(|s| s.starts_with("linea-299")).unwrap_or(false),
+            "la cola debe terminar en la línea 299"
+        );
+        for (n, linea) in lineas.iter().enumerate() {
+            let esperado = format!("linea-{}", 100 + n);
+            assert!(linea.starts_with(&esperado), "{n}: {linea} != {esperado}");
+        }
+
+        // Log menor que la ventana: se devuelve completo (sin línea fantasma).
+        let corto = dir.join("corto.txt");
+        std::fs::write(&corto, b"a\nb\nc\n").unwrap();
+        let lineas = leer_ultimas_lineas(&corto, LOG_LINEAS).unwrap();
+        assert_eq!(lineas, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+
+        // Líneas exactamente 200 con seek parcial: sin truncación visible.
+        let exacto = dir.join("exacto.txt");
+        let mut texto = String::new();
+        for i in 0..200 {
+            texto.push_str(&format!("e-{i:03} {}\n", "y".repeat(2000)));
+        }
+        std::fs::write(&exacto, texto.as_bytes()).unwrap();
+        let lineas = leer_ultimas_lineas(&exacto, LOG_LINEAS).unwrap();
+        assert_eq!(lineas.len(), LOG_LINEAS);
+        assert!(
+            lineas.first().map(|s| s.starts_with("e-000")).unwrap_or(false),
+            "con la ventana ampliada deben llegar las 200 líneas completas"
+        );
+
+        // Archivo vacío y archivo inexistente: sin líneas y error respectivo.
+        let vacio = dir.join("vacio.txt");
+        std::fs::write(&vacio, b"").unwrap();
+        assert!(leer_ultimas_lineas(&vacio, LOG_LINEAS).unwrap().is_empty());
+        assert!(leer_ultimas_lineas(&dir.join("no_existe.txt"), LOG_LINEAS).is_err());
+
+        // Multibyte cortado por la ventana: decodificación lossy, sin panic.
+        let utf = dir.join("utf.txt");
+        let mut texto = String::new();
+        for i in 0..300 {
+            texto.push_str(&format!("ñandú-{i:03} {}\n", "z".repeat(1000)));
+        }
+        std::fs::write(&utf, texto.as_bytes()).unwrap();
+        let lineas = leer_ultimas_lineas(&utf, LOG_LINEAS).unwrap();
+        assert_eq!(lineas.len(), LOG_LINEAS);
+        assert!(lineas.last().unwrap().starts_with("ñandú-299"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

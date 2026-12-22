@@ -348,15 +348,40 @@ pub(crate) fn num_o_none(valor: Option<&Value>) -> Option<f64> {
 // Log de auditoría (dstforge_log.txt)
 // ---------------------------------------------------------------------------
 
+/// Tamaño máximo de `dstforge_log.txt` antes de rotar (2 MB). Al superarlo,
+/// el log se renombra a `dstforge_log.1.txt` (sustituyendo la copia anterior),
+/// de modo que en disco hay como máximo dos archivos de log.
+pub const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Rota `ruta` a su copia `.1.txt` (`dstforge_log.txt` -> `dstforge_log.1.txt`)
+/// si supera `max_bytes`. Devuelve `true` si rotó. Nunca falla en seco: si el
+/// archivo está abierto por otro proceso (rename denegado) se deja el log
+/// intacto y se continúa el append; lo único que puede pasar es que el log
+/// crezca algo por encima del umbral hasta la siguiente escritura.
+pub(crate) fn rotar_log_si_supera(ruta: &std::path::Path, max_bytes: u64) -> bool {
+    let Ok(meta) = std::fs::metadata(ruta) else {
+        return false; // aún no existe: nada que rotar
+    };
+    if meta.len() <= max_bytes {
+        return false;
+    }
+    // `dstforge_log.txt` -> `dstforge_log.1.txt`. `fs::rename` en Windows usa
+    // MoveFileEx(MOVEFILE_REPLACE_EXISTING): sustituye la copia anterior.
+    let copia = ruta.with_extension("1.txt");
+    std::fs::rename(ruta, &copia).is_ok()
+}
+
 /// Añade líneas al log de auditoría de la carpeta de datos (append, UTF-8).
-/// Nunca lanza: si el log no se puede escribir, el error se ignora (igual que
-/// `_escribir_log` de core/config.py).
+/// Rota el log cuando supera `LOG_MAX_BYTES`. Nunca lanza: si el log no se
+/// puede escribir, el error se ignora (igual que `_escribir_log` de
+/// core/config.py).
 pub fn escribir_log(lineas: &[String]) {
     use std::io::Write;
     let ruta = crate::config::ruta_log();
     if let Some(padre) = ruta.parent() {
         let _ = std::fs::create_dir_all(padre);
     }
+    rotar_log_si_supera(&ruta, LOG_MAX_BYTES);
     let Ok(mut archivo) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -367,6 +392,102 @@ pub fn escribir_log(lineas: &[String]) {
     for linea in lineas {
         let _ = writeln!(archivo, "{linea}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Escritura JSON atómica única (v2.1.1 MEN-03)
+// ---------------------------------------------------------------------------
+
+/// Contador de secuencia del proceso: hace único el archivo temporal aunque
+/// dos hilos escriban a la vez. El `pid` evita colisiones entre procesos.
+static SEQ_JSON: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Ruta temporal única para una escritura atómica: `<ruta>.{pid}.{seq}.tmp`.
+/// A diferencia del `.tmp` fijo (que dos hilos pisan entre sí), esta no puede
+/// colisionar ni dentro del proceso ni entre procesos.
+pub(crate) fn ruta_tmp_atomica(ruta: &std::path::Path) -> std::path::PathBuf {
+    use std::sync::atomic::Ordering;
+    let seq = SEQ_JSON.fetch_add(1, Ordering::Relaxed);
+    let mut nombre = ruta.as_os_str().to_os_string();
+    let _ = nombre.push(format!(".{}.{seq}.tmp", std::process::id()));
+    std::path::PathBuf::from(nombre)
+}
+
+/// Escritura atómica de texto en `ruta` (única copia para todo el proyecto):
+/// crea el directorio padre, escribe en un temporal único `.{pid}.{seq}.tmp`
+/// y renombra encima del destino. Si el write o el rename fallan, borra el
+/// temporal antes de devolver `Err`: nunca queda un `.tmp` colgando ni un
+/// destino a medio escribir.
+pub fn escribir_json_atomico(ruta: &std::path::Path, texto: &str) -> std::io::Result<()> {
+    if let Some(padre) = ruta.parent() {
+        if !padre.as_os_str().is_empty() {
+            std::fs::create_dir_all(padre)?;
+        }
+    }
+    let tmp = ruta_tmp_atomica(ruta);
+    let resultado = std::fs::write(&tmp, texto).and_then(|_| std::fs::rename(&tmp, ruta));
+    if resultado.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    resultado
+}
+
+// ---------------------------------------------------------------------------
+// Normalización de rutas y symlinks (v2.1.1 IMP-11)
+// ---------------------------------------------------------------------------
+
+/// Normaliza una ruta de forma LÉXICA (sin tocar el disco): resuelve los
+/// componentes `.` y `..`, conserva el prefijo de unidad (`C:\`) o UNC (`\\`)
+/// y devuelve la ruta en minúsculas con separadores `\`.
+///
+/// Sin esto, `C:\Users\x\..\..\Windows` se compara contra las carpetas
+/// críticas con los `..` aún dentro y evade el bloqueo.
+pub(crate) fn normaliza_puntos(ruta: &str) -> String {
+    let ruta = ruta.trim().replace('/', "\\");
+    let bytes = ruta.as_bytes();
+    let (prefijo, resto) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (ruta[..2].to_string(), ruta[2..].to_string())
+    } else if bytes.len() >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\' {
+        ("\\".to_string(), ruta[2..].to_string())
+    } else {
+        (String::new(), ruta)
+    };
+    let mut partes: Vec<&str> = Vec::new();
+    for componente in resto.split('\\') {
+        match componente {
+            "" | "." => continue,
+            ".." => {
+                partes.pop(); // sube un nivel; en la raíz no baja más
+            }
+            c => partes.push(c),
+        }
+    }
+    let unido = partes.join("\\");
+    if prefijo.is_empty() {
+        return unido.to_lowercase();
+    }
+    format!("{prefijo}\\{unido}").to_lowercase()
+}
+
+/// True si `ruta` es un symlink o, en Windows, cualquier reparse point
+/// (junction, symlink de directorio, etc.). Si no existe o no se puede leer,
+/// devuelve `false` (no bloquea: la existencia la comprueba el llamador).
+pub(crate) fn es_reparse_point(ruta: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(ruta) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_4000;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------
@@ -768,27 +889,41 @@ pub fn enviar_a_papelera(rutas: &[String]) -> (bool, usize) {
 /// locales, raíces de unidad, el perfil de usuario completo, los datos
 /// persistentes de DSTForge, Windows, Program Files[(x86)], $Recycle.Bin y las
 /// carpetas críticas de ProgramData.
+///
+/// v2.1.1 (IMP-11): la ruta se resuelve léxicamente (`.`/`..`) ANTES de
+/// comparar, y si existe se rechaza cuando es symlink/reparse point o cuando
+/// `canonicalize()` aterriza en una carpeta crítica o en una UNC.
 pub fn ruta_papelera_permitida(ruta: &str) -> bool {
     let ruta = ruta.trim();
     if ruta.is_empty() {
         return false;
     }
-    // Normaliza: absoluto + minúsculas (normcase) + separadores \.
-    let abso = std::path::Path::new(ruta)
-        .canonicalize()
-        .unwrap_or_else(|_| std::path::PathBuf::from(ruta));
-    let mut abso = abso.to_string_lossy().replace('/', "\\").to_lowercase();
+    // Normalización léxica: resuelve `.`/`..`, minúsculas y separadores `\`.
+    let mut abso = normaliza_puntos(ruta);
+    let original = std::path::PathBuf::from(&abso);
+    if original.exists() {
+        // Symlink o reparse point propio (junction, enlace a otra unidad):
+        // el envío a la Papelera se rechaza sobre el destino real.
+        if es_reparse_point(&original) {
+            return false;
+        }
+        // Resolución real: sustituye `abso` por el canónico desprefijado, de
+        // modo que un traversal que aterriza en una crítica o en una UNC se
+        // compare ya resuelto.
+        if let Ok(canonical) = std::fs::canonicalize(&original) {
+            abso = desprefijo_verbatim(&normaliza_puntos(&canonical.to_string_lossy()));
+        }
+        // Si `canonicalize()` falla (la ruta desapareció entre la existencia y
+        // aquí), se sigue con la forma NORMALIZADA, nunca con la ruta cruda:
+        // el llamador ya informa «no existe» por su propia comprobación.
+    }
     // v2.0.x (bugfix): `canonicalize()` devuelve rutas verbatim
     // («\\?\C:\...» y «\\?\UNC\servidor\recurso»). Sin quitar el prefijo,
     // bytes[0] sería '\' (no la letra de unidad) y el chequeo de formato
     // local rechazaría TODA ruta existente: ningún archivo podría enviarse a
     // la Papelera. Tras el desprefijo, las UNC siguen bloqueadas (siguen
     // empezando por '\').
-    if let Some(resto) = abso.strip_prefix("\\\\?\\unc\\") {
-        abso = format!("\\\\{resto}");
-    } else if let Some(resto) = abso.strip_prefix("\\\\?\\") {
-        abso = resto.to_string();
-    }
+    abso = desprefijo_verbatim(&abso);
     // Formato local X:\... (sin UNC).
     let bytes = abso.as_bytes();
     if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
@@ -808,8 +943,21 @@ pub fn ruta_papelera_permitida(ruta: &str) -> bool {
     if abso == datos || abso.starts_with(&format!("{datos}\\")) {
         return false;
     }
+    for d in criticas_papelera() {
+        let d = quitar_barras(&d.to_lowercase());
+        if abso == d || abso.starts_with(&format!("{d}\\")) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Carpetas vetadas para la papelera (normcase, sin barras finales), bajo la
+/// unidad del sistema. Una sola copia: la usan el chequeo de la ruta cruda y
+/// el del destino canónico.
+fn criticas_papelera() -> Vec<String> {
     let unidad = unidad_sistema();
-    let criticas = [
+    [
         format!("{unidad}Windows"),
         format!("{unidad}Program Files"),
         format!("{unidad}Program Files (x86)"),
@@ -818,14 +966,23 @@ pub fn ruta_papelera_permitida(ruta: &str) -> bool {
         format!("{unidad}ProgramData\\Packages"),
         format!("{unidad}ProgramData\\Package Cache"),
         format!("{unidad}ProgramData\\regid.1991-06.com.microsoft"),
-    ];
-    for d in criticas {
-        let d = quitar_barras(&d.to_lowercase());
-        if abso == d || abso.starts_with(&format!("{d}\\")) {
-            return false;
-        }
+    ]
+    .iter()
+    .map(|d| d.trim_end_matches('\\').to_lowercase())
+    .collect()
+}
+
+/// Quita el prefijo verbatim que devuelve `canonicalize()` en Windows
+/// («\\?\C:\...» y «\\?\UNC\servidor\recurso»). En otras plataformas devuelve
+/// la ruta tal cual.
+pub(crate) fn desprefijo_verbatim(abso: &str) -> String {
+    if let Some(resto) = abso.strip_prefix("\\\\?\\unc\\") {
+        return format!("\\\\{resto}");
     }
-    true
+    if let Some(resto) = abso.strip_prefix("\\\\?\\") {
+        return resto.to_string();
+    }
+    abso.to_string()
 }
 
 /// Ruta normalizada del perfil del usuario (`~` expandido), sin barras finales.
@@ -1151,5 +1308,160 @@ mod pruebas {
         assert_eq!(cuerpo_json(""), json!({}));
         assert_eq!(cuerpo_json("no es json"), json!({}));
         assert_eq!(cuerpo_json(r#"{"a":1}"#), json!({"a": 1}));
+    }
+
+    // --- v2.1.1 MEN-03: escritura JSON atómica única -----------------------
+
+    fn carpeta_temporal(nombre: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dstforge_{nombre}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn escribir_json_atomico_crea_sobrecribe_y_no_deja_tmp() {
+        let dir = carpeta_temporal("atomico_api_common");
+        // Ruta en una subcarpeta inexistente: el helper debe crearla.
+        let ruta = dir.join("sub").join("datos.json");
+        assert!(!ruta.exists());
+
+        escribir_json_atomico(&ruta, r#"{"v":1}"#).expect("primera escritura");
+        assert_eq!(std::fs::read_to_string(&ruta).unwrap(), r#"{"v":1}"#);
+
+        // Sobreescritura del destino ya existente (rename encima).
+        escribir_json_atomico(&ruta, r#"{"v":2}"#).expect("sobreescritura");
+        assert_eq!(std::fs::read_to_string(&ruta).unwrap(), r#"{"v":2}"#);
+
+        // Sin residuos .tmp y sin archivos extra: solo el destino.
+        let sobran: Vec<String> = std::fs::read_dir(&dir.join("sub"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n != "datos.json")
+            .collect();
+        assert!(sobran.is_empty(), "residuos: {sobran:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ruta_tmp_atomica_es_unica_por_seq() {
+        let ruta = std::path::Path::new("C:\\datos\\estado.json");
+        let a = ruta_tmp_atomica(ruta);
+        let b = ruta_tmp_atomica(ruta);
+        assert_ne!(a, b, "dos temporales consecutivos no deben colisionar");
+        let nombre = a.file_name().unwrap().to_string_lossy().to_string();
+        assert!(nombre.starts_with("estado.json."), "prefijo: {nombre}");
+        assert!(nombre.ends_with(".tmp"), "sufijo: {nombre}");
+    }
+
+    // --- v2.1.1 IMP-10: rotación del log -----------------------------------
+
+    #[test]
+    fn rotar_log_crea_copia_y_limita_a_dos_archivos() {
+        let dir = carpeta_temporal("rotacion_log");
+        let log = dir.join("dstforge_log.txt");
+
+        // Bajo el umbral: no rota.
+        std::fs::write(&log, b"linea corta\n").unwrap();
+        assert!(!rotar_log_si_supera(&log, 1024));
+        assert!(log.is_file());
+        assert!(!dir.join("dstforge_log.1.txt").exists());
+
+        // Sobre el umbral: rota a la copia (el original desaparece).
+        std::fs::write(&log, vec![b'a'; 200]).unwrap();
+        assert!(rotar_log_si_supera(&log, 100), "debe rotar al superar el umbral");
+        assert!(!log.exists(), "el log activo queda para empezar de cero");
+        assert_eq!(std::fs::metadata(dir.join("dstforge_log.1.txt")).unwrap().len(), 200);
+
+        // Con el log activo y la copia: máximo 2 archivos en disco.
+        std::fs::write(&log, vec![b'b'; 200]).unwrap();
+        let total = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .count();
+        assert_eq!(total, 2, "activo + copia = 2 archivos");
+
+        // Segunda rotación: sustituye la copia anterior (no acumula más).
+        assert!(rotar_log_si_supera(&log, 100));
+        let total = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .count();
+        assert!(total <= 2, "en disco como máximo 2 archivos: {total}");
+        assert_eq!(
+            std::fs::metadata(dir.join("dstforge_log.1.txt")).unwrap().len(),
+            200,
+            "la copia debe ser la segunda, no la primera"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("dstforge_log.1.txt")).unwrap(),
+            vec![b'b'; 200],
+            "la copia anterior se sustituye"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rotar_log_sin_archivo_no_falla() {
+        let dir = carpeta_temporal("rotacion_log_ausente");
+        let log = dir.join("dstforge_log.txt");
+        assert!(!rotar_log_si_supera(&log, 10));
+        assert!(!log.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- v2.1.1 IMP-11: traversal y symlinks en la papelera ----------------
+
+    #[test]
+    fn papelera_resuelve_puntos_y_rechaza_traversal() {
+        // Traversal hacia una carpeta crítica: bloqueado.
+        assert!(
+            !ruta_papelera_permitida("C:\\Windows\\System32\\..\\..\\..\\Windows\\System32"),
+            "el traversal hacia C:\\Windows debe rechazarse"
+        );
+        // Traversal que aterriza en la raíz de unidad.
+        assert!(
+            !ruta_papelera_permitida("C:\\Users\\..\\..\\"),
+            "la raíz de unidad tras resolver .. debe rechazarse"
+        );
+        // Traversal hacia una crítica que NO existe en disco: también vetado
+        // (la normalización léxica resuelve el .. sin necesidad de disco).
+        assert!(
+            !ruta_papelera_permitida("C:\\Program Files\\..\\..\\Windows\\fantasma.bin"),
+            "el traversal a C:\\Windows debe rechazarse aunque no exista"
+        );
+        // Ruta crítica directa y componentes `.` intercalados.
+        assert!(!ruta_papelera_permitida("C:\\Windows\\."), "C:\\Windows\\. debe rechazarse");
+        assert!(
+            !ruta_papelera_permitida("C:\\Program Files\\..\\ProgramData\\Microsoft"),
+            "el traversal a ProgramData\\Microsoft debe rechazarse"
+        );
+    }
+
+    #[test]
+    fn papelera_permite_ruta_local_normal() {
+        let dir = carpeta_temporal("papelera_normal");
+        let archivo = dir.join("borrar.txt");
+        std::fs::write(&archivo, b"x").unwrap();
+        assert!(
+            ruta_papelera_permitida(&archivo.to_string_lossy()),
+            "un archivo local normal debe permitirse"
+        );
+        // La misma ruta con `.` intercalado se resuelve y sigue permitida.
+        let con_puntos = format!("{}\\.\\borrar.txt", dir.to_string_lossy());
+        assert!(ruta_papelera_permitida(&con_puntos), "con \\ . intercalado debe permitirse");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normaliza_puntos_resuelve_sin_tocar_disco() {
+        assert_eq!(normaliza_puntos(r"C:\Users\x\..\..\Windows"), r"c:\windows");
+        assert_eq!(normaliza_puntos(r"C:\a\.\b\..\c"), r"c:\a\c");
+        assert_eq!(normaliza_puntos("C:\\..\\.."), r"c:\");
+        assert_eq!(normaliza_puntos("C:\\a\\.\\.."), r"c:\"); // raíz de unidad
+        assert_eq!(normaliza_puntos("\\\\srv\\rec\\..\\x"), r"\\srv\x");
     }
 }

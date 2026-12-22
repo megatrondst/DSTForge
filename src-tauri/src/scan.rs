@@ -1021,22 +1021,12 @@ fn guardar_ultimo_escaneo(res: &Value) {
     }
 }
 
-/// Escritura atómica de JSON (`.tmp` + rename), como `_escribir_json_atomico`.
+/// Escritura atómica de JSON: delega en la utilidad única del proyecto
+/// (`api_common::escribir_json_atomico`, temporal `.{pid}.{seq}.tmp` + rename).
+/// Nunca lanza: si la serialización o la escritura fallan, se ignora.
 fn escribir_json_atomico(ruta: &Path, valor: &Value) {
-    let Some(padre) = ruta.parent() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(padre);
-    let tmp = ruta.with_extension("json.tmp");
-    match serde_json::to_string(valor) {
-        Ok(texto) => {
-            if std::fs::write(&tmp, texto).is_ok() {
-                let _ = std::fs::rename(&tmp, ruta);
-            }
-        }
-        Err(_) => {
-            let _ = std::fs::remove_file(&tmp);
-        }
+    if let Ok(texto) = serde_json::to_string(valor) {
+        let _ = crate::api_common::escribir_json_atomico(ruta, &texto);
     }
 }
 

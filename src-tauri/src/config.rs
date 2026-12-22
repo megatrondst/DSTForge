@@ -237,22 +237,14 @@ pub fn cargar_estado_ventana() -> Option<EstadoVentana> {
     serde_json::from_str(&texto).ok()
 }
 
-/// Guarda el estado de la ventana de forma atómica (escribe `.tmp` y renombra,
-/// como `_escribir_json_atomico` de la versión Python). Nunca lanza.
+/// Guarda el estado de la ventana de forma atómica delegando en la utilidad
+/// única del proyecto (`api_common::escribir_json_atomico`): crea el directorio
+/// padre, escribe en un temporal único `.{pid}.{seq}.tmp` y renombra encima del
+/// destino. Nunca lanza.
 pub fn guardar_estado_ventana(estado: &EstadoVentana) {
     let ruta = ruta_estado_ventana();
-    if let Some(padre) = ruta.parent() {
-        let _ = std::fs::create_dir_all(padre);
-    }
-    let tmp = ruta.with_extension("json.tmp");
-    match serde_json::to_string_pretty(estado) {
-        Ok(texto) => {
-            let _ = std::fs::write(&tmp, texto);
-            let _ = std::fs::rename(&tmp, &ruta);
-        }
-        Err(_) => {
-            let _ = std::fs::remove_file(&tmp);
-        }
+    if let Ok(texto) = serde_json::to_string_pretty(estado) {
+        let _ = crate::api_common::escribir_json_atomico(&ruta, &texto);
     }
 }
 

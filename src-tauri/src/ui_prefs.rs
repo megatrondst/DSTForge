@@ -20,9 +20,10 @@
 //! Los booleanos que arrancan en `true` usan `#[serde(default = "default_true")]`
 //! (NUNCA `#[serde(default)]` a secas en un `bool`): un JSON antiguo sin la
 //! clave `auto_escanear` (o `transparencia`) sigue siendo válido y cae en
-//! `true`. La escritura es atómica (archivo `.tmp` + rename, igual que
-//! `config::guardar_estado_ventana`). Los enums estrictos hacen que cualquier
-//! valor fuera del catálogo falle la deserialización → el POST responde 400.
+//! `true`. La escritura es atómica y delega en la utilidad única del proyecto
+//! (`api_common::escribir_json_atomico`: temporal `.{pid}.{seq}.tmp` + rename).
+//! Los enums estrictos hacen que cualquier valor fuera del catálogo falle la
+//! deserialización → el POST responde 400.
 
 use std::path::{Path, PathBuf};
 
@@ -153,19 +154,14 @@ pub fn guardar(prefs: &UiPrefs) -> std::io::Result<()> {
     guardar_en(&ruta_ui_prefs(), prefs)
 }
 
-/// Guarda `prefs` de forma atómica en `ruta`: escribe `ruta.tmp` y lo
-/// renombra encima del destino (mismo patrón que
-/// `config::guardar_estado_ventana`). Nunca deja un archivo a medio escribir.
+/// Guarda `prefs` de forma atómica en `ruta` usando la utilidad única del
+/// proyecto (`api_common::escribir_json_atomico`): crea el directorio padre,
+/// escribe en un temporal único y renombra encima del destino. Conserva la
+/// firma `Result` (el llamador la propaga o la traga, según el caso).
 pub fn guardar_en(ruta: &Path, prefs: &UiPrefs) -> std::io::Result<()> {
-    if let Some(padre) = ruta.parent() {
-        std::fs::create_dir_all(padre)?;
-    }
-    let tmp = ruta.with_extension("json.tmp");
     let texto = serde_json::to_string_pretty(prefs)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    std::fs::write(&tmp, texto)?;
-    std::fs::rename(&tmp, ruta)?;
-    Ok(())
+    crate::api_common::escribir_json_atomico(ruta, &texto)
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +400,15 @@ mod pruebas {
         let ruta = dir.join(ARCHIVO_UI_PREFS);
         guardar_en(&ruta, &UiPrefs::default()).unwrap();
         assert!(ruta.is_file());
-        assert!(!ruta.with_extension("json.tmp").exists());
+        // v2.1.1 (MEN-03): el temporal ya no es «.json.tmp» fijo, sino
+        // «.{pid}.{seq}.tmp»: no debe quedar ningún residual con .tmp.
+        let residuos: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(residuos.is_empty(), "residuos .tmp: {residuos:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
