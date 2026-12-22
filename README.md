@@ -1,10 +1,15 @@
 # DSTForge
 
-**v2.1.1** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**Español** | [English](README.en.md)
 
-**Novedades en v2.1.1:** correcciones críticas de estabilidad y seguridad,
-guard global de `Host` (anti DNS rebinding), reportes offline por defecto,
-rotación del log y protección de rutas y de la Papelera.
+**v2.2.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+
+**Novedades en v2.2.0:**
+- i18n desacoplado en JSON embebido y validado en Rust, con errores estructurados del backend y menú de la bandeja del sistema en vivo (`ES/EN`).
+- Instantánea «Antes / Después» en *Resumen* (`dstforge_snapshots.json`).
+- Cachés opt-in de desarrollo y gaming (Cargo y Steam `_CommonRedist`) y salud de batería en portátiles.
+- Verificación de firma Authenticode 100% offline en *Inicio de Windows* (`WinVerifyTrust`).
+- CI automático en GitHub Actions (`windows-latest`), `direccion_local` en puertos TCP y pulido visual/responsive.
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -17,7 +22,7 @@ de terceros como `window-vibrancy`.
 ## Características
 
 - **Windows 10/11**, binario autocontenido y 100% offline.
-- **Interfaz bilingüe ES/EN** con cambio en caliente.
+- **Interfaz bilingüe ES/EN** con cambio en caliente, incluyendo mensajes de error del backend y menú de la bandeja del sistema en vivo.
 - **Dos modos de uso**: *Normal* (interfaz simplificada) y *Avanzado* (todas las herramientas).
 - **Escaneo de solo lectura**: DSTForge nunca modifica tus archivos al analizar.
 - **Tweaks reversibles**: todo cambio aplicable se puede deshacer.
@@ -26,9 +31,9 @@ de terceros como `window-vibrancy`.
 
 | Pestaña | Contenido |
 |---|---|
-| **Resumen** | Estado general del sistema, resumen del escaneo y acciones sugeridas. |
-| **Limpieza** | Análisis y limpieza de archivos temporales y basura del sistema. |
-| **Sistema** | Información detallada de hardware, servicios, inicio y ajustes del SO. |
+| **Resumen** | Estado general del sistema, resumen del escaneo, instantánea «Antes / Después» y acciones sugeridas. |
+| **Limpieza** | Análisis y limpieza de archivos temporales, basura del sistema y cachés opt-in de desarrollo/gaming. |
+| **Sistema** | Información detallada de hardware, salud de batería, servicios, inicio con firma Authenticode offline y ajustes del SO. |
 | **Actualizaciones** | Búsqueda e instalación de actualizaciones de Windows y winget. |
 | **Aplicaciones y juegos** | Inventario de programas instalados y gestión de aplicaciones/juegos. |
 | **Carpetas y archivos** | Escaneo en profundidad de carpetas y análisis de ocupación de disco *(modo Avanzado)*. |
@@ -37,7 +42,7 @@ de terceros como `window-vibrancy`.
 
 ## Arquitectura
 
-Backend en Rust (`src-tauri/src/`), organizado en 19 módulos:
+Backend en Rust (`src-tauri/src/`), organizado en 20 módulos:
 
 | Módulo | Responsabilidad |
 |---|---|
@@ -56,12 +61,13 @@ Backend en Rust (`src-tauri/src/`), organizado en 19 módulos:
 | `winsat.rs` | Evaluación de rendimiento con `winsat`. |
 | `nvme_smart.rs` | Lectura de datos SMART de discos NVMe. |
 | `reportes.rs` | Generación de informes y reportes. |
+| `instantaneas.rs` | Instantáneas «Antes / Después» del resumen e historial `dstforge_snapshots.json`. |
 | `tareas.rs` | Listado y gestión del Programador de tareas de Windows. |
 | `versiones.rs` | Comprobación manual de versiones en GitHub Releases. |
 | `config.rs` | Configuración persistente de la aplicación. |
 | `ui_prefs.rs` | Preferencias de interfaz (idioma, modo, bandeja, etc.). |
 
-El módulo decimonoveno, `dwm` (FFI directo a `dwmapi.dll`/`user32.dll` para el
+El vigésimo módulo, `dwm` (FFI directo a `dwmapi.dll`/`user32.dll` para el
 tema oscuro y el efecto Acrylic), vive inline en `main.rs` por eso no tiene
 archivo propio.
 
@@ -104,7 +110,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.1.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.2.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad
