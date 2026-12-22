@@ -1,7 +1,7 @@
 [package]
 name = "dstforge"
-version = "2.2.0"
-description = "DSTForge v2.2.0 — optimización del sistema con Acrylic real de Windows 11 (Rust + Tauri v2)"
+version = "2.2.1"
+description = "DSTForge v2.2.1 — optimización del sistema con Acrylic real de Windows 11 (Rust + Tauri v2)"
 authors = ["megatrondst"]
 edition = "2021"
 # MSRV explícita eliminada: tauri 2.13 y crates recientes del lockfile

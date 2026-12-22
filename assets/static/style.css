@@ -601,16 +601,16 @@ body.modo-normal .solo-avanzado{display:none!important}
    color característico + nombre centrado; al seleccionar se pinta borde azul
    #0a84ff y badge «✓»). El estado en vivo reutiliza .act-barra / .mant-* /
    .act-result de la cola compartida. */
-.rec-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px;align-items:start;margin-top:10px}
-.rec-cat{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03);padding:10px 12px}
-.rec-cat-titulo{font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8;margin-bottom:8px}
+.rec-cats{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.rec-cat{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03);padding:12px 14px}
+.rec-cat-titulo{font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8;margin-bottom:10px}
 .rec-cat-desc{color:#8b93a1;font-size:11px;line-height:1.4;margin:-4px 0 8px}
-/* Cuadrícula de mosaicos (Menú Inicio): mínimo 120 px por tile. */
-.rec-grid{display:grid;grid-template-columns:repeat(auto-fill, minmax(120px, 1fr));gap:8px}
+/* Cuadrícula de mosaicos (Menú Inicio): mínimo 132 px por tile. */
+.rec-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 /* v2.0.x: geometría uniforme de teselas — padding-top 26px (la pastilla
    «Instalada» absoluta vive en la franja superior y NUNCA tapa el ícono),
    contenedor de ícono de altura fija y nombre de 1–2 líneas con clamp. */
-.rec-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:26px 10px 12px;min-height:118px;border:1px solid rgba(255,255,255,.10);border-radius:10px;background:rgba(255,255,255,.04);color:#e8eaed;font:inherit;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s}
+.rec-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:26px 10px 12px;min-height:112px;border:1px solid rgba(255,255,255,.10);border-radius:10px;background:rgba(255,255,255,.04);color:#e8eaed;font:inherit;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s}
 .rec-tile:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
 /* Selección: borde azul #0a84ff + badge «✓» (como el Menú Inicio). */
 .rec-tile.seleccionada{border-color:#0a84ff;box-shadow:0 0 0 1px #0a84ff,0 4px 14px rgba(10,132,255,.25);background:rgba(10,132,255,.10)}

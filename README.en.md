@@ -2,9 +2,10 @@
 
 [Español](README.md) | **English**
 
-**v2.2.0** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
+**v2.2.1** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
 
-**What's new in v2.2.0:**
+**What's new in v2.2.1:**
+- Recommended apps catalog arranged in full-width horizontal category bands on wide screens.
 - Decoupled i18n in embedded JSON validated in Rust, with structured backend error messages and live system tray menu switching (`ES/EN`).
 - "Before / After" snapshot in *Overview* (`dstforge_snapshots.json`).
 - Opt-in developer and gaming caches (Cargo and Steam `_CommonRedist`) and laptop battery health.
@@ -110,7 +111,7 @@ cargo tauri build
 Verify the integrity of the downloaded installer before running it:
 
 ```powershell
-Get-FileHash DSTForge_2.2.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.2.1_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacy

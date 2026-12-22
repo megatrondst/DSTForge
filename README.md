@@ -2,9 +2,10 @@
 
 **Español** | [English](README.en.md)
 
-**v2.2.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.2.1** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
 
-**Novedades en v2.2.0:**
+**Novedades en v2.2.1:**
+- Catálogo de apps recomendadas en bandas horizontales de ancho completo por categoría para pantallas anchas.
 - i18n desacoplado en JSON embebido y validado en Rust, con errores estructurados del backend y menú de la bandeja del sistema en vivo (`ES/EN`).
 - Instantánea «Antes / Después» en *Resumen* (`dstforge_snapshots.json`).
 - Cachés opt-in de desarrollo y gaming (Cargo y Steam `_CommonRedist`) y salud de batería en portátiles.
@@ -110,7 +111,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.2.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.2.1_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad
