@@ -1,5 +1,5 @@
 *{box-sizing:border-box;margin:0;padding:0}
-:root{color-scheme:dark}
+:root{color-scheme:dark;--topbar-h:63px}
 /* v2.0.2 (Acrylic azul oscuro real vía SetWindowCompositionAttribute): el
    desenfoque y el tinte azul los pinta el DWM detrás de la ventana
    (ACCENT_ENABLE_ACRYLICBLURBEHIND, tinte 0x9B30180B), así que html y body
@@ -18,7 +18,7 @@ body{min-height:100vh;background:transparent!important;background-color:transpar
 .btn:disabled{opacity:.5;cursor:default}
 #rutaCarpeta{background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.18);color:#e8eaed;padding:8px 12px;border-radius:9px;min-width:340px;font-size:13.5px}
 #rutaCarpeta::placeholder{color:#8b93a1}
-.tabs{position:sticky;top:63px;z-index:19;display:flex;gap:6px;padding:10px 22px;background:rgba(10,22,44,.86);border-bottom:1px solid rgba(130,180,255,.14);backdrop-filter:blur(14px) saturate(135%);flex-wrap:wrap}
+.tabs{position:sticky;top:var(--topbar-h,63px);z-index:19;display:flex;gap:6px;padding:10px 22px;background:rgba(10,22,44,.86);border-bottom:1px solid rgba(130,180,255,.14);backdrop-filter:blur(14px) saturate(135%);flex-wrap:wrap}
 .tab{appearance:none;border:1px solid transparent;background:rgba(255,255,255,.05);color:#9fb3c8;padding:7px 15px;border-radius:9px;font-size:13.5px;cursor:pointer;transition:.15s}
 .tab:hover{background:rgba(255,255,255,.1);color:#e8eaed}
 .tab.activo{background:#0a84ff;border-color:#0a84ff;color:#fff;font-weight:600}
@@ -35,6 +35,8 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
 .vacio{color:#8b93a1;text-align:center;padding:70px 20px;border-style:dashed}
 .error-tarjeta{border-color:#ff453a;color:#ff6961}
 .metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+@media (max-width:1200px){.metricas{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:560px){.metricas{grid-template-columns:1fr}}
 .metrica{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:11px;padding:14px 16px;box-shadow:0 4px 16px rgba(0,0,0,.22)}
 .metrica .valor{font-size:21px;font-weight:700;color:#e8eaed;font-variant-numeric:tabular-nums;line-height:1.2}
 .metrica .etiqueta{color:#8b93a1;font-size:12px;margin-top:5px}
@@ -62,7 +64,7 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
 .fila-info{flex:1;min-width:0}
 .fila-nombre{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fila-sub{color:#8b93a1;font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fila-tam{font-variant-numeric:tabular-nums;color:#e8eaed;font-weight:600;flex:none}
+.fila-tam{font-variant-numeric:tabular-nums;color:#e8eaed;font-weight:600;flex:none;min-width:86px;text-align:right;white-space:nowrap}
 .chk-contenedor{flex:none;width:15px;display:flex;align-items:center;justify-content:center;line-height:1}
 .chk-seguro{width:15px;height:15px;accent-color:#30d158;cursor:pointer}
 .barra-seleccion{display:flex;align-items:center;gap:12px;padding:9px 4px;flex-wrap:wrap;border-top:1px solid rgba(255,255,255,.06)}
@@ -127,7 +129,7 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
 
 /* ---- Pestaña Red ---------------------------------------------------------- */
 /* Cabecera de tarjeta con botón «Actualizar» alineado a la derecha. */
-.red-cab-tarjeta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
+.red-cab-tarjeta{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin-bottom:4px}
 .red-cab-tarjeta h2{margin:0}
 /* Controles (selects/inputs) de benchmark y estabilidad: misma línea, compactos. */
 .red-ctrl{gap:8px;width:fit-content;max-width:100%}
@@ -256,7 +258,7 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
 .tabla-sistema th:nth-child(6){width:13%}
 .tabla-sistema th.th-accion{text-align:right}
 .tabla-sistema td{padding:8px;border-top:1px solid rgba(255,255,255,.05);color:#c7ced9;vertical-align:middle;overflow:hidden}
-.tabla-sistema td.td-programa{font-weight:500;color:#e8eaed}
+.tabla-sistema td.td-programa{font-weight:500;color:#e8eaed;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tabla-sistema td.td-comando{font-family:Consolas,Menlo,monospace;color:#9fb3c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tabla-sistema td.td-accion{text-align:right;white-space:nowrap}
 .tabla-sistema td.td-vacio{color:#8b93a1;text-align:center;padding:18px 8px;font-style:italic}
@@ -476,7 +478,7 @@ main{max-width:1240px;margin:0 auto;padding:22px;display:flex;flex-direction:col
 .diag-relleno{height:100%;border-radius:3px;background:linear-gradient(90deg,#30d158,#0a84ff)}
 .diag-ram-det{margin-top:6px;color:#8b93a1;font-size:12.5px}
 /* Rejilla de campos (Encendido / Sistema / Build / Pagefile). */
-.diag-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 16px;margin:12px 4px 2px}
+.diag-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 12px;margin:12px 4px 2px}
 .diag-campo{background:rgba(14,28,52,.58);border:1px solid rgba(130,180,255,.14);border-radius:10px;padding:9px 12px;min-width:0;box-shadow:0 3px 12px rgba(0,0,0,.20)}
 .diag-campo-etiq{display:block;color:#8b93a1;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase}
 .diag-campo-valor{margin-top:3px;font-weight:600;font-variant-numeric:tabular-nums;word-break:break-word}
@@ -599,7 +601,7 @@ body.modo-normal .solo-avanzado{display:none!important}
    color característico + nombre centrado; al seleccionar se pinta borde azul
    #0a84ff y badge «✓»). El estado en vivo reutiliza .act-barra / .mant-* /
    .act-result de la cola compartida. */
-.rec-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px;margin-top:10px}
+.rec-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px;align-items:start;margin-top:10px}
 .rec-cat{border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03);padding:10px 12px}
 .rec-cat-titulo{font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#9fb3c8;margin-bottom:8px}
 .rec-cat-desc{color:#8b93a1;font-size:11px;line-height:1.4;margin:-4px 0 8px}
@@ -691,7 +693,7 @@ body.modo-normal .solo-avanzado{display:none!important}
    hace falta; la fila tiene min-width:0). */
 .popover-recomendado{font-size:10.5px;font-weight:500;color:#7f8ea6}
 .popover-nota{font-size:11.5px;color:#8b93a1;line-height:1.35}
-.popover-seg{display:inline-flex;gap:4px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);border-radius:9px;padding:3px}
+.popover-seg{display:inline-flex;align-self:flex-start;width:fit-content;gap:4px;background:rgba(11,23,44,.72);border:1px solid rgba(130,180,255,.16);border-radius:9px;padding:3px}
 .popover-op{appearance:none;border:1px solid transparent;background:transparent;color:#9fb3c8;padding:5px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;transition:.15s}
 .popover-op:hover{color:#e8eaed}
 .popover-op.activo{background:#0a84ff;border-color:#0a84ff;color:#fff;font-weight:600}
@@ -704,7 +706,7 @@ body.modo-normal .solo-avanzado{display:none!important}
 .interruptor input:checked+.interruptor-pista::after{left:20px;background:#fff}
 .interruptor input:focus-visible+.interruptor-pista{outline:2px solid #0a84ff;outline-offset:2px}
 /* ---- Pestañas como barra lateral izquierda (body.nav-izquierda) ---------- */
-body.nav-izquierda .tabs{position:fixed;left:0;top:63px;bottom:0;width:210px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:12px;border-bottom:none;border-right:1px solid rgba(130,180,255,.14);overflow-y:auto}
+body.nav-izquierda .tabs{position:fixed;left:0;top:var(--topbar-h,63px);bottom:0;width:210px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:12px;border-bottom:none;border-right:1px solid rgba(130,180,255,.14);overflow-y:auto}
 body.nav-izquierda .tab{width:100%;text-align:left}
 body.nav-izquierda main{margin-left:210px;max-width:none}
 /* El botón tuerca sigue anclado abajo a la izquierda (pie de la barra lateral
@@ -740,7 +742,8 @@ body.sin-transparencia .progreso{background:#0e1729;border-bottom-color:#243452}
    Reutilizan la paleta azul de las tarjetas; en modo sin-transparencia el
    fondo sólido se aplica con las mismas reglas (.perfil-card/.import-preview
    comparten el patrón .disco/.tarjeta). */
-.perfiles-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:4px}
+.perfiles-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:4px}
+@media (max-width:780px){.perfiles-grid{grid-template-columns:1fr}}
 .perfil-card{background:rgba(11,23,44,.5);border:1px solid rgba(130,180,255,.16);border-radius:11px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .perfil-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .perfil-nombre{font-weight:600;font-size:13.5px}

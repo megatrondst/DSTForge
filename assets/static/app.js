@@ -1032,6 +1032,11 @@ function renderPesadosResultado(){
     const p=document.createElement("div"); p.className="alm-error";
     p.textContent=TR("k")+est.error; cont.appendChild(p); return;
   }
+  if(!est.raiz){
+    const p=document.createElement("div"); p.className="alm-resumen";
+    p.textContent=TR("elige_una_carpeta_un_tamano_minimo_y_una_categor");
+    cont.appendChild(p); return;
+  }
   const res=est.resultado||[];
   const resumen=document.createElement("div"); resumen.className="alm-resumen";
   const minTxt=est.min_bytes?fmtBytes(est.min_bytes):"";
@@ -1137,6 +1142,11 @@ function renderDupsResultado(){
   if(est.error){
     const p=document.createElement("div"); p.className="alm-error";
     p.textContent=TR("k")+est.error; cont.appendChild(p); return;
+  }
+  if(!est.ruta){
+    const p=document.createElement("div"); p.className="alm-resumen";
+    p.textContent=TR("elige_una_carpeta_por_defecto_descargas_y_pulsa");
+    cont.appendChild(p); return;
   }
   const grupos=est.grupos||[];
   if(!grupos.length){
@@ -1869,7 +1879,7 @@ function renderRedInfo(cont){
     t.appendChild(p);
   }else{
     const g=document.createElement("div"); g.className="metricas";
-    const filas=[[TR("adaptador"),info.nombre||"—"],[TR("interfaz"),info.descripcion||"—"],[TR("direccion_ip"),info.ip||"—"],[TR("mascara_de_subred"),info.mascara||"—"],[TR("puerta_enlace"),info.gateway||"—"],[TR("servidores_dns"),(info.dns||[]).join(", ")||"—"],[TR("velocidad_del_enlace"),info.velocidad||"—"],info.dns_origen?[TR("origen_dns"),dnsOrigenTxt(info.dns_origen)]:[TR("estado"),info.estado||TR("conectado")]];
+    const filas=[[TR("interfaz"),info.nombre||"—"],[TR("adaptador"),info.descripcion||"—"],[TR("direccion_ip"),info.ip||"—"],[TR("mascara_de_subred"),info.mascara||"—"],[TR("puerta_enlace"),info.gateway||"—"],[TR("servidores_dns"),(info.dns||[]).join(", ")||"—"],[TR("velocidad_del_enlace"),info.velocidad||"—"],info.dns_origen?[TR("origen_dns"),dnsOrigenTxt(info.dns_origen)]:[TR("estado"),info.estado||TR("conectado")]];
     for(const [etiqueta,valor] of filas){
       const c=document.createElement("div"); c.className="metrica";
       const v=document.createElement("div"); v.className="valor"; v.textContent=valor;
@@ -2119,8 +2129,10 @@ function redBuscarPuertos(q){
 function renderRedPuertos(cont){
   const t=tarjeta(TR("puertos_tcp_y_conexiones_por_proceso"),TR("puertos_en_escucha_y_conexiones_activas_con_el_p"));
   const cab=document.createElement("div"); cab.className="red-cab-tarjeta";
-  cab.appendChild(t.querySelector("h2"));
+  const izq=document.createElement("div"); izq.className="sistema-cab-izq";
+  izq.appendChild(t.querySelector("h2"));
   const contador=document.createElement("span"); contador.id="redPuertosContador"; contador.className="sistema-contador";
+  izq.appendChild(contador);
   const bAct=document.createElement("button"); bAct.id="btnActualizarPuertos"; bAct.className="btn btn-mini"; bAct.textContent=TR("actualizar");
   bAct.addEventListener("click",()=>{ RED.avisoPuertos=null; cargarRedPuertos(); });
   const der=document.createElement("div"); der.className="sistema-cab-der";
@@ -2137,7 +2149,6 @@ function renderRedPuertos(cont){
   buscador.placeholder=TR("buscar_puerto_proceso_o_pid"); buscador.value=RED.busquedaPuertos||"";
   buscador.addEventListener("input",()=>redBuscarPuertos(buscador.value));
   der.appendChild(chips); der.appendChild(buscador); der.appendChild(bAct);
-  const izq=document.createElement("div"); izq.className="sistema-cab-izq"; izq.appendChild(contador);
   cab.appendChild(izq); cab.appendChild(der);
   t.insertBefore(cab,t.firstChild);
   if(RED.avisoPuertos){
@@ -3332,7 +3343,7 @@ function filaInicioHtml(e){
   const badgeAmbito=e.ambito==="Sistema"?'<span class="badge badge-info" title="' + esc(TR("ambito_sistema_tip")) + '">' + esc(TR("ambito_sistema")) + '</span>':'<span class="badge badge-muted" title="' + esc(TR("ambito_usuario_tip")) + '">' + esc(TR("ambito_usuario")) + '</span>';
   const badgeEstado=activo?'<span class="badge badge-ok">'+esc(TR("inicio_activo"))+"</span>":'<span class="badge badge-warn">'+esc(TR("inicio_deshabilitado"))+"</span>";
   return "<tr>"+
-    '<td class="td-programa">'+esc(e.nombre)+"</td>"+
+    '<td class="td-programa" title="'+esc(e.nombre)+'">'+esc(e.nombre)+"</td>"+
     "<td>"+badgeAmbito+"</td>"+
     "<td>"+badgeOrigenInicio(e)+"</td>"+
     '<td class="td-comando" title="'+esc(e.comando)+'">'+esc(e.comando)+"</td>"+
@@ -4560,10 +4571,29 @@ function mosaicoSvg(id,nombre,fg){
     'font-family="Segoe UI,Arial,sans-serif" font-size="'+tam+'" font-weight="700" fill="'+esc(texto)+'">'+
     esc(ini)+"</text></svg>";
 }
-// Logo oficial local: /static/icons/<winget-id>.svg|.png (empaquetado en el
+// Extensiones exactas de los logos locales no-.svg (evita HTTP 404 en red).
+const REC_ICON_EXT={
+  "AMDNR":".png",
+  "JRSoftware.InnoSetup":".png",
+  "Microsoft.PowerShell":".png",
+  "Microsoft.PowerToys":".png",
+  "Microsoft.VisualStudioCode":".png",
+  "Niko1221.Strata":".png",
+  "Orbmu2k.nvidiaProfileInspector":".ico",
+  "RARLab.WinRAR":".png",
+  "REALiX.HWiNFO":".png",
+  "Rem0o.FanControl":".png",
+  "voidtools.Everything":".png",
+  "Wagnardsoft.DisplayDriverUninstaller":".png"
+};
+const REC_APP_NOTA_I18N={
+  "ImputNet.Helium":"rec_nota_helium"
+};
+// Logo oficial local: /static/icons/<winget-id>.svg|.png|.ico (empaquetado en el
 // .exe vía Tauri; se sirve desde assets/static/icons/ por el micro-servidor).
 function recLogoHtml(a){
-  return '<img class="rec-tile-img" src="/static/icons/'+esc(a.id)+'.svg" alt="'+esc(RECAPP_NOM_TXT(a.nombre))+'" width="36" height="36">';
+  const ext=REC_ICON_EXT[a.id]||".svg";
+  return '<img class="rec-tile-img" src="/static/icons/'+esc(a.id)+ext+'" alt="'+esc(RECAPP_NOM_TXT(a.nombre))+'" width="36" height="36">';
 }
 // Cadena de respaldo automática: .svg fallido → se reintenta con .png → con
 // .ico (el logo oficial de NVIDIA Profile Inspector solo existe como .ico);
@@ -4644,7 +4674,8 @@ function recAppHtml(a,bloqueado){
   // La nota informativa de la app (p. ej. Helium) vive SOLO aquí, en el
   // atributo title de la tarjeta: ya no hay subtítulos sueltos bajo la
   // categoría ni mosaicos especiales con botones propios.
-  const nota=a.nota?(" — "+a.nota):"";
+  const notaTxt=REC_APP_NOTA_I18N[a.id]?TR(REC_APP_NOTA_I18N[a.id]):(a.nota||"");
+  const nota=notaTxt?(" — "+notaTxt):"";
   const titulo=instalada
     ?t("rec_ya_instalada_titulo")+nota
     :(bloqueado?TR("ya_hay_una_cola_en_ejecucion")
@@ -5811,9 +5842,9 @@ function renderTarjetaPerfil(perfil){
     marca.textContent=cumplido?"\u2713":"\u25cb";
     fila.appendChild(marca);
     const nomTw=document.createElement("span"); nomTw.className="perfil-tw";
-    // Título traducido del estado de tweaks si ya está cargado; si no, el id.
+    // Título traducido mediante TWEAK_I18N (espejo de renderAjustesTweaks).
     const tw=((AJUSTES.estado&&AJUSTES.estado.tweaks)||[]).find(x=>x&&x.id===a.id);
-    nomTw.textContent=(tw&&tw.titulo)||a.id;
+    nomTw.textContent=tweakTxt({id:a.id,titulo:(tw&&tw.titulo)||a.id},"titulo");
     nomTw.title=(a.activar?TR("activar"):TR("desactivar"))+
       (a.requiere_admin?" — "+TR("perfil_requiere_admin"):"");
     fila.appendChild(nomTw);
@@ -6428,8 +6459,7 @@ function renderAjustesDatos(){
   bIa.id="btnExportarEntornoIA";
   bIa.textContent=TR("ia_respaldar_config_btn");
   bIa.title=TR("zip_ligero_con_las_configs_json_md_de_opencode_y")
-    +TR("nunca_modelos_gguf_readme_con_los_comandos_para")
-    +"formatear Windows.";
+    +TR("nunca_modelos_gguf_readme_con_los_comandos_para");
   bIa.addEventListener("click",()=>exportarEntornoIA(bIa));
   const bLog=document.createElement("button"); bLog.className="btn btn-mini";
   bLog.id="btnVerRegistro"; bLog.textContent=DATOS.logAbierto?TR("ocultar_registro_de_cambios"):TR("ver_registro_de_cambios");
@@ -6999,4 +7029,23 @@ function crearBannerBienvenida(){
   try{ SISTEMA.info=await apiGet("/api/info",10000); }
   catch(e){ SISTEMA.info={admin:null,es_admin:null}; }
   pintarAdminTopbar();
+})();
+
+// Sincroniza --topbar-h con la altura real del <header class="topbar"> para
+// que .tabs (arriba o lateral izquierda) nunca solape ni quede tapada cuando
+// el encabezado salta a 2 filas en anchos intermedios o al cambiar de idioma.
+(function(){
+  try{
+    const hdr=document.querySelector("header.topbar");
+    if(!hdr)return;
+    const sync=()=>{
+      const h=Math.ceil(hdr.getBoundingClientRect().height);
+      if(h>0)document.documentElement.style.setProperty("--topbar-h",h+"px");
+    };
+    sync();
+    if(typeof ResizeObserver==="function"){
+      new ResizeObserver(sync).observe(hdr);
+    }
+    window.addEventListener("resize",sync);
+  }catch(e){}
 })();

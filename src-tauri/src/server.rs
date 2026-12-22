@@ -2263,8 +2263,8 @@ mod pruebas {
         );
         assert_eq!(
             dic.0.len(),
-            1102,
-            "{ruta} debe tener 1102 claves (tiene {})",
+            1103,
+            "{ruta} debe tener 1103 claves (tiene {})",
             dic.0.len()
         );
         vistos.into_iter().map(str::to_string).collect()
@@ -2351,8 +2351,8 @@ mod pruebas {
         let inicio = cuerpo.find("window.I18N=").unwrap() + "window.I18N=".len();
         let objeto: serde_json::Value = serde_json::from_str(&cuerpo[inicio..].trim_end_matches(';'))
             .expect("/static/i18n.js debe servir JSON válido tras window.I18N=");
-        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1102));
-        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1102));
+        assert_eq!(objeto["es"].as_object().map(|o| o.len()), Some(1103));
+        assert_eq!(objeto["en"].as_object().map(|o| o.len()), Some(1103));
     }
 
     /// v2.2 lote 7: errores estructurados — un POST con JSON roto y una ruta

@@ -940,7 +940,7 @@ fn script_puertos() -> String {
         "$r=@();",
         "foreach($x in $c){",
         "$p=Get-Process -Id $x.OwningProcess -ErrorAction SilentlyContinue;",
-        "$o=[ordered]@{ estado=[string]$x.State; puerto_local=[int]$x.LocalPort; puerto_remoto=[int]$x.RemotePort; direccion_remota=[string]$x.RemoteAddress; pid=[int]$x.OwningProcess; proceso=$(if($p){[string]$p.ProcessName}else{$null}) };",
+        "$o=[ordered]@{ estado=[string]$x.State; direccion_local=[string]$x.LocalAddress; puerto_local=[int]$x.LocalPort; puerto_remoto=[int]$x.RemotePort; direccion_remota=[string]$x.RemoteAddress; pid=[int]$x.OwningProcess; proceso=$(if($p){[string]$p.ProcessName}else{$null}) };",
         "$r+=$o};",
         "ConvertTo-Json -InputObject $r -Depth 3 -Compress",
     ]
@@ -2012,5 +2012,13 @@ mod pruebas {
         assert_eq!(resultado["mensaje"], json!("Acción desconocida: no_existe"));
         assert_eq!(resultado["salida"], json!(""));
         assert_eq!(resultado["requiere_reinicio"], json!(false));
+    }
+
+    #[test]
+    fn script_puertos_incluye_direccion_local() {
+        let script = script_puertos();
+        assert!(script.contains("direccion_local=[string]$x.LocalAddress;"));
+        assert!(script.contains("puerto_local=[int]$x.LocalPort;"));
+        assert!(script.contains("direccion_remota=[string]$x.RemoteAddress;"));
     }
 }
