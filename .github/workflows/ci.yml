@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Comprobaciones (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # --- Gate JS: sintaxis de app.js ---
+      - name: node --check app.js
+        run: node --check assets/static/app.js
+
+      # --- Gate tests Rust (incluye paridad I18N y smoke HTTP) ---
+      - name: Tests Rust
+        run: cargo test --locked --bin dstforge
+        working-directory: src-tauri
+
+      # --- Gate release sin warnings (verificado en verde en local) ---
+      - name: Build release (-D warnings)
+        run: cargo build --locked --release --bin dstforge
+        working-directory: src-tauri
+        env:
+          RUSTFLAGS: "-D warnings"
+
+      # Informativo: deuda preexistente de formato (581 bloques en 20 archivos)
+      # detectada en local antes de activar la CI. No bloquea el pipeline.
+      - name: cargo fmt --check (informativo)
+        continue-on-error: true
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      # Informativo: 96 avisos preexistentes de clippy en local (toolchain actual).
+      # No bloquea el pipeline hasta sanear esa deuda.
+      - name: cargo clippy (informativo)
+        continue-on-error: true
+        run: cargo clippy --locked --bin dstforge -- -D warnings
+        working-directory: src-tauri
