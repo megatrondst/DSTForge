@@ -225,6 +225,8 @@ pub fn parsear_digest_github(digest: &str) -> Option<String> {
 /// Sanitiza las notas (`body`) de una release de GitHub:
 /// - normaliza saltos de línea (`\r\n` / `\r` → `\n`);
 /// - elimina etiquetas HTML (`<...>`);
+/// - descarta separadores horizontales (`---`, `***`, `___`) y limpia marcadores
+///   Markdown básicos (`#`, `**`, `` ` ``);
 /// - descarta líneas vacías y limita a máx. 20 líneas no vacías / 1200 caracteres
 ///   (añadiendo `…` si se trunca).
 pub fn sanitizar_notas_release(cuerpo: &str) -> String {
@@ -245,18 +247,34 @@ pub fn sanitizar_notas_release(cuerpo: &str) -> String {
     const MAX_LINEAS: usize = 20;
     const MAX_CHARS: usize = 1200;
 
-    let mut lineas: Vec<&str> = Vec::new();
+    let mut lineas: Vec<String> = Vec::new();
     let mut truncado = false;
     for linea in sin_html.lines() {
         let l = linea.trim();
         if l.is_empty() {
             continue;
         }
+        let es_separador = l.len() >= 3
+            && (l.chars().all(|c| c == '-')
+                || l.chars().all(|c| c == '*')
+                || l.chars().all(|c| c == '_'));
+        if es_separador {
+            continue;
+        }
+        let limpia = l
+            .trim_start_matches('#')
+            .trim()
+            .replace("**", "")
+            .replace('`', "");
+        let limpia = limpia.trim();
+        if limpia.is_empty() {
+            continue;
+        }
         if lineas.len() == MAX_LINEAS {
             truncado = true;
             break;
         }
-        lineas.push(l);
+        lineas.push(limpia.to_string());
     }
 
     let unido = lineas.join("\n");
@@ -305,8 +323,8 @@ pub fn extraer_release(valor: &Value) -> Option<ReleaseInfo> {
         .map(sanitizar_notas_release)
         .unwrap_or_default();
 
-    let mut exe_preferido: Option<(String, String, Option<u64>, Option<String>)> = None;
-    let mut exe_respaldo: Option<(String, String, Option<u64>, Option<String>)> = None;
+    let mut exe_exacto: Option<(String, String, Option<u64>, Option<String>)> = None;
+    let mut exe_app: Option<(String, String, Option<u64>, Option<String>)> = None;
     let mut sha256sums_url: Option<String> = None;
 
     if let Some(assets) = obj.get("assets").and_then(Value::as_array) {
@@ -340,26 +358,32 @@ pub fn extraer_release(valor: &Value) -> Option<ReleaseInfo> {
 
             let baja = a_nombre.to_ascii_lowercase();
             if baja.ends_with(".exe") {
-                let tamano = aobj.get("size").and_then(Value::as_u64);
-                let digest = aobj
-                    .get("digest")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string);
-                let item = (a_nombre.to_string(), a_url.to_string(), tamano, digest);
-                if baja.contains("dstforge") {
-                    if exe_preferido.is_none() {
-                        exe_preferido = Some(item);
+                let es_exacto = baja == "dstforge.exe";
+                let es_app = baja.contains("dstforge")
+                    && !baja.contains("setup")
+                    && !baja.contains("installer");
+                if es_exacto || es_app {
+                    let tamano = aobj.get("size").and_then(Value::as_u64);
+                    let digest = aobj
+                        .get("digest")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    let item = (a_nombre.to_string(), a_url.to_string(), tamano, digest);
+                    if es_exacto {
+                        if exe_exacto.is_none() {
+                            exe_exacto = Some(item);
+                        }
+                    } else if exe_app.is_none() {
+                        exe_app = Some(item);
                     }
-                } else if exe_respaldo.is_none() {
-                    exe_respaldo = Some(item);
                 }
             }
         }
     }
 
-    let elegido = exe_preferido.or(exe_respaldo);
+    let elegido = exe_exacto.or(exe_app);
     let (asset_nombre, asset_url, asset_tamano, asset_digest) = match elegido {
         Some((n, u, t, d)) => (Some(n), Some(u), t, d),
         None => (None, None, None, None),
@@ -574,9 +598,37 @@ fn validar_cabecera_pe(ruta: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn generar_script_swap_windows(staging_s: &str, actual_s: &str, pid: u32) -> String {
+    format!(
+        "@echo off\r\n\
+setlocal\r\n\
+set \"PID={pid}\"\r\n\
+set \"SRC={staging_s}\"\r\n\
+set \"DST={actual_s}\"\r\n\
+for /L %%i in (1,1,20) do (\r\n\
+  tasklist /NH /FI \"PID eq %PID%\" 2>nul | find \" %PID% \" >nul\r\n\
+  if errorlevel 1 goto :mover\r\n\
+  ping -n 2 127.0.0.1 >nul\r\n\
+)\r\n\
+:mover\r\n\
+for /L %%r in (1,1,15) do (\r\n\
+  move /Y \"%SRC%\" \"%DST%\" >nul 2>&1\r\n\
+  if not errorlevel 1 goto :lanzar\r\n\
+  ping -n 2 127.0.0.1 >nul\r\n\
+)\r\n\
+goto :fin\r\n\
+:lanzar\r\n\
+start \"\" \"%DST%\"\r\n\
+:fin\r\n\
+del \"%~f0\" >nul 2>&1\r\n"
+    )
+}
+
 #[cfg(windows)]
 fn lanzar_script_swap_windows(staging: &Path, actual: &Path, pid: u32) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let staging_s = staging.to_string_lossy();
@@ -590,35 +642,16 @@ fn lanzar_script_swap_windows(staging: &Path, actual: &Path, pid: u32) -> Result
     }
 
     let script_path = std::env::temp_dir().join(format!("dstforge-swap-{pid}.cmd"));
-    let contenido = format!(
-        "@echo off\r\n\
-setlocal\r\n\
-set \"PID={pid}\"\r\n\
-set \"SRC={staging_s}\"\r\n\
-set \"DST={actual_s}\"\r\n\
-for /L %%i in (1,1,15) do (\r\n\
-  tasklist /FI \"PID eq %PID%\" 2>nul | find \"%PID%\" >nul\r\n\
-  if errorlevel 1 goto :mover\r\n\
-  timeout /t 1 /nobreak >nul\r\n\
-)\r\n\
-:mover\r\n\
-for /L %%r in (1,1,10) do (\r\n\
-  move /Y \"%SRC%\" \"%DST%\" >nul 2>&1\r\n\
-  if not errorlevel 1 goto :lanzar\r\n\
-  timeout /t 1 /nobreak >nul\r\n\
-)\r\n\
-goto :fin\r\n\
-:lanzar\r\n\
-start \"\" \"%DST%\"\r\n\
-:fin\r\n\
-del \"%~f0\" >nul 2>&1\r\n"
-    );
+    let contenido = generar_script_swap_windows(&staging_s, &actual_s, pid);
 
     std::fs::write(&script_path, contenido.as_bytes())
         .map_err(|e| format!("No se pudo crear el script de actualización: {e}"))?;
 
     std::process::Command::new("cmd.exe")
         .args(["/C", &script_path.to_string_lossy()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| {
@@ -1010,6 +1043,12 @@ mod pruebas {
             "Novedades\n- Línea 1 alert(1)\n- Línea 2"
         );
 
+        let md = "## Título\n---\n***\n___\n- **negrita** y `codigo`\n### Subtítulo";
+        assert_eq!(
+            sanitizar_notas_release(md),
+            "Título\n- negrita y codigo\nSubtítulo"
+        );
+
         let muchas_lineas = (1..=30)
             .map(|i| format!("Cambio {i}"))
             .collect::<Vec<_>>()
@@ -1103,6 +1142,65 @@ mod pruebas {
         assert!(extraer_release(&json!({"tag_name": "", "html_url": "https://x/y"})).is_none());
         assert!(extraer_release(&json!({"tag_name": 42, "html_url": "https://x/y"})).is_none());
         assert!(extraer_release(&json!({"tag_name": null, "html_url": "https://x/y"})).is_none());
+    }
+
+    #[test]
+    fn extraer_release_prioriza_dstforge_exe_y_descarta_instaladores() {
+        // Instalador NSIS primero y dstforge.exe segundo → elige dstforge.exe.
+        let con_binario = json!({
+            "tag_name": "v2.3.1",
+            "html_url": "https://github.com/megatrondst/DSTForge/releases/tag/v2.3.1",
+            "assets": [
+                {
+                    "name": "DSTForge_2.3.1_x64-setup.exe",
+                    "size": 5_000_000,
+                    "browser_download_url": "https://github.com/megatrondst/DSTForge/releases/download/v2.3.1/DSTForge_2.3.1_x64-setup.exe"
+                },
+                {
+                    "name": "dstforge.exe",
+                    "size": 8_000_000,
+                    "digest": format!("sha256:{HASH_VALIDO_A}"),
+                    "browser_download_url": "https://github.com/megatrondst/DSTForge/releases/download/v2.3.1/dstforge.exe"
+                }
+            ]
+        });
+        let rel = extraer_release(&con_binario).expect("release válida");
+        assert_eq!(rel.asset_nombre.as_deref(), Some("dstforge.exe"));
+        assert_eq!(
+            rel.asset_url.as_deref(),
+            Some("https://github.com/megatrondst/DSTForge/releases/download/v2.3.1/dstforge.exe")
+        );
+
+        // Solo instalador NSIS → fail-closed (asset_nombre y asset_url = None).
+        let solo_setup = json!({
+            "tag_name": "v2.3.1",
+            "html_url": "https://github.com/megatrondst/DSTForge/releases/tag/v2.3.1",
+            "assets": [
+                {
+                    "name": "DSTForge_2.3.1_x64-setup.exe",
+                    "size": 5_000_000,
+                    "digest": format!("sha256:{HASH_VALIDO_A}"),
+                    "browser_download_url": "https://github.com/megatrondst/DSTForge/releases/download/v2.3.1/DSTForge_2.3.1_x64-setup.exe"
+                }
+            ]
+        });
+        let rel_setup = extraer_release(&solo_setup).expect("release válida sin binario portable");
+        assert_eq!(rel_setup.asset_nombre, None);
+        assert_eq!(rel_setup.asset_url, None);
+    }
+
+    #[test]
+    fn generar_script_swap_windows_usa_ping_y_find_exacto_sin_timeout() {
+        let script = generar_script_swap_windows(
+            r"C:\app\dstforge-update-1234.new.exe",
+            r"C:\app\dstforge.exe",
+            1234,
+        );
+        assert!(script.contains("ping -n 2 127.0.0.1 >nul"));
+        assert!(script.contains(r#"find " %PID% ""#));
+        assert!(script.contains("for /L %%i in (1,1,20) do ("));
+        assert!(script.contains("for /L %%r in (1,1,15) do ("));
+        assert!(!script.contains("timeout "));
     }
 
     #[test]
