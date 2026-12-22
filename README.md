@@ -2,13 +2,12 @@
 
 **Español** | [English](README.en.md)
 
-**v2.3.2** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
+**v2.4.0** — Suite de optimización y diagnóstico para Windows 10/11, 100% offline.
 
-**Novedades en v2.3.2:**
-- Corrección del reemplazo automático en Windows sin consola (`ping` + verificación exacta de PID).
-- Selección estricta del binario portable `dstforge.exe`, descartando instaladores NSIS en modo *fail-closed*.
-- Limpieza de formato Markdown en las notas de release.
-- Actualización de GitHub Actions a Node.js 24 (`actions/checkout@v7` y `actions/setup-node@v7`).
+**Novedades en v2.4.0:**
+- Suite de tests unitarios de frontend JS sin dependencias (`node --test` + `node:vm`, 41 tests en 9 suites) integrada como gate bloqueante en CI.
+- Elevación UAC segura (`ShellExecuteExW` / `runas`) en el actualizador in-app para instalaciones en carpetas protegidas (`Program Files`), con descarga y verificación PE + SHA-256 *fail-closed* en `%TEMP%` antes de elevar y manejo limpio de cancelación (`ERROR_CANCELLED`).
+- Preparación para firma digital con SignPath Foundation (`SECURITY.md`, política de firma en README y workflow reproducible `.github/workflows/release-build.yml`).
 
 Repositorio: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -109,7 +108,7 @@ cargo tauri build
 Comprueba la integridad del instalador descargado antes de ejecutarlo:
 
 ```powershell
-Get-FileHash DSTForge_2.3.2_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.4.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacidad

@@ -2,13 +2,12 @@
 
 [Español](README.md) | **English**
 
-**v2.3.2** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
+**v2.4.0** — Optimization and diagnostics suite for Windows 10/11, 100% offline.
 
-**What's new in v2.3.2:**
-- Fixed console-less self-replacement on Windows (`ping` + exact PID verification).
-- Strict selection of the portable `dstforge.exe` binary, rejecting NSIS installers in *fail-closed* mode.
-- Cleaned up Markdown formatting in release notes.
-- Updated GitHub Actions to Node.js 24 (`actions/checkout@v7` and `actions/setup-node@v7`).
+**What's new in v2.4.0:**
+- Zero-dependency frontend JS unit test suite (`node --test` + `node:vm`, 41 tests across 9 suites) integrated as a blocking CI gate.
+- Secure UAC elevation (`ShellExecuteExW` / `runas`) in the in-app updater for installations in protected folders (`Program Files`), with *fail-closed* PE + SHA-256 download and verification in `%TEMP%` before elevating and clean cancellation handling (`ERROR_CANCELLED`).
+- Preparation for SignPath Foundation code signing (`SECURITY.md`, signing policy in README, and reproducible `.github/workflows/release-build.yml` workflow).
 
 Repository: [https://github.com/megatrondst/DSTForge](https://github.com/megatrondst/DSTForge)
 
@@ -109,7 +108,7 @@ cargo tauri build
 Verify the integrity of the downloaded installer before running it:
 
 ```powershell
-Get-FileHash DSTForge_2.3.2_x64-setup.exe -Algorithm SHA256
+Get-FileHash DSTForge_2.4.0_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Privacy
