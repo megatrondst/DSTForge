@@ -493,10 +493,139 @@ fn normalizar_bateria(bandera: u8, percent: u8, ac: u8) -> Value {
     })
 }
 
-/// Estado de la batería: {presente, porcentaje, cargando, ahorro_energia}.
-/// Escritorio => {presente:false, porcentaje:null, cargando:false,
-/// ahorro_energia:false}; laptop => porcentaje 0..100 (null si el SO informa
-/// 255/desconocido). Nunca lanza: cualquier fallo se traduce a «sin batería».
+// ---------------------------------------------------------------------------
+// Salud de batería (v2.2 lote 9): powercfg /batteryreport /xml
+// ---------------------------------------------------------------------------
+
+/// v2.2 lote 9: salud de batería extraída del informe XML de
+/// `powercfg /batteryreport /xml`. Estructura PURA: cada campo es `None`
+/// cuando el informe no aporta ese dato (testeable sin hardware ni powercfg).
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub(crate) struct SaludBateria {
+    pub capacidad_diseno_mwh: Option<u64>,
+    pub capacidad_actual_mwh: Option<u64>,
+    pub salud_pct: Option<u64>,
+    pub ciclos: Option<u64>,
+}
+
+/// Extrae un número de una etiqueta del informe XML de batería. Acepta el
+/// formato de Windows `<DESIGN CAPACITY mWh="68475">` (valor en el atributo
+/// `mWh`) y la forma camelCase `<DesignCapacity>68475</DesignCapacity>`
+/// (valor como texto), sin distinguirse de mayúsculas. `None` si la etiqueta
+/// no existe o su valor no es numérico (`-`, vacío…). PURA: sin FFI ni disco.
+fn valor_bateria_xml(xml: &str, etiqueta: &str) -> Option<u64> {
+    // Objetivo normalizado: sin espacios y en minúsculas («designcapacity»).
+    let objetivo: String = etiqueta
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase();
+    let bajo = xml.to_lowercase();
+    let bytes: Vec<char> = bajo.chars().collect();
+    let mut pos = 0usize;
+    while let Some(rel) = bytes[pos..].iter().position(|&c| c == '<') {
+        let i = pos + rel;
+        let Some(fin) = bytes[i..].iter().position(|&c| c == '>') else {
+            break; // '<' sin '>': basura, se corta
+        };
+        // Contenido de la etiqueta de apertura (sin '>' ni la '/').
+        let tag: String = bytes[i..i + fin].iter().collect();
+        let es_cierre = tag.starts_with("</");
+        // Nombre normalizado: se corta en el primer '=' (fin del nombre,
+        // antes de los atributos) y se descartan '<', '/' y espacios:
+        // «<design capacity mwh» -> «designcapacity». Las etiquetas de
+        // Windows llevan espacios internos («DESIGN CAPACITY»).
+        let corte = tag.find('=').unwrap_or(tag.len());
+        let nombre: String = tag[..corte]
+            .chars()
+            .filter(|c| *c != '<' && *c != '/' && !c.is_whitespace())
+            .collect();
+        if !es_cierre
+            && nombre.len() >= objetivo.len()
+            && nombre.starts_with(&objetivo)
+        {
+            // a) Atributo mWh="NNN" (formato real de Windows). La aguja
+            // «mwh="» mide 5 caracteres.
+            if let Some(p) = tag.find("mwh=\"") {
+                let despues = &tag[p + 5..];
+                if let Some(cierre) = despues.find('"') {
+                    if let Some(n) = solo_digitos(&despues[..cierre]) {
+                        return Some(n);
+                    }
+                }
+            }
+            // b) Texto entre '>' y el siguiente '<' (forma camelCase).
+            let texto_ini = i + fin + 1;
+            let texto_fin = bytes[texto_ini..]
+                .iter()
+                .position(|&c| c == '<')
+                .map(|p| texto_ini + p)
+                .unwrap_or(bytes.len());
+            let texto: String = bytes[texto_ini..texto_fin].iter().collect();
+            if let Some(n) = solo_digitos(&texto) {
+                return Some(n);
+            }
+        }
+        pos = i + fin + 1;
+    }
+    None
+}
+
+/// Solo dígitos ASCII convertidos a u64; `None` si el texto no contiene
+/// ningún dígito (p. ej. «-» o vacío en el informe).
+fn solo_digitos(texto: &str) -> Option<u64> {
+    let digitos: String = texto.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digitos.is_empty() {
+        return None;
+    }
+    digitos.parse().ok()
+}
+
+/// Parseador PURO del XML de `powercfg /batteryreport /xml`: extrae la
+/// capacidad de diseño, la capacidad de carga completa y los ciclos de la
+/// PRIMERA batería instalada. `salud_pct` = redondo(actual*100/diseño) solo
+/// cuando existen ambas capacidades y el diseño es > 0. Nunca lanza.
+fn parsear_bateria_xml(xml: &str) -> SaludBateria {
+    let diseno = valor_bateria_xml(xml, "DesignCapacity");
+    let actual = valor_bateria_xml(xml, "FullChargeCapacity");
+    let ciclos = valor_bateria_xml(xml, "CycleCount");
+    let salud_pct = match (diseno, actual) {
+        (Some(d), Some(a)) if d > 0 => Some(((a.saturating_mul(100)) + d / 2) / d),
+        _ => None,
+    };
+    SaludBateria {
+        capacidad_diseno_mwh: diseno,
+        capacidad_actual_mwh: actual,
+        salud_pct,
+        ciclos,
+    }
+}
+
+/// Genera el informe temporal con `powercfg /batteryreport /xml /output`
+/// (timeout 10 s vía `ejecutar_con_sondeo`) y lo parsea; el XML temporal se
+/// BORRA siempre. Solo se llama con batería presente (escritorio: 0 ms, sin
+/// powercfg). Nunca lanza: ante cualquier fallo, `SaludBateria::default()`.
+fn salud_bateria_powercfg() -> SaludBateria {
+    let ruta = std::env::temp_dir().join(format!("dstforge_batteryreport_{}.xml", std::process::id()));
+    let mut cmd = std::process::Command::new("powercfg.exe");
+    cmd.arg("/batteryreport").arg("/xml").arg("/output").arg(&ruta);
+    let salida = api_common::ejecutar_con_sondeo(&mut cmd, Duration::from_secs(10), None);
+    if salida.fallo.is_some() || salida.agotado {
+        let _ = std::fs::remove_file(&ruta);
+        return SaludBateria::default();
+    }
+    let texto = std::fs::read_to_string(&ruta).unwrap_or_default();
+    let _ = std::fs::remove_file(&ruta); // el XML temporal se borra SIEMPRE
+    parsear_bateria_xml(&texto)
+}
+
+/// Estado de la batería: {presente, porcentaje, cargando, ahorro_energia} y
+/// (v2.2 lote 9) capacidad_diseno_mwh / capacidad_actual_mwh / salud_pct /
+/// ciclos — estos últimos solo con batería presente. Escritorio =>
+/// {presente:false, porcentaje:null, cargando:false, ahorro_energia:false} y
+/// las cuatro claves de salud en null (sin powercfg: 0 ms); laptop =>
+/// porcentaje 0..100 (null si el SO informa 255/desconocido). Nunca lanza:
+/// cualquier fallo se traduce a «sin batería».
 fn leer_bateria() -> Value {
     // Bindings oficiales del crate `windows` (feature Win32_System_Power):
     // la estructura y la firma son las de MSDN, sin FFI manual.
@@ -518,6 +647,17 @@ fn leer_bateria() -> Value {
     // El plan «Ahorro de energía» del Registro solo se consulta con batería.
     let presente = valor.get("presente").and_then(Value::as_bool).unwrap_or(false);
     valor["ahorro_energia"] = json!(presente && ahorro_energia_activo());
+    // v2.2 lote 9: salud de batería vía powercfg SOLO con batería presente
+    // (en un escritorio no se ejecuta powercfg: coste 0 ms, claves en null).
+    let salud = if presente {
+        salud_bateria_powercfg()
+    } else {
+        SaludBateria::default()
+    };
+    valor["capacidad_diseno_mwh"] = json!(salud.capacidad_diseno_mwh);
+    valor["capacidad_actual_mwh"] = json!(salud.capacidad_actual_mwh);
+    valor["salud_pct"] = json!(salud.salud_pct);
+    valor["ciclos"] = json!(salud.ciclos);
     valor
 }
 
@@ -709,8 +849,9 @@ impl HardwareCache {
 /// Claves del contrato JSON que consume static/app.js: ram_total / ram_usada
 /// / ram_libre (bytes) y ram_pct; uptime («2d 5h 14m» o «—»); so_edicion /
 /// so_version / so_build; pagefile_bytes (o null); bateria
-/// {presente, porcentaje, cargando, ahorro_energia}; hardware
-/// {cpu, gpu, modelo_equipo} (cacheado); cpu {nucleos, pct} (o null);
+/// {presente, porcentaje, cargando, ahorro_energia} + (v2.2 lote 9, solo con
+/// batería) capacidad_diseno_mwh / capacidad_actual_mwh / salud_pct / ciclos;
+/// hardware {cpu, gpu, modelo_equipo} (cacheado); cpu {nucleos, pct} (o null);
 /// procesos (recuento o null).
 pub fn obtener_resumen_sistema() -> Value {
     let (total, disponible, pct) = crate::procesos::memoria_sistema();
@@ -1469,5 +1610,90 @@ mod pruebas {
             GUID_PLAN_AHORRO,
             "a1841308-3541-4fab-bc81-f71556f20b4a"
         );
+    }
+
+    // --- v2.2 lote 9: salud de batería (parser PURO del XML de powercfg) ---
+
+    /// v2.2 lote 9: XML real de `powercfg /batteryreport /xml` (atributo
+    /// mWh + CYCLE COUNT como texto) se parsea completo.
+    #[test]
+    fn bateria_xml_formato_windows_completo() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<BatteryReport xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <SESSION ID="WIN8-WINDOWS" />
+  <INSTALLED BATTERIES>
+    <BATTERY>
+      <DESIGN CAPACITY mWh="54000"></DESIGN CAPACITY>
+      <FULL CHARGE CAPACITY mWh="41040"></FULL CHARGE CAPACITY>
+      <CYCLE COUNT>312</CYCLE COUNT>
+    </BATTERY>
+  </INSTALLED BATTERIES>
+  <BATTERY USAGE>
+    <ENTRY LEVEL="High">
+      <DESIGN CAPACITY mWh="54000"></DESIGN CAPACITY>
+    </ENTRY>
+  </BATTERY USAGE>
+</BatteryReport>"#;
+        let s = parsear_bateria_xml(xml);
+        assert_eq!(s.capacidad_diseno_mwh, Some(54000));
+        assert_eq!(s.capacidad_actual_mwh, Some(41040));
+        assert_eq!(s.ciclos, Some(312));
+        // Redondo de 41040*100/54000 = 76.0
+        assert_eq!(s.salud_pct, Some(76));
+    }
+
+    /// v2.2 lote 9: la forma camelCase `<DesignCapacity>` (valor como texto)
+    /// también se parsea, sin distinguir mayúsculas.
+    #[test]
+    fn bateria_xml_forma_camelcase() {
+        let xml = "<BatteryReport><DesignCapacity>50000</DesignCapacity>\
+<FullChargeCapacity>45000</FullChargeCapacity><CycleCount>100</CycleCount></BatteryReport>";
+        let s = parsear_bateria_xml(xml);
+        assert_eq!(s.capacidad_diseno_mwh, Some(50000));
+        assert_eq!(s.capacidad_actual_mwh, Some(45000));
+        assert_eq!(s.ciclos, Some(100));
+        assert_eq!(s.salud_pct, Some(90));
+    }
+
+    /// v2.2 lote 9: valores «-»/ausentes => None; sin capacidades, salud
+    /// None; texto vacío => struct por defecto (nunca lanza).
+    #[test]
+    fn bateria_xml_valores_faltantes_o_basura() {
+        // Ciclo desconocido («-») y sin capacidad de carga completa.
+        let xml = "<BatteryReport><DesignCapacity>50000</DesignCapacity>\
+<CycleCount>-</CycleCount></BatteryReport>";
+        let s = parsear_bateria_xml(xml);
+        assert_eq!(s.capacidad_diseno_mwh, Some(50000));
+        assert_eq!(s.capacidad_actual_mwh, None);
+        assert_eq!(s.ciclos, None);
+        assert_eq!(s.salud_pct, None, "sin ambas capacidades no hay salud");
+
+        // Diseño 0: divide por cero evitado => salud None.
+        let s2 = parsear_bateria_xml(
+            "<BatteryReport><DesignCapacity>0</DesignCapacity>\
+<FullChargeCapacity>0</FullChargeCapacity></BatteryReport>",
+        );
+        assert_eq!(s2.salud_pct, None);
+
+        // Vacío y basura: todo None, sin panic.
+        let s3 = parsear_bateria_xml("");
+        assert_eq!(s3, SaludBateria::default());
+        assert_eq!(parsear_bateria_xml("<no es xml").capacidad_diseno_mwh, None);
+    }
+
+    /// v2.2 lote 9: el redondo de la salud no se pasa de 100 por truncamiento
+    /// y usa aritmética saturante (sin panic en valores grandes).
+    #[test]
+    fn bateria_salud_redondo_y_saturacion() {
+        let s = parsear_bateria_xml(
+            "<BatteryReport><DesignCapacity>300</DesignCapacity>\
+<FullChargeCapacity>300</FullChargeCapacity></BatteryReport>",
+        );
+        assert_eq!(s.salud_pct, Some(100));
+        let s2 = parsear_bateria_xml(
+            "<BatteryReport><DesignCapacity>7</DesignCapacity>\
+<FullChargeCapacity>5</FullChargeCapacity></BatteryReport>",
+        );
+        assert_eq!(s2.salud_pct, Some(71), "redondo de 5*100/7 = 71.43");
     }
 }

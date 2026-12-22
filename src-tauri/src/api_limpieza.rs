@@ -71,7 +71,7 @@ const PROCESOS_CONOCIDOS: [(&str, &str); 10] = [
 const MARCAS_GPU: [&str; 5] = ["shader", "d3dscache", "glcache", "dxcache", "vkcache"];
 const MARCAS_NAVEGADORES: [&str; 7] =
     ["brave", "chrome", "edge", "firefox", "opera", "vivaldi", "discord"];
-const MARCAS_DESCARGA: [&str; 9] = [
+const MARCAS_DESCARGA: [&str; 10] = [
     "pip",
     "npm",
     "pnpm",
@@ -81,7 +81,13 @@ const MARCAS_DESCARGA: [&str; 9] = [
     "yarn",
     "pyinstaller",
     "__pycache__",
+    "cargo",
 ];
+
+/// v2.2 lote 9: marca de redistribuibles de gaming — Steam
+/// `_CommonRedist` (la subcarpeta CERRADA `steamapps\common\Steamworks
+/// Shared\_CommonRedist`; jamás carpetas de juegos bajo `steamapps\common`).
+const MARCAS_GAMING: [&str; 1] = ["_commonredist"];
 
 /// Marcas de bibliotecas de juegos (cualquier archivo dentro se excluye de
 /// CUIDADO: pertenece a «Archivos grandes»).
@@ -396,8 +402,8 @@ fn proceso_de_item(
 // Subcategorías de las cachés SEGURO (v1.2)
 // ---------------------------------------------------------------------------
 
-/// Subcategoría («sistema»/«navegadores»/«gpu»/«desarrollo») de un ítem de
-/// caché SEGURO según su tipo, nombre y ruta (`_subcategoria_de`).
+/// Subcategoría («sistema»/«navegadores»/«gpu»/«desarrollo»/«gaming») de un
+/// ítem de caché SEGURO según su tipo, nombre y ruta (`_subcategoria_de`).
 fn subcategoria_de(tipo: &str, nombre: &str, ruta: &str) -> &'static str {
     if tipo == "papelera" {
         return "sistema";
@@ -412,7 +418,17 @@ fn subcategoria_de(tipo: &str, nombre: &str, ruta: &str) -> &'static str {
     if MARCAS_DESCARGA.iter().any(|m| texto.contains(m)) {
         return "desarrollo";
     }
+    if MARCAS_GAMING.iter().any(|m| texto.contains(m)) {
+        return "gaming";
+    }
     "sistema"
+}
+
+/// v2.2 lote 9: las subcategorías «gpu», «desarrollo» y «gaming» son OPT-IN:
+/// «Seleccionar todo» NO las marca automáticamente (el usuario las activa a
+/// mano cuando quiera). El resto («sistema», «navegadores») se preselecciona.
+fn es_opt_in(subcat: &str) -> bool {
+    matches!(subcat, "gpu" | "desarrollo" | "gaming")
 }
 
 // ---------------------------------------------------------------------------
@@ -611,6 +627,93 @@ fn tamano_papelera() -> (u64, Option<u64>) {
 }
 
 // ---------------------------------------------------------------------------
+// Steam `_CommonRedist` (v2.2 lote 9) — subcarpeta CERRADA por biblioteca
+// ---------------------------------------------------------------------------
+
+/// Parseador PURO de `steamapps\libraryfolders.vdf` (VDF de cadenas
+/// entrecomilladas): devuelve el valor de cada clave `"path"` declarada.
+/// Nunca falla: texto sin rutas => `[]`.
+fn parsear_libraryfolders_vdf(texto: &str) -> Vec<String> {
+    let mut salida = Vec::new();
+    let mut rest = texto;
+    while let Some(pos) = rest.find("\"path\"") {
+        rest = &rest[pos + "\"path\"".len()..];
+        // Primera cadena entrecomillada después de la clave "path".
+        let Some(abre) = rest.find('"') else { break };
+        let resto = &rest[abre + 1..];
+        let Some(cierra) = resto.find('"') else { break };
+        let valor = resto[..cierra].trim();
+        if !valor.is_empty() {
+            salida.push(normaliza_separadores(valor));
+        }
+    }
+    salida
+}
+
+/// Letra de unidad de una ruta absoluta (`D:\...` -> «D»); «?» si no la tiene.
+fn letra_unidad(ruta: &str) -> String {
+    let b: Vec<char> = ruta.chars().collect();
+    if b.len() >= 2 && b[1] == ':' && b[0].is_ascii_alphabetic() {
+        b[0].to_uppercase().to_string()
+    } else {
+        "?".to_string()
+    }
+}
+
+/// Raíces de bibliotecas de Steam: `%ProgramFiles(x86)%\Steam` y cada
+/// biblioteca declarada en su `steamapps\libraryfolders.vdf` (si existe).
+fn raices_steam() -> Vec<String> {
+    let mut raices = Vec::new();
+    let pf_x86 = std::env::var("ProgramFiles(x86)")
+        .unwrap_or_else(|_| "C:\\Program Files (x86)".to_string());
+    let steam = format!("{pf_x86}\\Steam");
+    if Path::new(&steam).is_dir() {
+        raices.push(steam.clone());
+    }
+    let vdf = format!("{steam}\\steamapps\\libraryfolders.vdf");
+    if let Ok(texto) = std::fs::read_to_string(&vdf) {
+        for ruta in parsear_libraryfolders_vdf(&texto) {
+            if !ruta.is_empty() && Path::new(&ruta).is_dir() {
+                raices.push(ruta);
+            }
+        }
+    }
+    raices
+}
+
+/// [(nombre, ruta)] de la subcarpeta CERRADA
+/// `<raíz>\steamapps\common\Steamworks Shared\_CommonRedist` de cada
+/// biblioteca existente (v2.2 lote 9): jamás `steamapps\common\<juego>`.
+/// Rutas deduplicadas en minúsculas; si hay varias bibliotecas, el nombre
+/// incluye la letra de unidad.
+fn rutas_steam_commonredist() -> Vec<(String, String)> {
+    const SUF: &str = "\\steamapps\\common\\Steamworks Shared\\_CommonRedist";
+    let mut vistos = HashSet::new();
+    let mut salida = Vec::new();
+    let raices = raices_steam();
+    let varias = raices.len() > 1;
+    for raiz in &raices {
+        let ruta = format!("{raiz}{SUF}");
+        if !vistos.insert(normcase(&ruta)) {
+            continue; // biblioteca duplicada en el VDF: una sola entrada
+        }
+        if !Path::new(&ruta).is_dir() {
+            continue;
+        }
+        let nombre = if varias {
+            format!(
+                "Redistribuibles de Steam (_CommonRedist · {})",
+                letra_unidad(raiz)
+            )
+        } else {
+            "Redistribuibles de Steam (_CommonRedist)".to_string()
+        };
+        salida.push((nombre, ruta));
+    }
+    salida
+}
+
+// ---------------------------------------------------------------------------
 // Detección real de cachés SEGURO (_detectar_caches_seguro)
 // ---------------------------------------------------------------------------
 
@@ -754,6 +857,17 @@ fn detectar_caches_seguro(procesos: &HashSet<String>) -> Vec<Value> {
     let perfil = std::env::var("USERPROFILE").unwrap_or_default();
     if !perfil.is_empty() {
         agregar("Caché de Gradle", &format!("{perfil}\\.gradle\\caches"), false);
+        // v2.2 lote 9: caché de registro de Cargo (opt-in «desarrollo»).
+        agregar("Caché de Cargo", &format!("{perfil}\\.cargo\\registry\\cache"), false);
+    }
+
+    // 8c) Redistribuibles de Steam `_CommonRedist` (v2.2 lote 9, opt-in
+    //     «gaming»): SOLO la subcarpeta cerrada
+    //     `steamapps\common\Steamworks Shared\_CommonRedist` de la
+    //     instalación principal y de cada biblioteca del VDF; jamás las
+    //     carpetas de juegos bajo `steamapps\common`.
+    for (nombre, ruta) in rutas_steam_commonredist() {
+        agregar(&nombre, &ruta, false);
     }
 
     // 8b) __pycache__ temporales del perfil del usuario (profundidad limitada).
@@ -983,11 +1097,15 @@ pub fn recomendar(res: &Value) -> Vec<Value> {
         let nombre = it["nombre"].as_str().unwrap_or("");
         let ruta = it["ruta"].as_str().unwrap_or("");
         let tipo = it["tipo"].as_str().unwrap_or("directorio");
+        let subcat = subcategoria_de(tipo, nombre, ruta);
         let (exe, abierto) = proceso_de_item(nombre, ruta, &procesos);
         recs.push(json!({
             "nivel": "VACIAR", "nombre": nombre, "ruta": ruta,
             "bytes": it["bytes"], "archivos": it["archivos"], "tipo": tipo,
-            "subcategoria": subcategoria_de(tipo, nombre, ruta),
+            "subcategoria": subcat,
+            // v2.2 lote 9: gpu/desarrollo/gaming son opt-in: «Seleccionar
+            // todo» del frontend NO los marca automáticamente.
+            "opt_in": es_opt_in(subcat),
             "requiere_admin": it.get("requiere_admin").and_then(Value::as_bool).unwrap_or(false),
             "proceso": exe, "proceso_abierto": abierto,
         }));
@@ -2539,6 +2657,92 @@ mod pruebas_caches_gpu {
                 "{nombre} debe clasificar como gpu"
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pruebas unitarias v2.2 lote 9 — opt-in, subcategoría gaming y VDF de Steam
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod pruebas_lote9_optin_gaming {
+    use super::*;
+
+    #[test]
+    fn subcategoria_gaming_para_commonredist_y_desarrollo_para_cargo() {
+        // _CommonRedist (gaming) — antes de «sistema».
+        assert_eq!(
+            subcategoria_de(
+                "directorio",
+                "Redistribuibles de Steam (_CommonRedist)",
+                r"D:\SteamLibrary\steamapps\common\Steamworks Shared\_CommonRedist"
+            ),
+            "gaming"
+        );
+        // Caché de Cargo (desarrollo, marca «cargo»).
+        assert_eq!(
+            subcategoria_de(
+                "directorio",
+                "Caché de Cargo",
+                r"C:\Users\ana\.cargo\registry\cache"
+            ),
+            "desarrollo"
+        );
+        // Las clasificaciones anteriores NO cambian.
+        assert_eq!(subcategoria_de("papelera", "Papelera de reciclaje", ""), "sistema");
+        assert_eq!(
+            subcategoria_de("directorio", "Caché de Chrome (Default\\Cache)", r"C:\Users\ana\AppData\Local\Google\Chrome\User Data\Default\Cache"),
+            "navegadores"
+        );
+    }
+
+    #[test]
+    fn opt_in_solo_gpu_desarrollo_y_gaming() {
+        assert!(es_opt_in("gpu"));
+        assert!(es_opt_in("desarrollo"));
+        assert!(es_opt_in("gaming"));
+        assert!(!es_opt_in("sistema"));
+        assert!(!es_opt_in("navegadores"));
+    }
+
+    #[test]
+    fn parsear_libraryfolders_vdf_extrae_rutas_declaradas() {
+        // VDF típico de Steam: la instalación principal y una biblioteca
+        // adicional (con separadores mixtos / y \).
+        let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\Program Files (x86)\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:/SteamLibrary\"\n\t}\n}\n";
+        let rutas = parsear_libraryfolders_vdf(vdf);
+        assert_eq!(rutas.len(), 2, "debe extraer las dos rutas: {rutas:?}");
+        assert_eq!(rutas[0], "C:\\Program Files (x86)\\Steam");
+        assert_eq!(rutas[1], "D:\\SteamLibrary", "los '/' se normalizan a '\\'");
+
+        // Texto vacío / sin clave "path" / clave sin valor: nunca lanza.
+        assert!(parsear_libraryfolders_vdf("").is_empty());
+        assert!(parsear_libraryfolders_vdf("\"label\"\t\t\"Juegos\"\n").is_empty());
+        assert!(parsear_libraryfolders_vdf("\"path\"\t\t\"\" \n").is_empty());
+        assert!(parsear_libraryfolders_vdf("\"path\"").is_empty());
+    }
+
+    #[test]
+    fn commonredist_rutas_siempre_subcarpeta_cerrada() {
+        // Solo lectura del disco real: cualquier ruta devuelta debe ser la
+        // subcarpeta CERRADA _CommonRedist (jamás steamapps\common\<juego>).
+        for (nombre, ruta) in rutas_steam_commonredist() {
+            let rl = ruta.to_lowercase();
+            assert!(
+                rl.ends_with("\\steamapps\\common\\steamworks shared\\_commonredist"),
+                "ruta fuera de la subcarpeta cerrada: {ruta}"
+            );
+            assert!(rl.contains("steamworks shared"), "falta Steamworks Shared: {ruta}");
+            assert!(!nombre.is_empty());
+        }
+    }
+
+    #[test]
+    fn letra_unidad_solo_letras() {
+        assert_eq!(letra_unidad(r"D:\SteamLibrary"), "D");
+        assert_eq!(letra_unidad(r"e:\juegos"), "E");
+        assert_eq!(letra_unidad("\\\\servidor\\recurso"), "?");
+        assert_eq!(letra_unidad(""), "?");
     }
 }
 

@@ -1350,8 +1350,8 @@ async function ejecutarLimpieza(indices,alFinalizar){
 // Orden de aparición y etiquetas de los grupos visuales (Sistema /
 // Navegadores / Shaders GPU / Desarrollo). Una subcategoría desconocida
 // caería al final con su clave tal cual (no debería ocurrir).
-const SUBCATS=[["sistema","Sistema"],["navegadores","Navegadores"],["gpu","Shaders GPU"],["desarrollo","Desarrollo"]];
-const SUBCAT_KEYS={sistema:"sub_sistema",navegadores:"sub_navegadores",gpu:"sub_gpu",desarrollo:"sub_desarrollo"};
+const SUBCATS=[["sistema","Sistema"],["navegadores","Navegadores"],["gpu","Shaders GPU"],["desarrollo","Desarrollo"],["gaming","Gaming"]];
+const SUBCAT_KEYS={sistema:"sub_sistema",navegadores:"sub_navegadores",gpu:"sub_gpu",desarrollo:"sub_desarrollo",gaming:"sub_gaming"};
 function SUBCAT_TXT(clave,etiqueta){const k=SUBCAT_KEYS[clave];return k?TR(k):etiqueta;}
 // v2.0.x i18n: nombres del catálogo cerrado de recomendaciones de limpieza
 // (generados por el backend con nombres fijos). Se mapean por nombre EXACTO;
@@ -1374,12 +1374,18 @@ const LIMPIEZA_NOM_KEYS={
   "Caché de NuGet (clásica)":"lim_cache_nuget_clasica",
   "Caché de Yarn":"lim_cache_yarn",
   "Caché de PyInstaller":"lim_cache_pyinstaller",
-  "Caché de Gradle":"lim_cache_gradle"
+  "Caché de Gradle":"lim_cache_gradle",
+  "Caché de Cargo":"lim_cache_cargo",
+  "Redistribuibles de Steam (_CommonRedist)":"lim_steam_commonredist"
 };
 function LIMPIEZA_NOM_TXT(n){
   const s=String(n||"");
   const k=LIMPIEZA_NOM_KEYS[s];
   if(k)return TR(k);
+  // v2.2 lote 9: «Redistribuibles de Steam (_CommonRedist · X)» (varias
+  // bibliotecas): se traduce la base y se conserva el sufijo « · X)».
+  const pref="Redistribuibles de Steam (_CommonRedist · ";
+  if(s.startsWith(pref)&&s.endsWith(")"))return TR("lim_steam_commonredist")+" · "+s.slice(pref.length);
   const m=/^Caché (.+?) \((.*)\)$/.exec(s);
   if(m)return t("lim_cache_pat",{app:m[1],det:m[2]});
   return s;
@@ -1414,7 +1420,9 @@ function renderLimpieza(res){
     const btn=$("btnVaciarSel");
     if(btn){btn.disabled=!sel.length;btn.textContent=sel.length?TR("vaciar_seleccionados")+fmtBytes(bytesSel)+")":TR("vaciar_seleccionados_2");}
     const todo=$("chkTodo");
-    const seleccionables=seguro.filter(r=>!r.proceso_abierto&&!r.requiere_admin);
+    // v2.2 lote 9: los ítems opt-in (gpu/desarrollo/gaming) NO cuentan en
+    // «Seleccionar todo»: se activan a mano.
+    const seleccionables=seguro.filter(r=>!r.proceso_abierto&&!r.requiere_admin&&!r.opt_in);
     if(todo)todo.checked=seleccionables.length>0&&seleccionables.every(r=>SEL.has(r.indice));
   }
   function abrirModal(){
@@ -1437,7 +1445,7 @@ function renderLimpieza(res){
     const barraSel=document.createElement("div"); barraSel.className="barra-seleccion";
     const lbl=document.createElement("label"); lbl.className="sel-todo";
     const chkTodo=document.createElement("input"); chkTodo.type="checkbox"; chkTodo.id="chkTodo";
-    chkTodo.addEventListener("change",()=>{ SEL.clear(); if(chkTodo.checked)for(const r of seguro)if(!r.proceso_abierto&&!r.requiere_admin)SEL.add(r.indice); document.querySelectorAll(".chk-seguro").forEach(c=>{c.checked=chkTodo.checked&&c.dataset.procesoAbierto!=="1"&&c.dataset.requiereAdmin!=="1";}); actualizarBarra(); });
+    chkTodo.addEventListener("change",()=>{ SEL.clear(); if(chkTodo.checked)for(const r of seguro)if(!r.proceso_abierto&&!r.requiere_admin&&!r.opt_in)SEL.add(r.indice); document.querySelectorAll(".chk-seguro").forEach(c=>{c.checked=chkTodo.checked&&c.dataset.procesoAbierto!=="1"&&c.dataset.requiereAdmin!=="1"&&c.dataset.optIn!=="1";}); actualizarBarra(); });
     lbl.appendChild(chkTodo); lbl.appendChild(document.createTextNode(TR("seleccionar_todo"))); barraSel.appendChild(lbl);
     const info=document.createElement("span"); info.className="subtitulo"; info.id="selInfo"; barraSel.appendChild(info);
     t.appendChild(barraSel);
@@ -1466,6 +1474,9 @@ function renderLimpieza(res){
         if(r.requiere_admin)chk.disabled=true;
         if(r.proceso_abierto)chk.dataset.procesoAbierto="1";
         if(r.requiere_admin)chk.dataset.requiereAdmin="1";
+        // v2.2 lote 9: opt-in (gpu/desarrollo/gaming): «Seleccionar todo» no
+        // los marca; el usuario los activa manualmente y llevan insignia.
+        if(r.opt_in)chk.dataset.optIn="1";
         chk.addEventListener("change",()=>{ if(chk.checked)SEL.add(r.indice);else SEL.delete(r.indice); actualizarBarra(); });
         // Columna fija a la izquierda (antes del título): el badge de aviso de
         // proceso, que va a la derecha junto al tamaño, no desplaza el checkbox.
@@ -1488,6 +1499,13 @@ function renderLimpieza(res){
           const bLimpiar=document.createElement("button"); bLimpiar.className="btn btn-mini"; bLimpiar.textContent=TR("limpiar_este");
           bLimpiar.addEventListener("click",()=>{ bLimpiar.disabled=true; bLimpiar.textContent=TR("limpiando"); ejecutarLimpieza([r.indice],(res2)=>{bLimpiar.remove();}); });
           panel.appendChild(bLimpiar);
+        }
+        // v2.2 lote 9: insignia discreta «Opt-in» (badge apagado, junto al
+        // badge de admin): se vacía solo si el usuario la activa a mano.
+        if(r.opt_in){
+          const bo=document.createElement("span"); bo.className="badge admin"; bo.textContent=TR("opt_in");
+          bo.title=TR("opt_in_tooltip");
+          f.querySelector(".fila-cab").insertBefore(bo,f.querySelector(".fila-tam"));
         }
         t.appendChild(f);
       }
@@ -2442,12 +2460,20 @@ function renderDiagCard(cont){
     if(hw.modelo_equipo)hwCampos.push(campoDiagHtml(TR("equipo"),hw.modelo_equipo));
     if(hwCampos.length)h+='<div class="diag-campos">'+hwCampos.join("")+"</div>";
     // v1.6.0: batería de laptop — solo si el equipo tiene batería.
+    // v2.2 lote 9: detalle de salud (powercfg) cuando el backend lo aporta.
     const bat=r.bateria;
     if(bat&&bat.presente===true){
       const estado=bat.cargando?TR("cargando"):(bat.ahorro_energia?TR("ahorro_de_energia"):TR("descargando"));
       const pct=(_numValido(bat.porcentaje))?bat.porcentaje+"%":TR("pct_desconocido");
+      let valorTxt=esc(pct+" · "+estado);
+      if(_numValido(bat.salud_pct)){
+        const partes=[TR("bat_salud")+" "+bat.salud_pct+"%"];
+        if(_numValido(bat.capacidad_actual_mwh)&&_numValido(bat.capacidad_diseno_mwh))partes.push(fmtEntero(bat.capacidad_actual_mwh)+"/"+fmtEntero(bat.capacidad_diseno_mwh)+" mWh");
+        if(_numValido(bat.ciclos))partes.push(fmtEntero(bat.ciclos)+" "+TR("bat_ciclos"));
+        valorTxt+=" · "+esc(partes.join(" · "));
+      }
       h+='<div class="diag-bateria"><span class="diag-campo-etiq">' + TR("bateria") + '</span> '+
-         '<span class="diag-bateria-valor">'+esc(pct+" · "+estado)+"</span></div>";
+         '<span class="diag-bateria-valor">'+valorTxt+"</span></div>";
     }
   }
   t.innerHTML=h;
