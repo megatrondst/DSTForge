@@ -123,6 +123,14 @@ Get-FileHash DSTForge_2.3.2_x64-setup.exe -Algorithm SHA256
 - El micro-servidor local solo escucha en `127.0.0.1` (bucle de retorno), inaccesible
   desde la red.
 
+## Política de firma de código (Code signing policy)
+
+> *"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it."*
+
+- **Estado actual:** la solicitud de firma digital gratuita en **SignPath Foundation** está actualmente **pendiente de aprobación**. Mientras tanto, los binarios de Windows de las releases actuales se distribuyen **sin firma Authenticode** y deben verificarse mediante el archivo `SHA256SUMS.txt`.
+- **Acreditación prevista tras la aprobación:** *"Free code signing provided by SignPath.io, certificate by SignPath Foundation."*
+- Consulta la política completa de divulgación de vulnerabilidades, roles del equipo, proveniencia de compilaciones en GitHub Actions y verificación en [SECURITY.md](SECURITY.md).
+
 ## Licencia
 
 Distribuido bajo la licencia [MIT](LICENSE). © 2026 megatrondst.

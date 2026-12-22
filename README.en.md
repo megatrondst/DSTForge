@@ -123,6 +123,14 @@ Get-FileHash DSTForge_2.3.2_x64-setup.exe -Algorithm SHA256
 - The local micro-server only listens on `127.0.0.1` (loopback), unreachable
   from the network.
 
+## Code signing policy
+
+> *"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it."*
+
+- **Current status:** DSTForge's application for free open-source code signing with **SignPath Foundation** is currently **pending approval**. Until approval is granted and explicitly announced in a release, Windows binaries are distributed **unsigned** and should be verified using `SHA256SUMS.txt`.
+- **Planned attribution upon approval:** *"Free code signing provided by SignPath.io, certificate by SignPath Foundation."*
+- See [SECURITY.md](SECURITY.md) for the full vulnerability disclosure policy, team roles, GitHub Actions build provenance, and verification instructions.
+
 ## License
 
 Distributed under the [MIT](LICENSE) license. © 2026 megatrondst.

@@ -1,0 +1,166 @@
+name: Release Build (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: "Submit artifacts for SignPath code signing (enabled after SignPath Foundation approval)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows Release Artifacts
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      # --- Gates previos obligatorios ---
+      - name: node --check frontend JS
+        run: |
+          $archivos = @("assets/static/app.js") +
+            (Get-ChildItem "assets/static/js/*.js" | Sort-Object Name | ForEach-Object { $_.FullName }) +
+            (Get-ChildItem "tests/frontend/*.mjs" | Sort-Object Name | ForEach-Object { $_.FullName })
+          foreach ($f in $archivos) {
+            node --check $f
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Tests frontend JS (node --test)
+        run: |
+          $archivos = @(Get-ChildItem "tests/frontend/*.test.mjs" | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($archivos.Count -eq 0) {
+            Write-Error "No se encontraron archivos tests/frontend/*.test.mjs"
+            exit 1
+          }
+          node --test @archivos
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      - name: cargo clippy (-D warnings)
+        run: cargo clippy --locked --bin dstforge --all-targets -- -D warnings
+        working-directory: src-tauri
+
+      - name: Tests Rust
+        run: cargo test --locked --bin dstforge
+        working-directory: src-tauri
+
+      # --- Instalación de Tauri CLI v2 sin npm ---
+      - name: Install cargo-tauri (Tauri CLI v2)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli
+
+      # --- Compilación reproducible de Windows (binario + instalador NSIS) ---
+      - name: Build Tauri release (NSIS)
+        run: cargo tauri build --locked --bundles nsis
+        working-directory: src-tauri
+        env:
+          RUSTFLAGS: "-D warnings"
+
+      # --- Empaquetado limpio en dist-release/ + SHA256SUMS.txt (UTF-8 sin BOM, LF) ---
+      - name: Package release artifacts and generate SHA256SUMS.txt
+        run: |
+          $distDir = Join-Path (Get-Location) "dist-release"
+          if (Test-Path $distDir) {
+            Remove-Item -Path $distDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $distDir | Out-Null
+
+          $exePath = "src-tauri/target/release/dstforge.exe"
+          if (-not (Test-Path $exePath)) {
+            Write-Error "No se encontró el binario portable esperado: $exePath"
+            exit 1
+          }
+          Copy-Item -Path $exePath -Destination $distDir
+
+          $nsisInstallers = @(Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/DSTForge_*_x64-setup.exe" | Sort-Object Name)
+          if ($nsisInstallers.Count -ne 1) {
+            Write-Error "Se esperaba exactamente 1 instalador NSIS (DSTForge_*_x64-setup.exe), encontrados: $($nsisInstallers.Count)"
+            exit 1
+          }
+          Copy-Item -Path $nsisInstallers[0].FullName -Destination $distDir
+
+          $filesToHash = @(Get-ChildItem -Path $distDir -File | Sort-Object Name)
+          $lines = @()
+          foreach ($file in $filesToHash) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($file.Name)"
+          }
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $sumsPath = Join-Path $distDir "SHA256SUMS.txt"
+          [System.IO.File]::WriteAllText($sumsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
+
+          Write-Host "Contenido de dist-release/:"
+          Get-ChildItem -Path $distDir | Format-Table Name, Length -AutoSize
+          Write-Host "SHA256SUMS.txt:"
+          Get-Content -Path $sumsPath
+
+      # --- Subida de artefactos verificables sin firma ---
+      - name: Upload unsigned Windows artifacts
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: dstforge-windows-unsigned
+          path: dist-release/
+          if-no-files-found: error
+
+      # -----------------------------------------------------------------------
+      # Integración futura con SignPath Foundation (activar tras aprobación)
+      # -----------------------------------------------------------------------
+      # Una vez aprobada la cuenta en SignPath Foundation y configurados los
+      # secrets/variables del repositorio:
+      #   - secrets.SIGNPATH_API_TOKEN
+      #   - secrets.SIGNPATH_ORGANIZATION_ID
+      #   - secrets.SIGNPATH_PROJECT_SLUG
+      #   - secrets.SIGNPATH_SIGNING_POLICY_SLUG
+      #
+      # Descomentar el siguiente paso (o moverlo a un job dedicado con
+      # environment protegido) para enviar el artefacto a firma manual:
+      #
+      # - name: Submit signing request to SignPath
+      #   if: ${{ github.event_name == 'push' || inputs.sign == true }}
+      #   uses: SignPath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+      #     project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+      #     signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+      #     github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: dist-signed/
+      # -----------------------------------------------------------------------
